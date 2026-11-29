@@ -3,7 +3,7 @@
 use crate::backend_aliases::nalgebra::DVector;
 use basin::problems::BoothBoxed;
 use basin::{
-    Backtracking, Executor, FirstOrderState, ProjectedGradientDescent,
+    Executor, FirstOrderState, ProjectedArmijo, ProjectedGradientDescent,
     TerminationCode,
 };
 
@@ -18,7 +18,7 @@ fn slack_bounds_recover_unconstrained_minimum() {
 
     let result = Executor::new(
         problem,
-        ProjectedGradientDescent::with_line_search(Backtracking::new()),
+        ProjectedGradientDescent::with_line_search(ProjectedArmijo::new()),
         FirstOrderState::new(initial),
     )
     .max_iter(2000)
@@ -47,7 +47,7 @@ fn tight_bounds_converge_to_box_corner() {
 
     let result = Executor::new(
         problem,
-        ProjectedGradientDescent::with_line_search(Backtracking::new()),
+        ProjectedGradientDescent::with_line_search(ProjectedArmijo::new()),
         FirstOrderState::new(initial),
     )
     .max_iter(2000)
@@ -96,7 +96,7 @@ fn projected_gradient_tolerance_triggers_at_corner_minimum() {
 
     let result = Executor::new(
         problem,
-        (ProjectedGradientDescent::with_line_search(Backtracking::new()))
+        (ProjectedGradientDescent::with_line_search(ProjectedArmijo::new()))
             .with_absolute_projected_gradient_tolerance(1e-7),
         FirstOrderState::new(initial),
     )

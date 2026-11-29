@@ -1,66 +1,10 @@
 use super::*;
-use crate::line_search::projected_armijo::ProjectedArmijo;
 use crate::solver::lbfgs::AsFloatSliceMut;
 use crate::{
-    Backtracking, BoxBounds, ConstraintDescription, ConstraintSet, Constraints,
-    Executor, GradientState, TerminationCode,
+    BoxBounds, ConstraintDescription, ConstraintSet, Constraints, Executor,
+    GradientState, TerminationCode,
 };
 use std::{cell::RefCell, rc::Rc};
-
-struct ProjectedDescent<F: Scalar>(ProjectedArmijo<F>);
-
-impl<P, V, F> Solver<P, FirstOrderState<V, F>> for ProjectedDescent<F>
-where
-    F: Scalar,
-    P: CostFunction<Param = V, Output = F>
-        + Gradient<Gradient = V>
-        + BoxProblem<Param = V>,
-    V: ScaledAdd<F>
-        + NegInPlace
-        + ClampInPlace
-        + Clone
-        + VectorLen
-        + std::ops::Index<usize, Output = F>
-        + AsFloatSliceMut<F>,
-{
-    type Error = crate::ConstraintSolveError<P::Error>;
-
-    fn init(
-        &mut self,
-        problem: &mut Problem<P>,
-        state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
-        ProjectedGradientDescent::new(F::one()).init(problem, state)
-    }
-
-    fn next_iter(
-        &mut self,
-        problem: &mut Problem<P>,
-        state: &mut FirstOrderState<V, F>,
-    ) -> Result<crate::SolverStep<F>, Self::Error> {
-        let (x, cost, gradient) =
-            state.current().expect("initialized progress");
-        let mut direction = gradient.clone();
-        direction.neg_in_place();
-        // Own the bound values before passing the wrapper mutably to the search.
-        let lower = problem.inner().lower().as_float_slice().to_vec();
-        let upper = problem.inner().upper().as_float_slice().to_vec();
-        let Some((_, accepted)) = self.0.search(
-            problem, x, cost, gradient, &direction, &lower, &upper, &mut None,
-        )?
-        else {
-            return Ok(crate::SolverStep::stopped(
-                Termination::numerical_failure(
-                    "Projected Armijo search exhausted.",
-                ),
-            ));
-        };
-        state
-            .replace(accepted.param, accepted.cost, accepted.gradient)
-            .expect("matching gradient dimension");
-        Ok(crate::SolverStep::completed())
-    }
-}
 
 #[derive(Debug, PartialEq)]
 enum TrialError {
@@ -76,7 +20,7 @@ struct Probes<F> {
 struct StrictBox<V, F> {
     lower: V,
     upper: V,
-    make: fn(Vec<F>) -> V,
+    make_gradient: fn(Vec<F>) -> V,
     probes: Rc<Probes<F>>,
     fail_gradient: bool,
 }
@@ -130,7 +74,7 @@ impl<V: AsFloatSliceMut<F>, F: Scalar> Gradient for StrictBox<V, F> {
         if self.fail_gradient && [x, y] == point([1.0, 0.6875]) {
             return Err(TrialError::Gradient);
         }
-        Ok((self.make)(vec![
+        Ok((self.make_gradient)(vec![
             scalar(-8.0),
             scalar::<F>(64.0) * (y - scalar(0.5)),
         ]))
@@ -147,7 +91,7 @@ fn fixture<V: Clone, F: Scalar>(
     let problem = StrictBox {
         lower: make(vec![F::zero(); 2]),
         upper: make(vec![F::one(); 2]),
-        make,
+        make_gradient: make,
         probes: Rc::new(Probes {
             costs: RefCell::default(),
             gradients: RefCell::default(),
@@ -173,7 +117,8 @@ where
         + Clone
         + VectorLen
         + std::ops::Index<usize, Output = F>
-        + AsFloatSliceMut<F>,
+        + AsFloatSliceMut<F>
+        + VectorIndex<F>,
 {
     for fused in [false, true] {
         let (problem, state) = fixture(make);
@@ -183,10 +128,14 @@ where
         } else {
             search()
         };
-        let result = Executor::new(problem, ProjectedDescent(search), state)
-            .max_iter(1)
-            .run()
-            .unwrap();
+        let result = Executor::new(
+            problem,
+            ProjectedGradientDescent::with_line_search(search),
+            state,
+        )
+        .max_iter(1)
+        .run()
+        .unwrap();
         let seed = point([0.75, 0.4375]);
         let accepted = point([1.0, 0.6875]);
         let trials = [seed, point([1.0, 1.0]), point([1.0, 0.9375]), accepted];
@@ -235,6 +184,8 @@ macro_rules! backend {
     };
 }
 
+backend!(array_f32, f32, |v| -> [f32; 2] { v.try_into().unwrap() });
+backend!(array_f64, f64, |v| -> [f64; 2] { v.try_into().unwrap() });
 backend!(vec_f32, f32, |v| v);
 backend!(vec_f64, f64, |v| v);
 
@@ -255,11 +206,14 @@ backend!(faer_f64, f64, |v| faer::Col::from_fn(v.len(), |i| v[i]));
 fn exhausted_search_publishes_attempts_without_completing_a_step() {
     let (problem, state) = fixture::<_, f64>(|v| v);
     let probes = problem.probes.clone();
-    let result =
-        Executor::new(problem, ProjectedDescent(search().max_iter(1)), state)
-            .max_iter(1)
-            .run()
-            .unwrap();
+    let result = Executor::new(
+        problem,
+        ProjectedGradientDescent::with_line_search(search().max_iter(1)),
+        state,
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
     assert_eq!(result.report.code(), TerminationCode::SolverFailed);
     assert_eq!(result.iter(), 0);
     assert_eq!(
@@ -281,9 +235,13 @@ fn feasible_trial_propagates_typed_gradient_error() {
     let (mut problem, state) = fixture::<_, f64>(|v| v);
     problem.fail_gradient = true;
     let probes = problem.probes.clone();
-    let result = Executor::new(problem, ProjectedDescent(search()), state)
-        .max_iter(1)
-        .run();
+    let result = Executor::new(
+        problem,
+        ProjectedGradientDescent::with_line_search(search()),
+        state,
+    )
+    .max_iter(1)
+    .run();
     assert!(matches!(
         result,
         Err(crate::ConstraintSolveError::Evaluation(
@@ -294,19 +252,55 @@ fn feasible_trial_propagates_typed_gradient_error() {
 }
 
 #[test]
-fn straight_ray_backtracking_probes_outside_box_before_projection() {
-    let (problem, state) = fixture::<_, f64>(|v| v);
-    let result = Executor::new(
+fn configured_stationarity_check_runs_before_projected_trials() {
+    let (problem, _) = fixture::<_, f64>(|v| v);
+    let result = Executor::from_start(
         problem,
-        ProjectedGradientDescent::with_line_search(Backtracking::new()),
-        state,
+        ProjectedGradientDescent::with_line_search(search())
+            .with_absolute_projected_gradient_tolerance(0.0),
+        vec![1.0, 0.5],
     )
-    .max_iter(1)
-    .run();
+    .run()
+    .unwrap();
     assert!(matches!(
-        result,
-        Err(crate::ConstraintSolveError::Evaluation(
-            TrialError::OutsideBox
-        ))
+        result.report.termination,
+        Termination::Converged(_)
     ));
+    assert_eq!(result.iter(), 0);
+    assert_eq!(result.cost_evals(), 1);
+    assert_eq!(result.state.gradient_evals(), 1);
+}
+
+#[cfg(feature = "ndarray")]
+#[test]
+fn projected_search_accepts_reversed_ndarray_gradients() {
+    for fused in [false, true] {
+        let (mut problem, state) = fixture(ndarray::Array1::<f64>::from_vec);
+        problem.make_gradient = |mut values| {
+            values.reverse();
+            let mut gradient = ndarray::Array1::from_vec(values);
+            gradient.invert_axis(ndarray::Axis(0));
+            gradient
+        };
+        let search = if fused {
+            search().with_fused_evaluations()
+        } else {
+            search()
+        };
+        let result = Executor::new(
+            problem,
+            ProjectedGradientDescent::with_line_search(search),
+            state,
+        )
+        .max_iter(1)
+        .run()
+        .unwrap();
+        assert_eq!(result.iter(), 1);
+        assert_eq!(result.param().as_slice().unwrap(), &[1.0, 0.6875]);
+        let gradient = result.state.gradient().unwrap();
+        assert!(gradient.as_slice().is_none());
+        assert_eq!([gradient[0], gradient[1]], [-8.0, 12.0]);
+        assert_eq!(result.cost_evals(), 4);
+        assert_eq!(result.state.gradient_evals(), if fused { 4 } else { 2 });
+    }
 }

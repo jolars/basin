@@ -2,8 +2,8 @@
 use basin::line_search::more_thuente::diagnostics::SearchExit;
 use basin::solver::nelder_mead::diagnostics::TrialKind;
 use basin::{
-    CostFunction, Gradient, LineSearch, LineSearchBounds, MoreThuente,
-    NelderMead, Problem, Scalar, SimplexProgress, Solver,
+    CostFunction, Gradient, LineSearch, LineSearchBounds, LineSearchContext,
+    MoreThuente, NelderMead, Problem, Scalar, SimplexProgress, Solver,
 };
 use std::cell::Cell;
 
@@ -221,13 +221,15 @@ fn search<F: Scalar>() {
         });
         let mut s = MoreThuente::new().maxfev(max).with_trial_diagnostics(true);
         let cost = if flat { f(0.) } else { f(0.5) };
-        let r = s.next_with_bounds(
-            &mut p,
-            &vec![f(1.)],
-            cost,
-            &vec![f(1.)],
-            &vec![f(-1.)],
-            LineSearchBounds::new(f(alpha), f(10.)),
+        let r = s.search(
+            &mut LineSearchContext::new(
+                &mut p,
+                &vec![f(1.)],
+                cost,
+                &vec![f(1.)],
+                &vec![f(-1.)],
+            )
+            .with_bounds(LineSearchBounds::new(f(alpha), f(10.))),
         );
         assert_eq!(s.search_exit(), Some(exit));
         assert_eq!(r.is_err(), fail);
@@ -321,7 +323,13 @@ fn serde_diagnostics_are_explicitly_ephemeral() {
     let encoded = postcard::to_allocvec(&search).unwrap();
     let mut search: basin::line_search::more_thuente::diagnostics::TracedMoreThuente<f32> = postcard::from_bytes(&encoded).unwrap();
     let _ = search
-        .next_with_evaluation(&mut p, &vec![1.], 0.5, &vec![1.], &vec![-1.])
+        .search(&mut LineSearchContext::new(
+            &mut p,
+            &vec![1.],
+            0.5,
+            &vec![1.],
+            &vec![-1.],
+        ))
         .unwrap();
     assert!(search.trial_observations().is_empty());
     assert_eq!(search.search_exit(), None);

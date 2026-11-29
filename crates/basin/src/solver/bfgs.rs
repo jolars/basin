@@ -8,7 +8,9 @@ use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
 use crate::core::state::{FirstOrderState, State};
 use crate::core::termination::Termination;
-use crate::line_search::{LineSearch, LineSearchOutcome, Wolfe};
+use crate::line_search::{
+    LineSearch, LineSearchContext, LineSearchResult, Wolfe,
+};
 
 mod initial_inverse_hessian;
 pub use initial_inverse_hessian::{
@@ -302,16 +304,14 @@ where
         let mut direction = (*h).matvec(g);
         direction.neg_in_place();
 
-        let search_result = self
-            .line_search
-            .next_with_evaluation(problem, param, cost_old, g, &direction)?;
-        let alpha = match search_result.outcome {
-            LineSearchOutcome::Step(alpha) => alpha,
-            LineSearchOutcome::Failed => {
-                return Ok(crate::SolverStep::stopped(
-                    Termination::numerical_failure("BFGS line search failed."),
-                ));
-            }
+        let search_result =
+            self.line_search.search(&mut LineSearchContext::new(
+                problem, param, cost_old, g, &direction,
+            ))?;
+        let Some(alpha) = search_result.step() else {
+            return Ok(crate::SolverStep::stopped(
+                Termination::numerical_failure("BFGS line search failed."),
+            ));
         };
 
         // A nonpositive step may indicate stagnation even away from a
@@ -332,22 +332,28 @@ where
         let mut s = direction;
         s.scale_in_place(alpha);
 
-        let (param, cost_new, g_new) =
-            if let Some(evaluation) = search_result.evaluation {
-                (evaluation.param, evaluation.cost, evaluation.gradient)
-            } else if let Some((param, cost)) = search_result.accepted_cost {
-                let gradient = problem
-                    .gradient_reusing(&param, self.gradient_buffer.take())?;
-                (param, cost, gradient)
-            } else {
-                let mut param = param.clone();
-                param.scaled_add(F::one(), &s);
-                let (cost, gradient) = problem.cost_and_gradient_reusing(
-                    &param,
-                    self.gradient_buffer.take(),
-                )?;
-                (param, cost, gradient)
+        let (param, cost_new, g_new) = if let LineSearchResult::Accepted {
+            param,
+            cost,
+            gradient,
+            ..
+        } = search_result
+        {
+            let gradient = match gradient {
+                Some(gradient) => gradient,
+                None => problem
+                    .gradient_reusing(&param, self.gradient_buffer.take())?,
             };
+            (param, cost, gradient)
+        } else {
+            let mut param = param.clone();
+            param.scaled_add(F::one(), &s);
+            let (cost, gradient) = problem.cost_and_gradient_reusing(
+                &param,
+                self.gradient_buffer.take(),
+            )?;
+            (param, cost, gradient)
+        };
 
         // y = g_new − g.
         let mut y = g_new.clone();

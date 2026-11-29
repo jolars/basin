@@ -1,14 +1,11 @@
 use crate::core::math::{Dot, Scalar, ScaledAdd};
-use crate::core::problem::{CostFunction, Problem};
-use crate::line_search::{
-    LineSearch, LineSearchBounds, LineSearchOutcome, LineSearchResult,
-};
+use crate::core::problem::CostFunction;
+use crate::line_search::{LineSearch, LineSearchContext, LineSearchResult};
 
 /// Backtracking line search satisfying the Armijo condition only
 /// (Nocedal & Wright §3.1). Halves the trial step until
 /// `f(x + α d) ≤ f(x) + c · α · ∇f(x)ᵀd`.
-/// Exhaustion reports [`LineSearchOutcome::Failed`]; the legacy
-/// [`LineSearch::next`] method returns zero on failure.
+/// Exhaustion reports [`LineSearchResult::Failed`].
 ///
 /// # Configuration
 ///
@@ -91,45 +88,20 @@ where
 {
     type Error = P::Error;
 
-    fn next(
+    fn search(
         &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<F, Self::Error> {
-        self.next_with_outcome(problem, param, cost, gradient, direction)
-            .map(|outcome| match outcome {
-                LineSearchOutcome::Step(alpha) => alpha,
-                LineSearchOutcome::Failed => F::zero(),
-            })
-    }
-
-    fn next_with_outcome(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<LineSearchOutcome<F>, Self::Error> {
-        self.next_with_evaluation(problem, param, cost, gradient, direction)
-            .map(|result| result.outcome)
-    }
-
-    fn next_with_evaluation(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
     ) -> Result<LineSearchResult<V, F>, Self::Error> {
+        let param = context.param;
+        let cost = context.cost;
+        let gradient = context.gradient;
+        let direction = context.direction;
         // Armijo: f(x + α d) ≤ f(x) + c α (∇f · d). For a descent direction,
         // `g_dot_d` is negative, so the threshold drops with α.
         let g_dot_d = gradient.dot(direction);
-        let mut alpha = self.alpha_init;
+        let mut alpha = context
+            .bounds
+            .map_or(self.alpha_init, |bounds| bounds.initial);
         let valid = cost.is_finite()
             && g_dot_d.is_finite()
             && g_dot_d <= F::zero()
@@ -140,7 +112,7 @@ where
             && F::zero() < self.c
             && self.c < F::one();
         if !valid {
-            return Ok(LineSearchResult::new(LineSearchOutcome::Failed));
+            return Ok(LineSearchResult::Failed);
         }
         let mut trial = param.clone();
         for iteration in 0..self.max_iter {
@@ -152,42 +124,26 @@ where
             } else {
                 trial.assign_scaled_add(param, alpha, direction);
             }
-            let trial_cost = problem.cost(&trial)?;
-            if trial_cost.is_finite()
-                && trial_cost <= cost + self.c * alpha * g_dot_d
-            {
-                return Ok(LineSearchResult::with_cost(
-                    alpha, trial, trial_cost,
-                ));
+            if context.allows_trial(alpha, &trial) {
+                let trial_cost = context.problem.cost(&trial)?;
+                if trial_cost.is_finite()
+                    && trial_cost <= cost + self.c * alpha * g_dot_d
+                {
+                    return Ok(LineSearchResult::with_cost(
+                        alpha, trial, trial_cost,
+                    ));
+                }
             }
             alpha = alpha * self.rho;
         }
-        Ok(LineSearchResult::new(LineSearchOutcome::Failed))
-    }
-
-    fn next_with_bounds(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-        bounds: LineSearchBounds<F>,
-    ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        if !(F::zero() < self.rho && self.rho < F::one()) {
-            return Ok(LineSearchResult::new(LineSearchOutcome::Failed));
-        }
-        let mut search = Self {
-            alpha_init: bounds.initial,
-            ..*self
-        };
-        search.next_with_evaluation(problem, param, cost, gradient, direction)
+        Ok(LineSearchResult::Failed)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{LineSearchBounds, Problem};
 
     struct RejectEveryTrial<F>(F);
 
@@ -218,32 +174,33 @@ mod tests {
             let mut search = Backtracking::<F>::new().max_iter(cap);
             assert_eq!(
                 search
-                    .next_with_outcome(
+                    .search(&mut LineSearchContext::new(
                         &mut problem,
                         &x,
                         F::zero(),
                         &gradient,
                         &direction,
-                    )
+                    ))
                     .unwrap(),
-                LineSearchOutcome::Failed,
+                LineSearchResult::Failed,
             );
             assert_eq!(problem.counts().cost_evals, u64::from(cap));
 
             let mut problem = Problem::new(RejectEveryTrial(F::infinity()));
             assert_eq!(
                 search
-                    .next_with_bounds(
-                        &mut problem,
-                        &x,
-                        F::zero(),
-                        &gradient,
-                        &direction,
-                        LineSearchBounds::new(F::one(), F::one()),
+                    .search(
+                        &mut LineSearchContext::new(
+                            &mut problem,
+                            &x,
+                            F::zero(),
+                            &gradient,
+                            &direction,
+                        )
+                        .with_bounds(LineSearchBounds::new(F::one(), F::one()))
                     )
-                    .unwrap()
-                    .outcome,
-                LineSearchOutcome::Failed,
+                    .unwrap(),
+                LineSearchResult::Failed,
             );
             assert_eq!(problem.counts().cost_evals, u64::from(cap));
         }
@@ -290,7 +247,11 @@ mod tests {
         let baseline = p.counts().cost_evals;
         let g = grad.to_vec();
         let d = dir.to_vec();
-        let alpha = ls.next(&mut p, &x, f0, &g, &d).unwrap();
+        let alpha = ls
+            .search(&mut LineSearchContext::new(&mut p, &x, f0, &g, &d))
+            .unwrap()
+            .step()
+            .unwrap_or(0.0);
         (alpha, p.counts().cost_evals - baseline)
     }
 
@@ -335,7 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_next_rejects_an_ascent_direction_without_trials() {
+    fn rejects_an_ascent_direction_without_trials() {
         let mut ls = Backtracking::new().max_iter(5);
         let (alpha, cost_evals) = run(&mut ls, &[0.0], &[-6.0], &[-6.0]);
         assert_eq!(cost_evals, 0);

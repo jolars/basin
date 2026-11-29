@@ -1,8 +1,6 @@
 use crate::core::math::{Dot, Scalar, ScaledAdd};
-use crate::core::problem::{CostFunction, Gradient, Problem};
-use crate::line_search::{
-    LineSearch, LineSearchBounds, LineSearchOutcome, LineSearchResult,
-};
+use crate::core::problem::{CostFunction, Gradient};
+use crate::line_search::{LineSearch, LineSearchContext, LineSearchResult};
 
 /// Strong Wolfe with fused cost-and-gradient evaluation at every trial.
 ///
@@ -46,53 +44,11 @@ where
 {
     type Error = P::Error;
 
-    fn next(
+    fn search(
         &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<F, Self::Error> {
-        let result = self
-            .next_with_evaluation(problem, param, cost, gradient, direction)?;
-        Ok(match result.outcome {
-            LineSearchOutcome::Step(alpha) => alpha,
-            LineSearchOutcome::Failed => F::zero(),
-        })
-    }
-
-    fn next_with_evaluation(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
     ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        self.search
-            .search(problem, param, cost, gradient, direction, true)
-    }
-
-    fn next_with_bounds(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-        bounds: LineSearchBounds<F>,
-    ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        let max = self.search.alpha_max.min(bounds.max);
-        if !(max.is_finite() && max > F::zero()) {
-            return Ok(LineSearchResult::new(LineSearchOutcome::Failed));
-        }
-        let search = Wolfe {
-            alpha_init: bounds.initial.min(max),
-            alpha_max: max,
-            ..self.search
-        };
-        search.search(problem, param, cost, gradient, direction, true)
+        self.search.run(context, true)
     }
 }
 
@@ -112,8 +68,7 @@ where
 /// zoom phase uses bisection (always-progress, no interpolation pitfalls);
 /// cubic-interpolation in zoom is a possible future perf improvement.
 ///
-/// The evaluation-returning methods retain the objective and gradient when
-/// accepting an evaluated trial, so callers can reuse them. By default, rejected
+/// Accepted trials carry the objective and gradient for reuse. By default, rejected
 /// Armijo trials request only the objective. [`Self::with_fused_evaluations`]
 /// instead evaluates cost and gradient together at every trial. Exhaustion may return a step without
 /// an evaluation; callers must evaluate that point themselves.
@@ -225,69 +180,53 @@ where
 {
     type Error = P::Error;
 
-    fn next(
+    fn search(
         &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<F, Self::Error> {
-        let result = self
-            .next_with_evaluation(problem, param, cost, gradient, direction)?;
-        Ok(match result.outcome {
-            LineSearchOutcome::Step(alpha) => alpha,
-            LineSearchOutcome::Failed => F::zero(),
-        })
-    }
-
-    fn next_with_evaluation(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
     ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        self.search(problem, param, cost, gradient, direction, false)
-    }
-
-    fn next_with_bounds(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-        bounds: LineSearchBounds<F>,
-    ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        let max = self.alpha_max.min(bounds.max);
-        if !(max.is_finite() && max > F::zero()) {
-            return Ok(LineSearchResult::new(LineSearchOutcome::Failed));
-        }
-        let mut search = Self {
-            alpha_init: bounds.initial.min(max),
-            alpha_max: max,
-            ..*self
-        };
-        search.next_with_evaluation(problem, param, cost, gradient, direction)
+        self.run(context, false)
     }
 }
 
 impl<F: Scalar> Wolfe<F> {
-    fn search<P, V>(
+    fn run<P, V>(
         &self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
         fused: bool,
     ) -> Result<LineSearchResult<V, F>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
         V: ScaledAdd<F> + Dot<F> + Clone,
     {
+        if let Some(bounds) = context.bounds {
+            let max = self.alpha_max.min(bounds.max);
+            if !(max.is_finite() && max > F::zero()) {
+                return Ok(LineSearchResult::Failed);
+            }
+            let search = Self {
+                alpha_init: bounds.initial.min(max),
+                alpha_max: max,
+                ..*self
+            };
+            search.search_ray(context, fused)
+        } else {
+            self.search_ray(context, fused)
+        }
+    }
+
+    fn search_ray<P, V>(
+        &self,
+        context: &mut LineSearchContext<'_, P, V, F>,
+        fused: bool,
+    ) -> Result<LineSearchResult<V, F>, P::Error>
+    where
+        P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
+        V: ScaledAdd<F> + Dot<F> + Clone,
+    {
+        let param = context.param;
+        let cost = context.cost;
+        let gradient = context.gradient;
+        let direction = context.direction;
         let phi0 = cost;
         let phi0_prime = gradient.dot(direction);
 
@@ -295,9 +234,7 @@ impl<F: Scalar> Wolfe<F> {
         // NaN), bail with α = 0 rather than looping forever. Written
         // positively so NaN routes here too: `NaN < 0.0` is false.
         if phi0_prime >= F::zero() || phi0_prime.is_nan() {
-            return Ok(LineSearchResult::new(LineSearchOutcome::Step(
-                F::zero(),
-            )));
+            return Ok(LineSearchResult::Step(F::zero()));
         }
 
         let two = F::from_f64(2.0).unwrap();
@@ -312,14 +249,17 @@ impl<F: Scalar> Wolfe<F> {
                 trial.clone_from(param);
             }
             trial.scaled_add(alpha, direction);
+            if !context.allows_trial(alpha, &trial) {
+                return Ok(LineSearchResult::Failed);
+            }
             let (phi, fused_gradient) = if fused {
-                let (phi, g) = problem.cost_and_gradient_reusing(
+                let (phi, g) = context.problem.cost_and_gradient_reusing(
                     &trial,
                     gradient_buffer.take(),
                 )?;
                 (phi, Some(g))
             } else {
-                (problem.cost(&trial)?, None)
+                (context.problem.cost(&trial)?, None)
             };
 
             // Armijo failed OR φ stopped decreasing → minimum is in
@@ -331,9 +271,7 @@ impl<F: Scalar> Wolfe<F> {
                     gradient_buffer = fused_gradient;
                 }
                 return self.zoom(
-                    problem,
-                    param,
-                    direction,
+                    context,
                     phi0,
                     phi0_prime,
                     alpha_prev,
@@ -348,7 +286,9 @@ impl<F: Scalar> Wolfe<F> {
             let g_trial = if let Some(g) = fused_gradient {
                 g
             } else {
-                problem.gradient_reusing(&trial, gradient_buffer.take())?
+                context
+                    .problem
+                    .gradient_reusing(&trial, gradient_buffer.take())?
             };
             let phi_prime = g_trial.dot(direction);
 
@@ -365,9 +305,7 @@ impl<F: Scalar> Wolfe<F> {
             if phi_prime >= F::zero() {
                 gradient_buffer = Some(g_trial);
                 return self.zoom(
-                    problem,
-                    param,
-                    direction,
+                    context,
                     phi0,
                     phi0_prime,
                     alpha,
@@ -401,7 +339,7 @@ impl<F: Scalar> Wolfe<F> {
         // and skip the H update if needed.
         // Expansion may have advanced alpha past the last evaluated trial.
         // Do not attach that trial's values to the returned step.
-        Ok(LineSearchResult::new(LineSearchOutcome::Step(alpha)))
+        Ok(LineSearchResult::Step(alpha))
     }
 
     /// Zoom on bracket `(alpha_lo, alpha_hi)` with `φ(alpha_lo) = phi_lo`.
@@ -410,9 +348,7 @@ impl<F: Scalar> Wolfe<F> {
     #[allow(clippy::too_many_arguments)]
     fn zoom<P, V>(
         &self,
-        problem: &mut Problem<P>,
-        param: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
         phi0: F,
         phi0_prime: F,
         mut alpha_lo: F,
@@ -426,6 +362,8 @@ impl<F: Scalar> Wolfe<F> {
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
         V: ScaledAdd<F> + Dot<F> + Clone,
     {
+        let param = context.param;
+        let direction = context.direction;
         let half = F::from_f64(0.5).unwrap();
         for _ in 0..self.max_iter {
             // Bisection. Cubic-safeguarded interpolation would converge
@@ -434,14 +372,17 @@ impl<F: Scalar> Wolfe<F> {
 
             trial.clone_from(param);
             trial.scaled_add(alpha_j, direction);
+            if !context.allows_trial(alpha_j, &trial) {
+                return Ok(LineSearchResult::Failed);
+            }
             let (phi_j, fused_gradient) = if fused {
-                let (phi, g) = problem.cost_and_gradient_reusing(
+                let (phi, g) = context.problem.cost_and_gradient_reusing(
                     &trial,
                     gradient_buffer.take(),
                 )?;
                 (phi, Some(g))
             } else {
-                (problem.cost(&trial)?, None)
+                (context.problem.cost(&trial)?, None)
             };
 
             if phi_j > phi0 + self.c1 * alpha_j * phi0_prime || phi_j >= phi_lo
@@ -454,7 +395,9 @@ impl<F: Scalar> Wolfe<F> {
                 let g_j = if let Some(g) = fused_gradient {
                     g
                 } else {
-                    problem.gradient_reusing(&trial, gradient_buffer.take())?
+                    context
+                        .problem
+                        .gradient_reusing(&trial, gradient_buffer.take())?
                 };
                 let phi_j_prime = g_j.dot(direction);
 
@@ -482,13 +425,14 @@ impl<F: Scalar> Wolfe<F> {
 
         // alpha_lo may be an earlier trial whose gradient buffer was reused,
         // or the unevaluated starting point. Preserve the step-only fallback.
-        Ok(LineSearchResult::new(LineSearchOutcome::Step(alpha_lo)))
+        Ok(LineSearchResult::Step(alpha_lo))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Problem;
 
     /// Simple 1D quadratic via Vec<f64>: f(x) = (x[0] - 3)^2.
     /// Minimum at x = 3, ∇f = 2(x - 3).
@@ -529,10 +473,11 @@ mod tests {
         let g = p.gradient(&x).unwrap();
         let d = vec![-g[0]]; // = +6, descent direction since g[0] = -6
         let mut ls = Wolfe::new();
-        let alpha = LineSearch::<Quadratic, Vec<f64>>::next(
-            &mut ls, &mut p, &x, f0, &g, &d,
-        )
-        .unwrap();
+        let alpha = ls
+            .search(&mut LineSearchContext::new(&mut p, &x, f0, &g, &d))
+            .unwrap()
+            .step()
+            .unwrap();
 
         assert!(alpha > 0.0);
 
@@ -570,10 +515,11 @@ mod tests {
         let g = p.gradient(&x).unwrap();
         let d = vec![6.0];
         let mut ls = Wolfe::new();
-        let alpha = LineSearch::<Quadratic, Vec<f64>>::next(
-            &mut ls, &mut p, &x, f0, &g, &d,
-        )
-        .unwrap();
+        let alpha = ls
+            .search(&mut LineSearchContext::new(&mut p, &x, f0, &g, &d))
+            .unwrap()
+            .step()
+            .unwrap();
 
         // Strong curvature with c2=0.9 admits a wide range; just check we
         // ended up reasonably close to the line minimum.

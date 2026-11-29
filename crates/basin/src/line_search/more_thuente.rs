@@ -3,10 +3,8 @@ pub mod diagnostics;
 use diagnostics::{Bracket, SearchExit, SearchTrial, Trace, TracedMoreThuente};
 
 use crate::core::math::{Dot, Scalar, ScaledAdd, ScaledAddOutcome};
-use crate::core::problem::{CostFunction, Gradient, Problem};
-use crate::line_search::{
-    LineSearch, LineSearchBounds, LineSearchOutcome, LineSearchResult,
-};
+use crate::core::problem::{CostFunction, Gradient};
+use crate::line_search::{LineSearch, LineSearchContext, LineSearchResult};
 
 /// Moré–Thuente line search: port of MINPACK-2's `dcsrch` + `dcstep`.
 ///
@@ -82,7 +80,7 @@ pub struct MoreThuente<F = f64> {
     /// Hard lower bound on the step. Default `0.0`.
     pub stpmin: F,
     /// Hard upper bound on the step. Default `1e10` (Fortran `big`).
-    /// [`LineSearch::next_with_bounds`] intersects this with the caller's
+    /// A bounded search intersects this with the caller's
     /// feasible step limit for each invocation.
     pub stpmax: F,
     /// Safety cap on function evaluations. Default `20`. The Moré–
@@ -177,44 +175,46 @@ impl<F: Scalar> MoreThuente<F> {
 }
 
 impl<F: Scalar> MoreThuente<F> {
-    fn search<P, V>(
+    fn run<P, V>(
         &self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<LineSearchResult<V, F>, P::Error>
-    where
-        P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
-        V: ScaledAdd<F> + Dot<F> + Clone,
-    {
-        self.search_recorded(
-            problem,
-            param,
-            cost,
-            gradient,
-            direction,
-            &mut Trace::default(),
-        )
-    }
-}
-
-impl<F: Scalar> MoreThuente<F> {
-    #[allow(clippy::too_many_arguments)]
-    fn search_recorded<P, V>(
-        &self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
         trace: &mut Trace<F>,
     ) -> Result<LineSearchResult<V, F>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
         V: ScaledAdd<F> + Dot<F> + Clone,
     {
+        if let Some(bounds) = context.bounds {
+            let max = self.stpmax.min(bounds.max);
+            if !(max.is_finite() && max > F::zero() && self.stpmin <= max) {
+                trace.reset();
+                trace.record_exit(SearchExit::InvalidBounds, None);
+                return Ok(LineSearchResult::Failed);
+            }
+            let search = Self {
+                alpha_init: bounds.initial.max(self.stpmin).min(max),
+                stpmax: max,
+                ..*self
+            };
+            search.search_ray(context, trace)
+        } else {
+            self.search_ray(context, trace)
+        }
+    }
+
+    fn search_ray<P, V>(
+        &self,
+        context: &mut LineSearchContext<'_, P, V, F>,
+        trace: &mut Trace<F>,
+    ) -> Result<LineSearchResult<V, F>, P::Error>
+    where
+        P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
+        V: ScaledAdd<F> + Dot<F> + Clone,
+    {
+        let param = context.param;
+        let cost = context.cost;
+        let gradient = context.gradient;
+        let direction = context.direction;
         trace.trials.clear();
         trace.exit = None;
         trace.selected = None;
@@ -232,16 +232,16 @@ impl<F: Scalar> MoreThuente<F> {
         // `!is_finite()` guard routes NaN here too.
         if !ginit.is_finite() || ginit >= zero {
             trace.record_exit(SearchExit::InvalidInitial, Some(zero));
-            return Ok(LineSearchResult::new(LineSearchOutcome::Step(zero)));
+            return Ok(LineSearchResult::Step(zero));
         }
         if !(self.alpha_init >= self.stpmin && self.alpha_init <= self.stpmax) {
             trace.record_exit(SearchExit::InvalidInitial, Some(zero));
-            return Ok(LineSearchResult::new(LineSearchOutcome::Step(zero)));
+            return Ok(LineSearchResult::Step(zero));
         }
 
         if self.maxfev == 0 {
             trace.record_exit(SearchExit::Exhausted, Some(zero));
-            return Ok(LineSearchResult::new(LineSearchOutcome::Step(zero)));
+            return Ok(LineSearchResult::Step(zero));
         }
 
         // Expand rounded-away trials. If expansion overflows, bisect
@@ -268,9 +268,7 @@ impl<F: Scalar> MoreThuente<F> {
             };
             if next <= unchanged || non_finite == Some(next) {
                 trace.record_exit(SearchExit::Warning, Some(zero));
-                return Ok(LineSearchResult::new(LineSearchOutcome::Step(
-                    zero,
-                )));
+                return Ok(LineSearchResult::Step(zero));
             }
             stp = next;
             trial.clone_from(param);
@@ -299,8 +297,13 @@ impl<F: Scalar> MoreThuente<F> {
                 trial.clone_from(param);
                 trial.scaled_add(stp, direction);
             }
-            let counts_before = *problem.counts();
-            let result = problem
+            if !context.allows_trial(stp, &trial) {
+                trace.record_exit(SearchExit::InvalidBounds, None);
+                return Ok(LineSearchResult::Failed);
+            }
+            let counts_before = *context.counts();
+            let result = context
+                .problem
                 .cost_and_gradient_reusing(&trial, gradient_buffer.take());
             let slope = result.as_ref().ok().map(|(_, g)| g.dot(direction));
             if trace.enabled {
@@ -325,7 +328,7 @@ impl<F: Scalar> MoreThuente<F> {
                     interpolation_case: None,
                     modified_function: false,
                     counts_before,
-                    counts_after: *problem.counts(),
+                    counts_after: *context.counts(),
                 });
             }
             let (f, g_full) = match result {
@@ -375,7 +378,7 @@ impl<F: Scalar> MoreThuente<F> {
             }
             if warn_no_resolution && f > ftest {
                 trace.record_exit(SearchExit::Warning, Some(stx));
-                return Ok(LineSearchResult::new(LineSearchOutcome::Step(stx)));
+                return Ok(LineSearchResult::Step(stx));
             }
 
             if warn_rounding
@@ -505,7 +508,7 @@ impl<F: Scalar> MoreThuente<F> {
         // maxfev exhausted: return current best step (Armijo holds
         // at stx by invariant of dcstep, so this is a usable step).
         trace.record_exit(SearchExit::Exhausted, Some(stx));
-        Ok(LineSearchResult::new(LineSearchOutcome::Step(stx)))
+        Ok(LineSearchResult::Step(stx))
     }
 }
 
@@ -517,51 +520,11 @@ where
 {
     type Error = P::Error;
 
-    fn next(
+    fn search(
         &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<F, Self::Error> {
-        self.search(problem, param, cost, gradient, direction)
-            .map(|result| match result.outcome {
-                LineSearchOutcome::Step(step) => step,
-                LineSearchOutcome::Failed => F::zero(),
-            })
-    }
-
-    fn next_with_evaluation(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
     ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        self.search(problem, param, cost, gradient, direction)
-    }
-
-    fn next_with_bounds(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-        bounds: LineSearchBounds<F>,
-    ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        let max = self.stpmax.min(bounds.max);
-        if !(max.is_finite() && max > F::zero() && self.stpmin <= max) {
-            return Ok(LineSearchResult::new(LineSearchOutcome::Failed));
-        }
-        let search = Self {
-            alpha_init: bounds.initial.max(self.stpmin).min(max),
-            stpmax: max,
-            ..*self
-        };
-        search.search(problem, param, cost, gradient, direction)
+        self.run(context, &mut Trace::default())
     }
 }
 
@@ -734,6 +697,7 @@ fn dcstep<F: Scalar>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Problem;
 
     /// 1D quadratic via Vec<f64>: f(x) = (x[0] - 3)^2. Min at x = 3.
     struct Quadratic;
@@ -846,10 +810,11 @@ mod tests {
         let g = p.gradient(&x).unwrap();
         let d = vec![-g[0]]; // = +6
         let mut ls = MoreThuente::new();
-        let alpha = LineSearch::<Quadratic, Vec<f64>>::next(
-            &mut ls, &mut p, &x, f0, &g, &d,
-        )
-        .unwrap();
+        let alpha = ls
+            .search(&mut LineSearchContext::new(&mut p, &x, f0, &g, &d))
+            .unwrap()
+            .step()
+            .unwrap();
 
         assert!(alpha > 0.0);
 
@@ -878,10 +843,11 @@ mod tests {
         let g = p.gradient(&x).unwrap();
         let d = vec![6.0];
         let mut ls = MoreThuente::new();
-        let alpha = LineSearch::<Quadratic, Vec<f64>>::next(
-            &mut ls, &mut p, &x, f0, &g, &d,
-        )
-        .unwrap();
+        let alpha = ls
+            .search(&mut LineSearchContext::new(&mut p, &x, f0, &g, &d))
+            .unwrap()
+            .step()
+            .unwrap();
 
         assert!(
             (alpha - 0.5).abs() < 0.5,
@@ -902,10 +868,11 @@ mod tests {
         let baseline = *p.counts();
         let d = vec![g[0]]; // d = -6 → gᵀd = +36 > 0 (ascent)
         let mut ls = MoreThuente::new();
-        let alpha = LineSearch::<Quadratic, Vec<f64>>::next(
-            &mut ls, &mut p, &x, f0, &g, &d,
-        )
-        .unwrap();
+        let alpha = ls
+            .search(&mut LineSearchContext::new(&mut p, &x, f0, &g, &d))
+            .unwrap()
+            .step()
+            .unwrap();
 
         assert_eq!(alpha, 0.0);
         // Early-bail path makes no probes.
@@ -921,10 +888,11 @@ mod tests {
         let g = p.gradient(&x).unwrap();
         let d = vec![-1.0];
         let mut ls = MoreThuente::new().alpha_init(3.0);
-        let alpha = LineSearch::<Cubic, Vec<f64>>::next(
-            &mut ls, &mut p, &x, f0, &g, &d,
-        )
-        .unwrap();
+        let alpha = ls
+            .search(&mut LineSearchContext::new(&mut p, &x, f0, &g, &d))
+            .unwrap()
+            .step()
+            .unwrap();
 
         assert!(alpha > 0.0);
         let mut x_new = x.clone();
@@ -955,10 +923,11 @@ mod tests {
         let g = p.gradient(&x).unwrap();
         let d = vec![6.0];
         let mut ls = MoreThuente::new().stpmax(0.1).alpha_init(0.1);
-        let alpha = LineSearch::<Quadratic, Vec<f64>>::next(
-            &mut ls, &mut p, &x, f0, &g, &d,
-        )
-        .unwrap();
+        let alpha = ls
+            .search(&mut LineSearchContext::new(&mut p, &x, f0, &g, &d))
+            .unwrap()
+            .step()
+            .unwrap();
 
         assert!((alpha - 0.1).abs() < 1e-12, "expected α=0.1, got {alpha}",);
     }
@@ -975,10 +944,11 @@ mod tests {
             .maxfev(20);
         let direction = vec![1.0];
 
-        let alpha = LineSearch::<QuantizedPlateau, Vec<f64>>::next(
-            &mut ls, &mut p, &x, f0, &g, &direction,
-        )
-        .unwrap();
+        let alpha = ls
+            .search(&mut LineSearchContext::new(&mut p, &x, f0, &g, &direction))
+            .unwrap()
+            .step()
+            .unwrap();
 
         assert!(alpha > 0.0);
         assert!(p.counts().cost_evals - baseline < u64::from(ls.maxfev));

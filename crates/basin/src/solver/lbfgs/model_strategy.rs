@@ -378,33 +378,18 @@ mod tests {
     struct FailSecond(usize);
     impl LineSearch<Toy, Vec<f64>> for FailSecond {
         type Error = Infallible;
-        fn next(
+        fn search(
             &mut self,
-            _: &mut Problem<Toy>,
-            _: &Vec<f64>,
-            _: f64,
-            _: &Vec<f64>,
-            _: &Vec<f64>,
-        ) -> Result<f64, Infallible> {
-            Ok(0.25)
-        }
-        fn next_with_bounds(
-            &mut self,
-            p: &mut Problem<Toy>,
-            x: &Vec<f64>,
-            _: f64,
-            _: &Vec<f64>,
-            _: &Vec<f64>,
-            bounds: LineSearchBounds<f64>,
-        ) -> Result<LineSearchResult<Vec<f64>, f64>, Infallible> {
+            context: &mut LineSearchContext<'_, Toy, Vec<f64>>,
+        ) -> Result<LineSearchResult<Vec<f64>>, Infallible> {
             self.0 += 1;
             if self.0 == 2 {
-                p.cost(x)?;
-                Ok(LineSearchResult::new(LineSearchOutcome::Failed))
+                context.trial(0.0).unwrap().cost()?;
+                Ok(LineSearchResult::Failed)
             } else {
-                Ok(LineSearchResult::new(LineSearchOutcome::Step(
-                    0.25_f64.min(bounds.max()),
-                )))
+                Ok(LineSearchResult::Step(
+                    0.25_f64.min(context.bounds().unwrap().max()),
+                ))
             }
         }
     }

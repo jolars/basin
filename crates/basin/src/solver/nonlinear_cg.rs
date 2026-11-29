@@ -7,7 +7,7 @@ use crate::core::solver::Solver;
 use crate::core::state::{FirstOrderState, State};
 use crate::core::termination::Termination;
 use crate::line_search::{
-    HagerZhang, LineSearch, LineSearchEvaluation, LineSearchOutcome,
+    HagerZhang, LineSearch, LineSearchContext, LineSearchResult,
 };
 
 /// Direction update for [`NonlinearCg`], selected with
@@ -368,33 +368,37 @@ where
         cost: F,
         gradient: &V,
         direction: &V,
-    ) -> Result<Option<LineSearchEvaluation<V, F>>, P::Error>
+    ) -> Result<Option<(V, F, V)>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
         V: VectorLen,
         L: LineSearch<P, V, F, Error = P::Error>,
     {
-        let result = self
-            .line_search
-            .next_with_evaluation(problem, param, cost, gradient, direction)?;
-        let LineSearchOutcome::Step(alpha) = result.outcome else {
+        let result = self.line_search.search(&mut LineSearchContext::new(
+            problem, param, cost, gradient, direction,
+        ))?;
+        let Some(alpha) = result.step() else {
             return Ok(None);
         };
         if !alpha.is_finite() || alpha <= F::zero() {
             return Ok(None);
         }
-        let evaluation = if let Some(evaluation) = result.evaluation {
-            if !usable_displacement(param, &evaluation.param) {
-                return Ok(None);
-            }
-            evaluation
-        } else if let Some((next, cost)) = result.accepted_cost {
+        let (next, cost, gradient) = if let LineSearchResult::Accepted {
+            param: next,
+            cost,
+            gradient,
+            ..
+        } = result
+        {
             if !usable_displacement(param, &next) {
                 return Ok(None);
             }
-            let gradient =
-                problem.gradient_reusing(&next, self.gradient_buffer.take())?;
-            LineSearchEvaluation::new(next, cost, gradient)
+            let gradient = match gradient {
+                Some(gradient) => gradient,
+                None => problem
+                    .gradient_reusing(&next, self.gradient_buffer.take())?,
+            };
+            (next, cost, gradient)
         } else {
             let mut next = param.clone();
             next.scaled_add(alpha, direction);
@@ -405,12 +409,12 @@ where
                 &next,
                 self.gradient_buffer.take(),
             )?;
-            LineSearchEvaluation::new(next, cost, gradient)
+            (next, cost, gradient)
         };
-        Ok((evaluation.gradient.vec_len() == param.vec_len()
-            && evaluation.cost.is_finite()
-            && evaluation.gradient.norm_infinity().is_finite())
-        .then_some(evaluation))
+        Ok((gradient.vec_len() == param.vec_len()
+            && cost.is_finite()
+            && gradient.norm_infinity().is_finite())
+        .then_some((next, cost, gradient)))
     }
 }
 
@@ -500,7 +504,7 @@ where
             direction = self.restart(gradient);
             descending = sufficient_descent(gradient, &direction, self.update);
         }
-        let Some(evaluation) = accepted else {
+        let Some((next, cost, next_gradient)) = accepted else {
             self.direction = Some(direction);
             return Ok(crate::SolverStep::stopped(
                 Termination::numerical_failure(
@@ -508,14 +512,11 @@ where
                 ),
             ));
         };
-        self.direction = Some(self.update_direction(
-            gradient,
-            &evaluation.gradient,
-            &direction,
-        ));
+        self.direction =
+            Some(self.update_direction(gradient, &next_gradient, &direction));
         self.gradient_buffer = state.take_evaluation().map(|(_, g)| g);
         state
-            .replace(evaluation.param, evaluation.cost, evaluation.gradient)
+            .replace(next, cost, next_gradient)
             .expect("accepted gradient dimension was checked");
         Ok(crate::SolverStep::completed())
     }

@@ -3,8 +3,9 @@ use std::fmt::Debug;
 
 use basin::{
     CostFunction, Dot, Executor, FirstOrderState, Gradient, GradientDescent,
-    GradientState, LineSearch, LineSearchOutcome, MoreThuente, NegInPlace,
-    NormSquared, Problem, Scalar, ScaleInPlace, ScaledAdd, TerminationCode,
+    GradientState, LineSearch, LineSearchContext, LineSearchResult,
+    MoreThuente, NegInPlace, NormSquared, Scalar, ScaleInPlace, ScaledAdd,
+    TerminationCode,
 };
 
 #[derive(Debug, PartialEq)]
@@ -89,18 +90,21 @@ impl<V: NormSquared<F> + ScaleInPlace<F> + Clone, F: Scalar> Gradient
 // behavior while using the same production line search for trial selection.
 struct StepOnly<L>(L);
 
-impl<P, V, F, L: LineSearch<P, V, F>> LineSearch<P, V, F> for StepOnly<L> {
+impl<P, V, F: basin::Scalar, L: LineSearch<P, V, F>> LineSearch<P, V, F>
+    for StepOnly<L>
+{
     type Error = L::Error;
 
-    fn next(
+    fn search(
         &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<F, Self::Error> {
-        self.0.next(problem, param, cost, gradient, direction)
+        context: &mut LineSearchContext<'_, P, V, F>,
+    ) -> Result<LineSearchResult<V, F>, Self::Error> {
+        Ok(match self.0.search(context)? {
+            LineSearchResult::Accepted { step, .. } => {
+                LineSearchResult::Step(step)
+            }
+            result => result,
+        })
     }
 }
 
@@ -290,31 +294,16 @@ struct FailedSearch;
 impl<P: CostFunction, V> LineSearch<P, V> for FailedSearch {
     type Error = P::Error;
 
-    fn next(
+    fn search(
         &mut self,
-        _: &mut Problem<P>,
-        _: &V,
-        _: f64,
-        _: &V,
-        _: &V,
-    ) -> Result<f64, Self::Error> {
-        panic!("the distinguishable failure must be preserved");
-    }
-
-    fn next_with_outcome(
-        &mut self,
-        _: &mut Problem<P>,
-        _: &V,
-        _: f64,
-        _: &V,
-        _: &V,
-    ) -> Result<LineSearchOutcome<f64>, Self::Error> {
-        Ok(LineSearchOutcome::Failed)
+        _: &mut LineSearchContext<'_, P, V>,
+    ) -> Result<LineSearchResult<V>, Self::Error> {
+        Ok(LineSearchResult::Failed)
     }
 }
 
 #[test]
-fn legacy_soft_failure_restores_cost_and_gradient() {
+fn soft_failure_restores_cost_and_gradient() {
     for beta in [0.0, 0.5] {
         let calls = Calls::default();
         let result = Executor::new(

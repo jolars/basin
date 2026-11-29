@@ -253,27 +253,17 @@ where
     V: Clone + Dot<f64> + ScaledAdd<f64>,
 {
     type Error = P::Error;
-    fn next(
+    fn search(
         &mut self,
-        p: &mut basin::Problem<P>,
-        x: &V,
-        f: f64,
-        g: &V,
-        d: &V,
-    ) -> Result<f64, Self::Error> {
-        self.0.next(p, x, f, g, d)
-    }
-    fn next_with_bounds(
-        &mut self,
-        p: &mut basin::Problem<P>,
-        x: &V,
-        f: f64,
-        g: &V,
-        d: &V,
-        bounds: basin::LineSearchBounds,
-    ) -> Result<basin::LineSearchResult<V, f64>, Self::Error> {
-        let result = self.0.next_with_bounds(p, x, f, g, d, bounds)?;
-        Ok(basin::LineSearchResult::new(result.outcome))
+        context: &mut basin::LineSearchContext<'_, P, V>,
+    ) -> Result<basin::LineSearchResult<V>, Self::Error> {
+        assert!(context.bounds().is_some());
+        Ok(match self.0.search(context)? {
+            basin::LineSearchResult::Accepted { step, .. } => {
+                basin::LineSearchResult::Step(step)
+            }
+            result => result,
+        })
     }
 }
 

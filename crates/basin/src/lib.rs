@@ -420,8 +420,8 @@ pub use crate::core::termination::{
 };
 pub use crate::line_search::{
     Backtracking, Constant, FusedWolfe, HagerZhang, LineSearch,
-    LineSearchBounds, LineSearchEvaluation, LineSearchOutcome,
-    LineSearchResult, MoreThuente, Wolfe,
+    LineSearchBounds, LineSearchContext, LineSearchResult, LineSearchTrial,
+    MoreThuente, ProjectedArmijo, Wolfe,
 };
 pub use crate::root::{
     BisectionRoot, BrentRoot, BrentRootError, HalleyRoot, NewtonRoot,

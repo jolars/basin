@@ -212,16 +212,12 @@ impl<P: CostFunction<Param = Vec<f64>, Output = f64, Error = Infallible>>
     fn reset(&mut self) {
         self.calls = 0;
     }
-    fn next(
+    fn search(
         &mut self,
-        _: &mut basin::Problem<P>,
-        _: &Vec<f64>,
-        _: f64,
-        _: &Vec<f64>,
-        _: &Vec<f64>,
-    ) -> Result<f64, Infallible> {
+        _: &mut basin::LineSearchContext<'_, P, Vec<f64>>,
+    ) -> Result<basin::LineSearchResult<Vec<f64>>, Infallible> {
         self.calls += 1;
-        Ok(0.02 / self.calls as f64)
+        Ok(basin::LineSearchResult::Step(0.02 / self.calls as f64))
     }
 }
 
@@ -232,8 +228,8 @@ lifecycle!(
     |p| p
 );
 lifecycle!(
-    projected_stateful_search,
-    ProjectedGradientDescent::with_line_search(StatefulSearch { calls: 99 }),
+    projected_armijo,
+    ProjectedGradientDescent::with_line_search(basin::ProjectedArmijo::new()),
     bounded
 );
 lifecycle!(
@@ -287,6 +283,12 @@ fn serialized_checkpoints_preserve_solver_history() {
     }
     check!(GradientDescent::new(0.05).with_momentum(0.8), |p| p);
     check!(ProjectedGradientDescent::new(0.05), bounded);
+    check!(
+        ProjectedGradientDescent::with_line_search(
+            basin::ProjectedArmijo::new()
+        ),
+        bounded
+    );
     check!(basin::NonlinearCg::new(), |p| p);
     check!(TrustRegion::new().with_radius(0.2), |p| p);
     check!(TrustRegion::matrix_free().with_radius(0.2), |p| p);

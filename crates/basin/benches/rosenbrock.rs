@@ -1,8 +1,8 @@
 use basin::problems::Rosenbrock;
 use basin::{
-    BoxBounds, Constrained, ConstraintSet, Executor, FirstOrderState,
-    GradientDescent, LineSearch, LineSearchOutcome, Problem, ScaledAdd, Solver,
-    Tnc, Wolfe,
+    Backtracking, BoxBounds, Constrained, ConstraintSet, Executor,
+    FirstOrderState, GradientDescent, LineSearch, LineSearchContext,
+    LineSearchResult, Problem, ScaledAdd, Solver, Tnc, Wolfe,
 };
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -91,29 +91,53 @@ fn main() {
             },
             |(mut problem, x, cost, gradient, direction)| {
                 let result = Wolfe::new()
-                    .next_with_evaluation(
+                    .search(&mut LineSearchContext::new(
                         &mut problem,
                         &x,
                         cost,
                         &gradient,
                         &direction,
-                    )
+                    ))
                     .unwrap();
-                let LineSearchOutcome::Step(alpha) = result.outcome else {
-                    panic!("expected a Wolfe step")
-                };
-                if let Some(evaluation) = result.evaluation.filter(|_| retain) {
-                    return (
-                        evaluation.param,
-                        evaluation.cost,
-                        evaluation.gradient,
-                    );
+                let alpha = result.step().expect("expected a Wolfe step");
+                if retain {
+                    if let LineSearchResult::Accepted {
+                        param,
+                        cost,
+                        gradient: Some(gradient),
+                        ..
+                    } = result
+                    {
+                        return (param, cost, gradient);
+                    }
                 }
                 let mut next = x;
                 next.scaled_add(alpha, &direction);
                 let (cost, gradient) =
                     problem.cost_and_gradient(&next).unwrap();
                 (next, cost, gradient)
+            },
+        );
+    }
+
+    for (n, steps) in [(2, 1_000), (200, 200)] {
+        bench(
+            &format!("backtracking_rosenbrock_n{n}"),
+            300,
+            || {
+                (0..n)
+                    .map(|i| if i % 2 == 0 { -1.2 } else { 1.0 })
+                    .collect()
+            },
+            |start| {
+                Executor::from_start(
+                    Rosenbrock::<Vec<f64>>::default(),
+                    GradientDescent::with_line_search(Backtracking::new()),
+                    start,
+                )
+                .max_iter(steps)
+                .run()
+                .unwrap()
             },
         );
     }

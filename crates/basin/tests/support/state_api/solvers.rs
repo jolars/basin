@@ -6,7 +6,9 @@ use basin::core::math::{
     ScaledAdd, VectorLen,
 };
 use basin::core::rng::{ChaCha8Rng, RngExt, SeedableRng};
-use basin::line_search::{LineSearch, LineSearchOutcome, MoreThuente, Wolfe};
+use basin::line_search::{
+    LineSearch, LineSearchContext, LineSearchResult, MoreThuente, Wolfe,
+};
 use basin::solver::simulated_annealing::{Neighbor, TemperatureSchedule};
 use basin::{CostFunction, Gradient, Problem, Solver, State};
 use std::marker::PhantomData;
@@ -242,19 +244,16 @@ where
         let matrix = self.matrix.as_mut().unwrap();
         let mut direction = matrix.matvec(&gradient);
         direction.neg_in_place();
-        let search_result = self
-            .search
-            .next_with_evaluation(problem, &x, cost, &gradient, &direction)?;
-        let alpha = match search_result.outcome {
-            LineSearchOutcome::Step(alpha) => alpha,
-            _ => {
-                state.replace(x, cost, gradient).unwrap();
-                return Ok(basin::SolverStep::stopped(
-                    basin::Termination::numerical_failure(
-                        "External solver reported a numerical failure.",
-                    ),
-                ));
-            }
+        let search_result = self.search.search(&mut LineSearchContext::new(
+            problem, &x, cost, &gradient, &direction,
+        ))?;
+        let Some(alpha) = search_result.step() else {
+            state.replace(x, cost, gradient).unwrap();
+            return Ok(basin::SolverStep::stopped(
+                basin::Termination::numerical_failure(
+                    "External solver reported a numerical failure.",
+                ),
+            ));
         };
         if !(alpha.is_finite() && alpha > F::zero()) {
             state.replace(x, cost, gradient).unwrap();
@@ -266,15 +265,24 @@ where
         }
         let mut s = direction;
         s.scale_in_place(alpha);
-        let (x, cost_new, gradient_new) =
-            if let Some(evaluation) = search_result.evaluation {
-                (evaluation.param, evaluation.cost, evaluation.gradient)
-            } else {
-                let mut x = x;
-                x.scaled_add(F::one(), &s);
-                let (cost, gradient) = problem.cost_and_gradient(&x)?;
-                (x, cost, gradient)
+        let (x, cost_new, gradient_new) = if let LineSearchResult::Accepted {
+            param,
+            cost,
+            gradient,
+            ..
+        } = search_result
+        {
+            let gradient = match gradient {
+                Some(gradient) => gradient,
+                None => problem.gradient(&param)?,
             };
+            (param, cost, gradient)
+        } else {
+            let mut x = x;
+            x.scaled_add(F::one(), &s);
+            let (cost, gradient) = problem.cost_and_gradient(&x)?;
+            (x, cost, gradient)
+        };
         let mut y = gradient_new.clone();
         y.scaled_add(-F::one(), &gradient);
         let sy = s.dot(&y);
@@ -393,13 +401,10 @@ where
         }
         direction.neg_in_place();
         let gdold = gradient.dot(&direction);
-        let result = self
-            .search
-            .next_with_evaluation(problem, &x, cost, &gradient, &direction)?;
-        let step = match result.outcome {
-            LineSearchOutcome::Step(step) => step,
-            _ => F::zero(),
-        };
+        let result = self.search.search(&mut LineSearchContext::new(
+            problem, &x, cost, &gradient, &direction,
+        ))?;
+        let step = result.step().unwrap_or_else(F::zero);
         if !(step.is_finite() && step > F::zero()) {
             state.replace(x, cost, gradient).unwrap();
             return Ok(basin::SolverStep::stopped(
@@ -408,14 +413,23 @@ where
                 ),
             ));
         }
-        let (cost_new, gradient_new) =
-            if let Some(evaluation) = result.evaluation {
-                x = evaluation.param;
-                (evaluation.cost, evaluation.gradient)
-            } else {
-                x.scaled_add(step, &direction);
-                problem.cost_and_gradient(&x)?
+        let (cost_new, gradient_new) = if let LineSearchResult::Accepted {
+            param,
+            cost,
+            gradient,
+            ..
+        } = result
+        {
+            x = param;
+            let gradient = match gradient {
+                Some(gradient) => gradient,
+                None => problem.gradient(&x)?,
             };
+            (cost, gradient)
+        } else {
+            x.scaled_add(step, &direction);
+            problem.cost_and_gradient(&x)?
+        };
         let mut s = direction;
         s.scale_in_place(step);
         let mut y = gradient_new.clone();

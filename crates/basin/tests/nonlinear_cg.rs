@@ -6,7 +6,7 @@ mod backend_aliases;
 use backend::{Kind, Objective};
 use basin::{
     CgUpdate, Constant, CostFunction, Dot, Executor, FirstOrderState, Gradient,
-    LineSearch, LineSearchOutcome, LineSearchResult, MoreThuente, NonlinearCg,
+    LineSearch, LineSearchContext, LineSearchResult, MoreThuente, NonlinearCg,
     NormInfinity, Problem, Solver, State, TerminationCode,
 };
 use std::{cell::RefCell, convert::Infallible, rc::Rc};
@@ -66,24 +66,13 @@ where
     L: LineSearch<P, Vec<f64>, Error = P::Error>,
 {
     type Error = P::Error;
-    fn next(
+    fn search(
         &mut self,
-        _: &mut Problem<P>,
-        _: &Vec<f64>,
-        _: f64,
-        _: &Vec<f64>,
-        _: &Vec<f64>,
-    ) -> Result<f64, Self::Error> {
-        panic!("solver must request the accepted evaluation")
-    }
-    fn next_with_evaluation(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &Vec<f64>,
-        cost: f64,
-        gradient: &Vec<f64>,
-        direction: &Vec<f64>,
-    ) -> Result<LineSearchResult<Vec<f64>, f64>, Self::Error> {
+        context: &mut LineSearchContext<'_, P, Vec<f64>>,
+    ) -> Result<LineSearchResult<Vec<f64>>, Self::Error> {
+        let param = context.param();
+        let gradient = context.gradient();
+        let direction = context.direction();
         let call = self.trace.borrow().len();
         let factor = match self.update {
             CgUpdate::HagerZhang => 0.875,
@@ -99,11 +88,10 @@ where
         });
         if self.failures.contains(&call) {
             // A rejected probe must still appear in the executor's counts.
-            problem.cost(param)?;
-            Ok(LineSearchResult::new(LineSearchOutcome::Failed))
+            context.trial(0.0).unwrap().cost()?;
+            Ok(LineSearchResult::Failed)
         } else {
-            self.inner
-                .next_with_evaluation(problem, param, cost, gradient, direction)
+            self.inner.search(context)
         }
     }
 }
@@ -114,16 +102,16 @@ where
     P: CostFunction<Param = Vec<f64>, Output = f64>,
 {
     type Error = P::Error;
-    fn next(
+    fn search(
         &mut self,
-        _: &mut Problem<P>,
-        _: &Vec<f64>,
-        _: f64,
-        gradient: &Vec<f64>,
-        d: &Vec<f64>,
-    ) -> Result<f64, Self::Error> {
-        Ok(-gradient.dot(d)
-            / (3.0 * d[0] * d[0] + 2.0 * d[0] * d[1] + 2.0 * d[1] * d[1]))
+        context: &mut LineSearchContext<'_, P, Vec<f64>>,
+    ) -> Result<LineSearchResult<Vec<f64>>, Self::Error> {
+        let d = context.direction();
+        let gradient = context.gradient();
+        Ok(LineSearchResult::Step(
+            -gradient.dot(d)
+                / (3.0 * d[0] * d[0] + 2.0 * d[0] * d[1] + 2.0 * d[1] * d[1]),
+        ))
     }
 }
 
@@ -337,17 +325,21 @@ fn changing_updates_between_iterations_restarts_from_the_current_gradient() {
 }
 
 struct StepOnly<L>(L);
-impl<P, V, F, L: LineSearch<P, V, F>> LineSearch<P, V, F> for StepOnly<L> {
+impl<P, V, F: basin::Scalar, L: LineSearch<P, V, F>> LineSearch<P, V, F>
+    for StepOnly<L>
+{
     type Error = L::Error;
-    fn next(
+
+    fn search(
         &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<F, Self::Error> {
-        self.0.next(problem, param, cost, gradient, direction)
+        context: &mut LineSearchContext<'_, P, V, F>,
+    ) -> Result<LineSearchResult<V, F>, Self::Error> {
+        Ok(match self.0.search(context)? {
+            LineSearchResult::Accepted { step, .. } => {
+                LineSearchResult::Step(step)
+            }
+            result => result,
+        })
     }
 }
 

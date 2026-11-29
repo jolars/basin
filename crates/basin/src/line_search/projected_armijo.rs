@@ -1,12 +1,13 @@
 //! Armijo backtracking along a box-projected path.
-use crate::line_search::LineSearchEvaluation;
+use crate::core::constraint::evaluation::BoxProblem;
+use crate::line_search::LineSearchResult;
 use crate::solver::lbfgs::AsFloatSliceMut;
-use crate::{CostFunction, Gradient, Problem, Scalar};
-type AcceptedTrial<V, F> = (F, LineSearchEvaluation<V, F>);
+use crate::{CostFunction, Gradient, Problem, Scalar, VectorIndex, VectorLen};
 
 /// Backtracking on `project(x + alpha * direction)` for a box-constrained solver.
 ///
-/// Used by [`ProjectedSearch::Armijo`](crate::solver::lbfgs::model_strategy::ProjectedSearch::Armijo).
+/// Used by [`ProjectedGradientDescent::with_line_search`](crate::ProjectedGradientDescent::with_line_search)
+/// and [`ProjectedSearch::Armijo`](crate::solver::lbfgs::model_strategy::ProjectedSearch::Armijo).
 /// Sufficient decrease uses the actual displacement:
 /// `f(trial) <= f(x) + c1 * g(x)'(trial-x)`, with strict cost decrease and a
 /// negative finite predicted reduction. Starts at one; by default contracts by
@@ -25,14 +26,13 @@ type AcceptedTrial<V, F> = (F, LineSearchEvaluation<V, F>);
 /// requests gradients at rejected trials, which can cost more when costs are cheap
 /// and gradients are expensive.
 ///
-/// This strategy deliberately does not implement the straight-ray
-/// [`LineSearch`](crate::LineSearch) contract. Its accepted point need not equal
-/// `x + alpha * direction`.
+/// The selected point is the box projection of `x + alpha * direction`.
 ///
 /// # Backends
 ///
-/// Contiguous `Vec<F>`, nalgebra `DVector<F>`, ndarray `Array1<F>` and faer
-/// `Col<F>`, for `f32` and `f64`, through the projected model wrapper.
+/// Supports `Vec<F>`, nalgebra `DVector<F>`, ndarray `Array1<F>` and faer
+/// `Col<F>`, for `f32` and `f64`. Projected gradient descent also supports
+/// arrays and strided ndarray vectors. Projected L-BFGS uses contiguous storage.
 ///
 /// # References
 ///
@@ -94,35 +94,118 @@ impl<F: Scalar> ProjectedArmijo<F> {
         cost: F,
         g: &V,
         direction: &V,
-        lower: &[F],
-        upper: &[F],
+        bounds: Option<(&[F], &[F])>,
         buffer: &mut Option<V>,
-    ) -> Result<Option<AcceptedTrial<V, F>>, P::Error>
+    ) -> Result<LineSearchResult<V, F>, P::Error>
+    where
+        P: CostFunction<Param = V, Output = F>
+            + Gradient<Gradient = V>
+            + BoxProblem<Param = V>,
+        V: AsFloatSliceMut<F> + Clone,
+    {
+        self.search_trials(
+            problem,
+            x,
+            cost,
+            buffer,
+            |p, alpha, trial| {
+                let (lower, upper) = bounds.unwrap_or_else(|| {
+                    let (lower, upper) =
+                        p.box_bounds().expect("validated box bounds");
+                    (lower.as_float_slice(), upper.as_float_slice())
+                });
+                let mut slope = F::zero();
+                let mut finite = true;
+                for i in 0..x.as_float_slice().len() {
+                    let origin = x.as_float_slice()[i];
+                    let raw = origin + alpha * direction.as_float_slice()[i];
+                    let value = raw.max(lower[i]).min(upper[i]);
+                    finite &= !raw.is_nan() && value.is_finite();
+                    trial.as_float_slice_mut()[i] = value;
+                    slope = slope + g.as_float_slice()[i] * (value - origin);
+                }
+                (slope, finite)
+            },
+            |a, b| a.as_float_slice() == b.as_float_slice(),
+            |gradient| {
+                let gradient = gradient.as_float_slice();
+                gradient.len() == x.as_float_slice().len()
+                    && gradient.iter().all(|v| v.is_finite())
+            },
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn search_indexed<P, V>(
+        &self,
+        problem: &mut Problem<P>,
+        x: &V,
+        cost: F,
+        g: &V,
+        direction: &V,
+        buffer: &mut Option<V>,
+    ) -> Result<LineSearchResult<V, F>, P::Error>
+    where
+        P: CostFunction<Param = V, Output = F>
+            + Gradient<Gradient = V>
+            + BoxProblem<Param = V>,
+        V: VectorLen + VectorIndex<F> + Clone,
+    {
+        let n = x.vec_len();
+        self.search_trials(
+            problem,
+            x,
+            cost,
+            buffer,
+            |p, alpha, trial| {
+                let (lower, upper) =
+                    p.box_bounds().expect("validated box bounds");
+                let mut slope = F::zero();
+                let mut finite = true;
+                for i in 0..n {
+                    let origin = x.get_scalar(i);
+                    let raw = origin + alpha * direction.get_scalar(i);
+                    let value =
+                        raw.max(lower.get_scalar(i)).min(upper.get_scalar(i));
+                    finite &= !raw.is_nan() && value.is_finite();
+                    trial.set_scalar(i, value);
+                    slope = slope + g.get_scalar(i) * (value - origin);
+                }
+                (slope, finite)
+            },
+            |a, b| (0..n).all(|i| a.get_scalar(i) == b.get_scalar(i)),
+            |gradient| {
+                gradient.vec_len() == n
+                    && (0..n).all(|i| gradient.get_scalar(i).is_finite())
+            },
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn search_trials<P, V>(
+        &self,
+        problem: &mut Problem<P>,
+        x: &V,
+        cost: F,
+        buffer: &mut Option<V>,
+        project: impl Fn(&P, F, &mut V) -> (F, bool),
+        same_point: impl Fn(&V, &V) -> bool,
+        valid_gradient: impl Fn(&V) -> bool,
+    ) -> Result<LineSearchResult<V, F>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
-        V: AsFloatSliceMut<F> + Clone,
+        V: Clone,
     {
         let mut alpha = F::one();
         let mut trial = x.clone();
         let mut previous: Option<V> = None;
         for _ in 0..self.max_steps {
-            let mut slope = F::zero();
-            let mut finite = true;
-            for i in 0..x.as_float_slice().len() {
-                let raw = x.as_float_slice()[i]
-                    + alpha * direction.as_float_slice()[i];
-                let value = raw.max(lower[i]).min(upper[i]);
-                finite &= !raw.is_nan() && value.is_finite();
-                trial.as_float_slice_mut()[i] = value;
-                slope = slope
-                    + g.as_float_slice()[i] * (value - x.as_float_slice()[i]);
+            let (slope, finite) = project(problem.inner(), alpha, &mut trial);
+            if same_point(&trial, x) {
+                return Ok(LineSearchResult::Failed);
             }
-            if trial.as_float_slice() == x.as_float_slice() {
-                return Ok(None);
-            }
-            let duplicate = previous
-                .as_ref()
-                .is_some_and(|p| p.as_float_slice() == trial.as_float_slice());
+            let duplicate =
+                previous.as_ref().is_some_and(|p| same_point(p, &trial));
             if finite && !duplicate && slope.is_finite() && slope < F::zero() {
                 let (value, gradient) = if self.fused {
                     let (value, gradient) = problem
@@ -140,17 +223,10 @@ impl<F: Scalar> ProjectedArmijo<F> {
                     } else {
                         problem.gradient_reusing(&trial, buffer.take())?
                     };
-                    if gradient.as_float_slice().len()
-                        == x.as_float_slice().len()
-                        && gradient
-                            .as_float_slice()
-                            .iter()
-                            .all(|v| v.is_finite())
-                    {
-                        return Ok(Some((
-                            alpha,
-                            LineSearchEvaluation::new(trial, value, gradient),
-                        )));
+                    if valid_gradient(&gradient) {
+                        return Ok(LineSearchResult::with_evaluation(
+                            alpha, trial, value, gradient,
+                        ));
                     }
                     *buffer = Some(gradient);
                 } else if let Some(gradient) = gradient {
@@ -166,13 +242,14 @@ impl<F: Scalar> ProjectedArmijo<F> {
                 break;
             }
         }
-        Ok(None)
+        Ok(LineSearchResult::Failed)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{BoxBounds, Constrained, ConstraintSet};
     use std::cell::RefCell;
     struct Objective {
         points: RefCell<Vec<Vec<f64>>>,
@@ -202,12 +279,32 @@ mod tests {
             Ok(vec![-1.0, 40.0 * (x[1] - 0.5)])
         }
     }
-    fn objective(constant: bool, fail: bool) -> Problem<Objective> {
-        Problem::new(Objective {
-            points: RefCell::new(Vec::new()),
-            constant,
-            fail,
-        })
+    fn boxed<P>(
+        p: P,
+        n: usize,
+    ) -> Constrained<P, ConstraintSet<BoxBounds<Vec<f64>>>> {
+        Constrained::new(
+            p,
+            ConstraintSet::new().with_bounds(BoxBounds::new(
+                Some(vec![0.; n]),
+                Some(vec![1.; n]),
+            )),
+        )
+    }
+
+    fn objective(
+        constant: bool,
+        fail: bool,
+    ) -> Problem<Constrained<Objective, ConstraintSet<BoxBounds<Vec<f64>>>>>
+    {
+        Problem::new(boxed(
+            Objective {
+                points: RefCell::new(Vec::new()),
+                constant,
+                fail,
+            },
+            2,
+        ))
     }
     #[test]
     fn projects_each_trial_and_reuses_the_accepted_evaluation() {
@@ -217,24 +314,28 @@ mod tests {
             if fused {
                 search = search.with_fused_evaluations();
             }
-            let (alpha, accepted) = search
+            let result = search
                 .search(
                     &mut p,
                     &vec![0.5, 0.5],
                     -0.5,
                     &vec![-1.0, 0.0],
                     &vec![2.0, 0.2],
-                    &[0.0; 2],
-                    &[1.0; 2],
+                    None,
                     &mut None,
                 )
-                .unwrap()
                 .unwrap();
-            assert_eq!(alpha, 0.5);
-            assert_eq!(accepted.param, vec![1.0, 0.6]);
-            assert!((accepted.cost + 0.8).abs() < 1e-14);
+            let LineSearchResult::Accepted {
+                step, param, cost, ..
+            } = result
+            else {
+                panic!("expected an accepted trial");
+            };
+            assert_eq!(step, 0.5);
+            assert_eq!(param, vec![1.0, 0.6]);
+            assert!((cost + 0.8).abs() < 1e-14);
             assert_eq!(
-                *p.inner().points.borrow(),
+                *p.inner().inner().points.borrow(),
                 vec![vec![1.0, 0.7], vec![1.0, 0.6]]
             );
             assert_eq!(p.counts().cost_evals, 2);
@@ -251,12 +352,11 @@ mod tests {
                 0.0,
                 &vec![-1.0, 0.0],
                 &vec![1e16, 0.0],
-                &[0.0; 2],
-                &[1.0; 2],
+                None,
                 &mut None,
             )
             .unwrap();
-        assert!(result.is_none());
+        assert_eq!(result, LineSearchResult::Failed);
         assert_eq!(p.counts().cost_evals, 1);
         let result = ProjectedArmijo::new()
             .search(
@@ -265,12 +365,11 @@ mod tests {
                 0.0,
                 &vec![-1.0, 0.0],
                 &vec![0.0; 2],
-                &[0.0; 2],
-                &[1.0; 2],
+                None,
                 &mut None,
             )
             .unwrap();
-        assert!(result.is_none());
+        assert_eq!(result, LineSearchResult::Failed);
         assert_eq!(p.counts().cost_evals, 1);
         let mut p = objective(false, true);
         let result = ProjectedArmijo::new().with_fused_evaluations().search(
@@ -279,8 +378,7 @@ mod tests {
             -0.5,
             &vec![-1.0, 0.0],
             &vec![2.0, 0.2],
-            &[0.0; 2],
-            &[1.0; 2],
+            None,
             &mut None,
         );
         assert_eq!(result.unwrap_err(), "original error");
@@ -311,8 +409,8 @@ mod tests {
                 if fused {
                     search = search.with_fused_evaluations();
                 }
-                let mut problem = Problem::new(Invalid(invalid_cost));
-                assert!(
+                let mut problem = Problem::new(boxed(Invalid(invalid_cost), 1));
+                assert_eq!(
                     search
                         .search(
                             &mut problem,
@@ -320,12 +418,11 @@ mod tests {
                             -0.5,
                             &vec![-1.0],
                             &vec![1.0],
-                            &[0.0],
-                            &[1.0],
+                            None,
                             &mut None
                         )
-                        .unwrap()
-                        .is_none()
+                        .unwrap(),
+                    LineSearchResult::Failed,
                 );
             }
         }

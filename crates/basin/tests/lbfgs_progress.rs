@@ -145,30 +145,16 @@ impl<P: CostFunction<Param = Vec<f64>, Output = f64, Error = Infallible>>
         self.calls = 0;
     }
 
-    fn next(
+    fn search(
         &mut self,
-        _: &mut basin::Problem<P>,
-        _: &Vec<f64>,
-        _: f64,
-        _: &Vec<f64>,
-        _: &Vec<f64>,
-    ) -> Result<f64, Infallible> {
+        context: &mut basin::LineSearchContext<'_, P, Vec<f64>>,
+    ) -> Result<basin::LineSearchResult<Vec<f64>>, Infallible> {
         self.calls += 1;
-        Ok(0.1 / self.calls as f64)
-    }
-
-    fn next_with_bounds(
-        &mut self,
-        problem: &mut basin::Problem<P>,
-        x: &Vec<f64>,
-        cost: f64,
-        gradient: &Vec<f64>,
-        direction: &Vec<f64>,
-        bounds: basin::LineSearchBounds,
-    ) -> Result<basin::LineSearchResult<Vec<f64>, f64>, Infallible> {
-        let step = self.next(problem, x, cost, gradient, direction)?;
-        Ok(basin::LineSearchResult::new(
-            basin::LineSearchOutcome::Step(step.min(bounds.max())),
+        let step = 0.1 / self.calls as f64;
+        Ok(basin::LineSearchResult::Step(
+            context
+                .bounds()
+                .map_or(step, |bounds| step.min(bounds.max())),
         ))
     }
 }

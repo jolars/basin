@@ -1,8 +1,6 @@
 use crate::core::math::{Dot, Scalar, ScaledAdd};
-use crate::core::problem::{CostFunction, Gradient, Problem};
-use crate::line_search::{
-    LineSearch, LineSearchBounds, LineSearchOutcome, LineSearchResult,
-};
+use crate::core::problem::{CostFunction, Gradient};
+use crate::line_search::{LineSearch, LineSearchContext, LineSearchResult};
 
 /// Hager–Zhang line search with approximate-Wolfe safeguards.
 ///
@@ -21,15 +19,12 @@ use crate::line_search::{
 /// midpoint step is forced whenever the secant steps fail to reduce the
 /// bracket by [`gamma`](Self::gamma).
 ///
-/// Every trial point is evaluated once through
-/// [`Gradient::cost_and_gradient`]. Non-finite trial data are soft rejections
+/// Each trial requests a combined cost and gradient. The selected trial
+/// returns both values to the solver. Non-finite trial data are soft rejections
 /// and cause the search to contract. A problem `Err` remains a hard abort. If
 /// the step bounds, floating-point resolution, or evaluation budget prevent a
-/// Wolfe step from being found, [`LineSearch::next_with_outcome`] reports
-/// [`LineSearchOutcome::Failed`]. The legacy [`LineSearch::next`] method maps
-/// that outcome to `0`.
-/// When invoked through [`LineSearch::next_with_bounds`], the search also
-/// accepts an Armijo-decreasing upper endpoint with a negative slope, since
+/// Wolfe step from being found, the search reports
+/// [`LineSearchResult::Failed`]. On a bounded ray, the search also accepts an Armijo-decreasing upper endpoint with a negative slope, since
 /// the constrained interval may contain no Wolfe step.
 ///
 /// The `η` parameter sometimes exposed alongside this line search belongs to
@@ -280,46 +275,43 @@ impl<F: Scalar> HagerZhang<F> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn evaluate<P, V>(
         &self,
-        problem: &mut Problem<P>,
-        param: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
         alpha: F,
-        evaluations: &mut u32,
-        gradient_buffer: &mut Option<V>,
+        work: &mut Workspace<V>,
     ) -> Result<Option<Trial<F>>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
         V: ScaledAdd<F> + Dot<F> + Clone,
     {
-        if *evaluations >= self.maxfev {
+        if work.evaluations >= self.maxfev {
             return Ok(None);
         }
-        let mut point = param.clone();
-        point.scaled_add(alpha, direction);
-        *evaluations += 1;
-        let (phi, gradient) = problem
-            .cost_and_gradient_reusing(&point, gradient_buffer.take())?;
-        let dphi = gradient.dot(direction);
-        *gradient_buffer = Some(gradient);
+        work.point
+            .assign_scaled_add(context.param, alpha, context.direction);
+        if !context.allows_trial(alpha, &work.point) {
+            return Ok(Some(Trial::rejected(alpha)));
+        }
+        work.evaluations += 1;
+        let (phi, gradient) = context
+            .problem
+            .cost_and_gradient_reusing(&work.point, work.gradient.take())?;
+        let dphi = gradient.dot(context.direction);
+        work.gradient = Some(gradient);
         Ok(Some(Trial { alpha, phi, dphi }))
     }
 
     #[allow(clippy::too_many_arguments)]
     fn contract<P, V>(
         &self,
-        problem: &mut Problem<P>,
-        param: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
         mut a: Trial<F>,
         mut upper: F,
         phi0: F,
         dphi0: F,
         epsilon_k: F,
-        evaluations: &mut u32,
-        gradient_buffer: &mut Option<V>,
+        work: &mut Workspace<V>,
     ) -> Result<SearchResult<F>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
@@ -332,19 +324,11 @@ impl<F: Scalar> HagerZhang<F> {
             if !(alpha.is_finite() && a.alpha < alpha && alpha < upper) {
                 return Ok(SearchResult::Failed);
             }
-            let Some(trial) = self.evaluate(
-                problem,
-                param,
-                direction,
-                alpha,
-                evaluations,
-                gradient_buffer,
-            )?
-            else {
+            let Some(trial) = self.evaluate(context, alpha, work)? else {
                 return Ok(SearchResult::Failed);
             };
             if self.acceptable(trial, phi0, dphi0, epsilon_k) {
-                return Ok(SearchResult::Accepted(alpha));
+                return Ok(SearchResult::Accepted(trial));
             }
             if !trial.is_finite() {
                 upper = alpha;
@@ -361,17 +345,14 @@ impl<F: Scalar> HagerZhang<F> {
     #[allow(clippy::too_many_arguments)]
     fn update<P, V>(
         &self,
-        problem: &mut Problem<P>,
-        param: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
         a: Trial<F>,
         b: Trial<F>,
         trial: Trial<F>,
         phi0: F,
         dphi0: F,
         epsilon_k: F,
-        evaluations: &mut u32,
-        gradient_buffer: &mut Option<V>,
+        work: &mut Workspace<V>,
     ) -> Result<SearchResult<F>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
@@ -396,34 +377,20 @@ impl<F: Scalar> HagerZhang<F> {
         }
         // U3: a high point with negative slope needs an inner contraction
         // before either endpoint invariant can be restored.
-        self.contract(
-            problem,
-            param,
-            direction,
-            a,
-            trial.alpha,
-            phi0,
-            dphi0,
-            epsilon_k,
-            evaluations,
-            gradient_buffer,
-        )
+        self.contract(context, a, trial.alpha, phi0, dphi0, epsilon_k, work)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn refine<P, V>(
         &self,
-        problem: &mut Problem<P>,
-        param: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
         mut a: Trial<F>,
         mut b: Trial<F>,
         phi0: F,
         dphi0: F,
         epsilon_k: F,
-        evaluations: &mut u32,
-        gradient_buffer: &mut Option<V>,
-    ) -> Result<LineSearchOutcome<F>, P::Error>
+        work: &mut Workspace<V>,
+    ) -> Result<Option<Trial<F>>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
         V: ScaledAdd<F> + Dot<F> + Clone,
@@ -438,44 +405,26 @@ impl<F: Scalar> HagerZhang<F> {
                 .filter(|alpha| a.alpha < *alpha && *alpha < b.alpha)
                 .or_else(|| self.midpoint(a.alpha, b.alpha))
             else {
-                return Ok(LineSearchOutcome::Failed);
+                return Ok(None);
             };
-            let Some(first) = self.evaluate(
-                problem,
-                param,
-                direction,
-                first_alpha,
-                evaluations,
-                gradient_buffer,
-            )?
-            else {
-                return Ok(LineSearchOutcome::Failed);
+            let Some(first) = self.evaluate(context, first_alpha, work)? else {
+                return Ok(None);
             };
             if self.acceptable(first, phi0, dphi0, epsilon_k) {
-                return Ok(LineSearchOutcome::Step(first.alpha));
+                return Ok(Some(first));
             }
 
-            match self.update(
-                problem,
-                param,
-                direction,
-                a,
-                b,
-                first,
-                phi0,
-                dphi0,
-                epsilon_k,
-                evaluations,
-                gradient_buffer,
-            )? {
-                SearchResult::Accepted(alpha) => {
-                    return Ok(LineSearchOutcome::Step(alpha));
+            match self
+                .update(context, a, b, first, phi0, dphi0, epsilon_k, work)?
+            {
+                SearchResult::Accepted(trial) => {
+                    return Ok(Some(trial));
                 }
                 SearchResult::Bracket(next_a, next_b) => {
                     a = next_a;
                     b = next_b;
                 }
-                SearchResult::Failed => return Ok(LineSearchOutcome::Failed),
+                SearchResult::Failed => return Ok(None),
             }
 
             // S2/S3 choose the second secant from whichever endpoint the
@@ -490,42 +439,25 @@ impl<F: Scalar> HagerZhang<F> {
             if let Some(alpha) = second_alpha {
                 if a.alpha < alpha && alpha < b.alpha {
                     // S4: apply U0–U3 once more at the double-secant point.
-                    let Some(second) = self.evaluate(
-                        problem,
-                        param,
-                        direction,
-                        alpha,
-                        evaluations,
-                        gradient_buffer,
-                    )?
+                    let Some(second) = self.evaluate(context, alpha, work)?
                     else {
-                        return Ok(LineSearchOutcome::Failed);
+                        return Ok(None);
                     };
                     if self.acceptable(second, phi0, dphi0, epsilon_k) {
-                        return Ok(LineSearchOutcome::Step(second.alpha));
+                        return Ok(Some(second));
                     }
                     match self.update(
-                        problem,
-                        param,
-                        direction,
-                        a,
-                        b,
-                        second,
-                        phi0,
-                        dphi0,
-                        epsilon_k,
-                        evaluations,
-                        gradient_buffer,
+                        context, a, b, second, phi0, dphi0, epsilon_k, work,
                     )? {
-                        SearchResult::Accepted(alpha) => {
-                            return Ok(LineSearchOutcome::Step(alpha));
+                        SearchResult::Accepted(trial) => {
+                            return Ok(Some(trial));
                         }
                         SearchResult::Bracket(next_a, next_b) => {
                             a = next_a;
                             b = next_b;
                         }
                         SearchResult::Failed => {
-                            return Ok(LineSearchOutcome::Failed);
+                            return Ok(None);
                         }
                     }
                 }
@@ -535,93 +467,74 @@ impl<F: Scalar> HagerZhang<F> {
             // reduction when the double-secant step was too conservative.
             if b.alpha - a.alpha > self.gamma * old_width {
                 let Some(alpha) = self.midpoint(a.alpha, b.alpha) else {
-                    return Ok(LineSearchOutcome::Failed);
+                    return Ok(None);
                 };
-                let Some(middle) = self.evaluate(
-                    problem,
-                    param,
-                    direction,
-                    alpha,
-                    evaluations,
-                    gradient_buffer,
-                )?
-                else {
-                    return Ok(LineSearchOutcome::Failed);
+                let Some(middle) = self.evaluate(context, alpha, work)? else {
+                    return Ok(None);
                 };
                 if self.acceptable(middle, phi0, dphi0, epsilon_k) {
-                    return Ok(LineSearchOutcome::Step(middle.alpha));
+                    return Ok(Some(middle));
                 }
                 match self.update(
-                    problem,
-                    param,
-                    direction,
-                    a,
-                    b,
-                    middle,
-                    phi0,
-                    dphi0,
-                    epsilon_k,
-                    evaluations,
-                    gradient_buffer,
+                    context, a, b, middle, phi0, dphi0, epsilon_k, work,
                 )? {
-                    SearchResult::Accepted(alpha) => {
-                        return Ok(LineSearchOutcome::Step(alpha));
+                    SearchResult::Accepted(trial) => {
+                        return Ok(Some(trial));
                     }
                     SearchResult::Bracket(next_a, next_b) => {
                         a = next_a;
                         b = next_b;
                     }
                     SearchResult::Failed => {
-                        return Ok(LineSearchOutcome::Failed);
+                        return Ok(None);
                     }
                 }
             }
 
             if a.alpha >= b.alpha
                 || b.alpha - a.alpha >= old_width
-                || *evaluations >= self.maxfev
+                || work.evaluations >= self.maxfev
             {
-                return Ok(LineSearchOutcome::Failed);
+                return Ok(None);
             }
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn search<P, V>(
+    fn search_ray<P, V>(
         &self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
+        context: &mut LineSearchContext<'_, P, V, F>,
         accept_boundary: bool,
-    ) -> Result<LineSearchOutcome<F>, P::Error>
+    ) -> Result<LineSearchResult<V, F>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
         V: ScaledAdd<F> + Dot<F> + Clone,
     {
         let zero = F::zero();
-        let dphi0 = gradient.dot(direction);
+        let cost = context.cost;
+        let dphi0 = context.gradient.dot(context.direction);
         if !self.valid_config()
             || self.maxfev == 0
             || !cost.is_finite()
             || !dphi0.is_finite()
         {
-            return Ok(LineSearchOutcome::Failed);
+            return Ok(LineSearchResult::Failed);
         }
         if dphi0 == zero {
-            return Ok(LineSearchOutcome::Step(zero));
+            return Ok(LineSearchResult::Step(zero));
         }
         if dphi0 > zero {
-            return Ok(LineSearchOutcome::Failed);
+            return Ok(LineSearchResult::Failed);
         }
 
         let epsilon_k = self.epsilon * cost.abs();
         if !epsilon_k.is_finite() || !(cost + epsilon_k).is_finite() {
-            return Ok(LineSearchOutcome::Failed);
+            return Ok(LineSearchResult::Failed);
         }
-        let mut evaluations = 0;
-        let mut gradient_buffer = None;
+        let mut work = Workspace {
+            point: context.param.clone(),
+            gradient: None,
+            evaluations: 0,
+        };
         let mut a = Trial {
             alpha: zero,
             phi: cost,
@@ -630,16 +543,8 @@ impl<F: Scalar> HagerZhang<F> {
         let mut alpha = self.alpha_init.max(self.step_min).min(self.step_max);
 
         let (a, b) = loop {
-            let Some(trial) = self.evaluate(
-                problem,
-                param,
-                direction,
-                alpha,
-                &mut evaluations,
-                &mut gradient_buffer,
-            )?
-            else {
-                return Ok(LineSearchOutcome::Failed);
+            let Some(trial) = self.evaluate(context, alpha, &mut work)? else {
+                return Ok(LineSearchResult::Failed);
             };
             if self.acceptable(trial, cost, dphi0, epsilon_k)
                 || (accept_boundary
@@ -648,7 +553,7 @@ impl<F: Scalar> HagerZhang<F> {
                     && trial.phi <= cost + self.delta * alpha * dphi0
                     && trial.dphi < zero)
             {
-                return Ok(LineSearchOutcome::Step(alpha));
+                return Ok(work.accept(trial));
             }
 
             if trial.is_finite() && trial.dphi >= zero {
@@ -657,23 +562,14 @@ impl<F: Scalar> HagerZhang<F> {
 
             if !trial.is_finite() || trial.phi > cost + epsilon_k {
                 match self.contract(
-                    problem,
-                    param,
-                    direction,
-                    a,
-                    alpha,
-                    cost,
-                    dphi0,
-                    epsilon_k,
-                    &mut evaluations,
-                    &mut gradient_buffer,
+                    context, a, alpha, cost, dphi0, epsilon_k, &mut work,
                 )? {
-                    SearchResult::Accepted(alpha) => {
-                        return Ok(LineSearchOutcome::Step(alpha));
+                    SearchResult::Accepted(trial) => {
+                        return Ok(work.accept(trial));
                     }
                     SearchResult::Bracket(left, right) => break (left, right),
                     SearchResult::Failed => {
-                        return Ok(LineSearchOutcome::Failed);
+                        return Ok(LineSearchResult::Failed);
                     }
                 }
             }
@@ -681,23 +577,17 @@ impl<F: Scalar> HagerZhang<F> {
             a = trial;
             let expanded = (alpha * self.rho).min(self.step_max);
             if !expanded.is_finite() || expanded <= alpha {
-                return Ok(LineSearchOutcome::Failed);
+                return Ok(LineSearchResult::Failed);
             }
             alpha = expanded;
         };
 
-        self.refine(
-            problem,
-            param,
-            direction,
-            a,
-            b,
-            cost,
-            dphi0,
-            epsilon_k,
-            &mut evaluations,
-            &mut gradient_buffer,
-        )
+        let accepted =
+            self.refine(context, a, b, cost, dphi0, epsilon_k, &mut work)?;
+        Ok(match accepted {
+            Some(trial) => work.accept(trial),
+            None => LineSearchResult::Failed,
+        })
     }
 }
 
@@ -709,48 +599,37 @@ where
 {
     type Error = P::Error;
 
-    fn next(
+    fn search(
         &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<F, Self::Error> {
-        match self.search(problem, param, cost, gradient, direction, false)? {
-            LineSearchOutcome::Step(alpha) => Ok(alpha),
-            LineSearchOutcome::Failed => Ok(F::zero()),
+        context: &mut LineSearchContext<'_, P, V, F>,
+    ) -> Result<LineSearchResult<V, F>, Self::Error> {
+        if let Some(bounds) = context.bounds {
+            let search = Self {
+                alpha_init: bounds.initial,
+                step_max: self.step_max.min(bounds.max),
+                ..*self
+            };
+            search.search_ray(context, true)
+        } else {
+            self.search_ray(context, false)
         }
     }
+}
 
-    fn next_with_outcome(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<LineSearchOutcome<F>, Self::Error> {
-        self.search(problem, param, cost, gradient, direction, false)
-    }
+struct Workspace<V> {
+    point: V,
+    gradient: Option<V>,
+    evaluations: u32,
+}
 
-    fn next_with_bounds(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-        bounds: LineSearchBounds<F>,
-    ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        let search = Self {
-            alpha_init: bounds.initial,
-            step_max: self.step_max.min(bounds.max),
-            ..*self
-        };
-        search
-            .search(problem, param, cost, gradient, direction, true)
-            .map(LineSearchResult::new)
+impl<V> Workspace<V> {
+    fn accept<F: Scalar>(self, trial: Trial<F>) -> LineSearchResult<V, F> {
+        LineSearchResult::with_evaluation(
+            trial.alpha,
+            self.point,
+            trial.phi,
+            self.gradient.expect("the latest trial was evaluated"),
+        )
     }
 }
 
@@ -776,7 +655,7 @@ impl<F: Scalar> Trial<F> {
 }
 
 enum SearchResult<F> {
-    Accepted(F),
+    Accepted(Trial<F>),
     Bracket(Trial<F>, Trial<F>),
     Failed,
 }

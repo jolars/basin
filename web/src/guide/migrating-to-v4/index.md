@@ -153,6 +153,57 @@ convention that a step with a stopping reason is partial.
 For manual solver calls, pass `&mut state` and read it after a successful
 call. Use `into_parts()` to extract the completion flag and termination.
 
+## Line searches
+
+Replace `next`, `next_with_outcome`, `next_with_evaluation`, and
+`next_with_bounds` with `LineSearch::search`. Direct callers construct a
+`LineSearchContext::new(&mut problem, &param, cost, &gradient, &direction)`
+and pass it by mutable reference. Use `with_bounds(LineSearchBounds::new(initial, max))`
+to supply a step interval for a direct call. Built-in solver calls construct
+their own context.
+
+Custom strategies implement `search(&mut self, context: &mut LineSearchContext<'_, P, V, F>)`.
+Read `context.bounds()` for the initial step and cap supplied to a bounded
+search. Use `context.trial(step)` to construct a point on the ray. It returns
+`None` for invalid steps and for points outside a bounded solver's box.
+Only a constructed trial exposes the counted cost and gradient callbacks:
+
+```rust
+let Some(mut trial) = context.trial(step) else {
+    return Ok(LineSearchResult::Failed);
+};
+let cost = trial.cost()?;
+Ok(trial.accept(cost, None))
+```
+
+`LineSearchResult::Accepted` carries the trial point and cost with an
+optional gradient. To reuse a fused evaluation, call
+`trial.cost_and_gradient()?` and pass `Some(gradient)` to `trial.accept`.
+Use `LineSearchResult::Step(step)` when the solver should evaluate the point,
+and `LineSearchResult::Failed` when the search exhausts its trials. The
+`step()` accessor returns the selected step for either successful variant.
+Callback errors retain their original type and counted requests.
+To reuse parameter storage between probes, call
+`context.trial_reusing(step, &mut buffer)` with an `Option<V>`. Recover a
+rejected trial's buffer with `trial.into_param()`.
+
+For projected gradient descent, switch
+`ProjectedGradientDescent::with_line_search(Backtracking::new())` or another
+ray search to the projected search:
+
+```rust
+use basin::{ProjectedArmijo, ProjectedGradientDescent};
+let solver = ProjectedGradientDescent::with_line_search(ProjectedArmijo::<f64>::new());
+```
+
+Projected Armijo starts at a unit step, projects every trial, and tests
+sufficient decrease using the projected displacement. Configure it with
+`with_sufficient_decrease_coefficient`, `with_contraction_factor`, and
+`max_iter`. Use `ProjectedGradientDescent::new(alpha)` for a fixed projected
+step. Enable `with_absolute_projected_gradient_tolerance` to stop on
+projected stationarity. Exhaustion reports a numerical failure after
+counting attempted evaluations and retaining the current iterate.
+
 ## Nelder–Mead stopping
 
 Remove calls to `with_absolute_cost_change_tolerance` and

@@ -11,7 +11,7 @@ use crate::core::math::{Dot, Scalar, ScaledAdd, VectorIndex, VectorLen};
 use crate::core::problem::{CostFunction, Gradient, HessianProduct, Problem};
 use crate::core::state::{FirstOrderState, State};
 use crate::line_search::{
-    LineSearch, LineSearchBounds, LineSearchOutcome, Wolfe,
+    LineSearch, LineSearchBounds, LineSearchContext, LineSearchResult, Wolfe,
 };
 use crate::{ConstraintSolveError, Solver, SolverStep, Termination};
 
@@ -71,8 +71,8 @@ pub enum TncCgTermination {
 /// unavailable stencils, failed searches and non-finite iterates never imply
 /// convergence. Accepted line-search evaluations are reused when supplied.
 /// Execution limits retain Basin's between-step semantics.
-/// Custom searches must implement [`LineSearch::next_with_bounds`]; its default
-/// implementation fails without evaluating the objective.
+/// The line-search context checks every trial against the box before
+/// requesting cost or gradient evaluations.
 ///
 /// The inner solve starts with zero direction and residual `r = -g_free`.
 /// Preconditioned CG approximately solves `H_free d = -g_free`, stopping when
@@ -187,7 +187,7 @@ impl<V, F: Scalar> Tnc<Wolfe<F>, V, F> {
     }
 }
 impl<L, V, F: Scalar> Tnc<L, V, F> {
-    /// Construct with a line search that enforces [`LineSearchBounds`].
+    /// Construct with a custom search along a feasible ray.
     pub fn with_line_search(line_search: L) -> Self {
         Self {
             line_search,
@@ -684,15 +684,26 @@ where
                 "TNC has no representable feasible line-search interval.",
             )));
         };
-        let result = self.line_search.next_with_bounds(
-            problem,
-            x,
-            cost,
-            g,
-            direction,
-            LineSearchBounds::new(F::one().min(maximum), maximum),
+        let result = self.line_search.search(
+            &mut LineSearchContext::new(problem, x, cost, g, direction)
+                .with_feasible_trials(
+                    LineSearchBounds::new(F::one().min(maximum), maximum),
+                    |p, trial| {
+                        p.box_bounds().is_ok_and(|(lower, upper)| {
+                            let n = trial.vec_len();
+                            n == lower.vec_len()
+                                && n == upper.vec_len()
+                                && (0..n).all(|i| {
+                                    let value = trial.get_scalar(i);
+                                    value.is_finite()
+                                        && lower.get_scalar(i) <= value
+                                        && value <= upper.get_scalar(i)
+                                })
+                        })
+                    },
+                ),
         )?;
-        let LineSearchOutcome::Step(alpha) = result.outcome else {
+        let Some(alpha) = result.step() else {
             return Ok(SolverStep::stopped(Termination::numerical_failure(
                 "TNC line search failed.",
             )));
@@ -702,45 +713,58 @@ where
                 "TNC line search returned an invalid step.",
             )));
         }
-        let mut next = x.clone();
-        next.scaled_add(alpha, direction);
+        let (mut next, mut next_cost, mut next_g) =
+            if let LineSearchResult::Accepted {
+                param,
+                cost,
+                gradient,
+                ..
+            } = result
+            {
+                (param, Some(cost), gradient)
+            } else {
+                let mut next = x.clone();
+                next.scaled_add(alpha, direction);
+                (next, None, None)
+            };
         if alpha == maximum {
-            // Adopt the mathematical endpoint, not a positive residual left by
-            // multiply/add. If this differs from a retained probe, evaluate it
-            // again so accepted cost/gradient always belong to the actual point.
-            next = endpoint(
+            // Snap the mathematical endpoint to the active bounds. Retained
+            // values describe that point only if the projection agrees.
+            let endpoint = endpoint(
                 x,
                 direction,
                 &self.lower,
                 &self.upper,
                 mathematical_maximum,
             );
+            if next.vec_len() != n
+                || (0..n).any(|i| next.get_scalar(i) != endpoint.get_scalar(i))
+            {
+                next = endpoint;
+                next_cost = None;
+                next_g = None;
+            }
         }
-        let matches_next = |point: &V| {
-            point.vec_len() == n
-                && (0..n).all(|i| point.get_scalar(i) == next.get_scalar(i))
-        };
-        let (next_cost, next_g) = if let Some(evaluation) =
-            result.evaluation.filter(|e| matches_next(&e.param))
-        {
-            (evaluation.cost, evaluation.gradient)
-        } else if let Some((_, cost)) = result
-            .accepted_cost
-            .filter(|(param, _)| matches_next(param))
-        {
-            (cost, problem.gradient(&next)?)
-        } else {
-            problem.cost_and_gradient(&next)?
-        };
         if next.vec_len() != n
-            || next_g.vec_len() != n
-            || !next_cost.is_finite()
-            || !finite(&next)
-            || !finite(&next_g)
             || (0..n).any(|i| {
-                next.get_scalar(i) < self.lower[i]
-                    || next.get_scalar(i) > self.upper[i]
+                let value = next.get_scalar(i);
+                !value.is_finite()
+                    || value < self.lower[i]
+                    || value > self.upper[i]
             })
+        {
+            return Ok(SolverStep::stopped(Termination::numerical_failure(
+                "TNC received an infeasible accepted point.",
+            )));
+        }
+        let (next_cost, next_g) = match (next_cost, next_g) {
+            (Some(cost), Some(gradient)) => (cost, gradient),
+            (Some(cost), None) => (cost, problem.gradient(&next)?),
+            (None, _) => problem.cost_and_gradient(&next)?,
+        };
+        if next_g.vec_len() != n
+            || !next_cost.is_finite()
+            || !finite(&next_g)
             || (0..n).all(|i| next.get_scalar(i) == x.get_scalar(i))
             || next_cost > cost
         {

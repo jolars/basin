@@ -85,11 +85,11 @@ whether to adopt the conditional changes below.
   inner run controls accept transferable hooks by default. Use
   `.into_local()` before registering thread-local hooks. See the [Basin 4.0
   migration guide](web/src/guide/migrating-to-v4/index.md#moving-configured-runs-between-threads).
-- [ ] **Decide how to consolidate the line-search contract.** Use the
-  [line-search API prototype](#line-search-api-prototype) to decide what an
-  accepted result must carry, how to enforce feasible trials, and how
-  projected gradient descent should select its search. Preserve typed
-  callback errors and evaluation counts.
+- [x] **Consolidate the line-search contract.** Searches return a step, an
+  accepted trial with its point and cost and optional gradient, or a soft
+  failure. Bounded ray searches check trial points before evaluation.
+  Projected gradient descent offers explicit projected Armijo. See the
+  [Basin 4.0 migration guide](web/src/guide/migrating-to-v4/index.md#line-searches).
 - [x] **Use authoritative counts for raw budgets.** Drive raw budgets from the
   problem wrapper's authoritative counts and make numeric inner budgets
   serializable. Document how legacy budget callers migrate. Retire
@@ -265,8 +265,8 @@ numerical work against analytic cases and reference implementations.
   for trials that leave the parameter unchanged. BFGS now reaches the `1e-8`
   objective target on `f(x) = 0.5 * 1e-19 * x^2` from `x = 1e12`.
 - [x] **Reuse the accepted line-search evaluation in BFGS.** BFGS consumes the
-  point, objective, and gradient returned by `next_with_evaluation` when
-  available and evaluates the point itself for step-only searches. On
+  point, objective, and gradient retained by the line search when available
+  and evaluates the point itself for step-only searches. On
   `f(x) = 0.5 * x^2` from `x = 1`, both paths reach the minimum with one
   objective call and one gradient call at each point.
 - [x] **Investigate central-difference Jacobian overhead.** Compared matched
@@ -687,35 +687,19 @@ The [bounded L-BFGS-B tests](crates/basin/tests/lbfgsb_line_search_bounds.rs)
 use custom strategies that probe the same feasible trial. Including
 initialization, the step-only strategy uses three cost and two gradient
 requests. The solver reevaluates the cost because the strategy returns only the
-step. Returning the full evaluation uses two cost and two gradient requests. A
-soft failure after the trial cost uses two cost and one gradient request,
+step. Returning either the trial cost or the full evaluation uses two cost
+and two gradient requests. A soft failure after the trial cost uses two cost
+and one gradient request,
 preserves the current and best records, and completes zero iterations.
 
-The [test-only projected descent
-driver](crates/basin/src/solver/projected_gradient_descent/line_search_api_prototype.rs)
-uses the existing projected Armijo kernel. On a quadratic defined only inside
-the box, the current PGD backtracking path sends an out-of-box point to the
-objective. Projected Armijo skips duplicate projected trials, tests sufficient
-decrease using the actual displacement, and publishes the accepted evaluation
-directly. The cost-first and fused paths both use four cost requests, with two
-and four gradient requests respectively, including initialization. These counts
-hold in both precisions on all four dense backends. Exhaustion preserves the
+The [projected gradient descent tests](crates/basin/src/solver/projected_gradient_descent/line_search_tests.rs)
+exercise projected Armijo on a quadratic defined only inside the box. The
+search skips duplicate projected trials, tests sufficient decrease using the
+actual displacement, and publishes the accepted evaluation. Including
+initialization, cost-first and fused modes each use four cost requests. They
+use two and four gradient requests respectively. Exhaustion preserves the
 seed record and publishes the attempted work. A callback error at a feasible
 trial reaches the caller with its original type.
-
-Questions for 4.0:
-
-- Should acceptance carry the actual trial point in both search geometries?
-  Should a strategy also be able to retain a cost without a gradient and let the
-  solver request only the missing derivative?
-- Should bounded-ray and projected searches require distinct capabilities, or
-  should the solver supply a trial evaluator that constructs feasible points
-  before any callback? The existing bounded-ray interface gives strategies a
-  step limit and relies on them to honor it.
-- Should PGD use projected Armijo by default when a line search is selected, or
-  should callers choose it explicitly? How should PGD distinguish projected
-  stationarity from exhaustion without moving convergence policy into the
-  strategy?
 
 ### Iterative-TRF API prototype
 

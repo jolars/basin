@@ -60,7 +60,7 @@ use crate::core::solver::Solver;
 use crate::core::state::{FirstOrderState, State};
 use crate::core::termination::Termination;
 use crate::line_search::{
-    LineSearch, LineSearchBounds, LineSearchOutcome, LineSearchResult,
+    LineSearch, LineSearchBounds, LineSearchContext, LineSearchResult,
     MoreThuente,
 };
 
@@ -296,8 +296,8 @@ impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
     /// parity with the Fortran reference. The curvature-skip threshold
     /// defaults to `F::epsilon()` (matching `f64::EPSILON` when
     /// `F = f64`). Convergence defaults match [`Self::new`].
-    /// Custom strategies must implement [`LineSearch::next_with_bounds`];
-    /// its default reports failure without evaluating an unbounded trial.
+    /// The line-search context supplies a step limit and checks each
+    /// trial against the box before evaluating it.
     pub fn with_line_search(line_search: S) -> Self {
         let double_precision =
             F::epsilon() == F::from_f64(f64::EPSILON).unwrap();
@@ -970,39 +970,11 @@ impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
             let dnorm = dtd.sqrt();
             work.dnorm = dnorm;
 
-            // Maximum feasible step (Fortran lnsrlb `stpmx`).
-            let stpmx = if cnstnd {
-                if state.iter() == 0 && !original_ray {
-                    F::one()
-                } else {
-                    feasible_step_cap(
-                        state.param().as_float_slice(),
-                        problem.inner().lower().as_float_slice(),
-                        problem.inner().upper().as_float_slice(),
-                        &work.d,
-                    )
-                }
-            } else {
-                F::from_f64(1.0e10).unwrap()
-            };
-
             let mut d_v = history
                 .direction_buffer
                 .take()
                 .unwrap_or_else(|| state.param().clone());
             d_v.as_float_slice_mut().copy_from_slice(&work.d);
-            let stpmx = safeguard_step_cap(
-                state.param(),
-                problem.inner().lower().as_float_slice(),
-                problem.inner().upper().as_float_slice(),
-                &d_v,
-                stpmx,
-            );
-            let alpha_init = if state.iter() == 0 && !boxed && !original_ray {
-                (F::one() / dnorm).min(stpmx)
-            } else {
-                F::one().min(stpmx)
-            };
 
             // Preserve the previous iterate and gradient for the update.
             work.t_buf.copy_from_slice(state.param().as_float_slice());
@@ -1027,96 +999,127 @@ impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
                         f_old,
                         &g_v,
                         &d_v,
-                        &bounds.lower,
-                        &bounds.upper,
+                        Some((&bounds.lower, &bounds.upper)),
                         &mut history.gradient_buffer,
                     )? {
-                        Some((alpha, evaluation)) => (
-                            alpha,
-                            Some((
-                                evaluation.param,
-                                evaluation.cost,
-                                evaluation.gradient,
-                            )),
-                        ),
-                        None => (F::zero(), None),
+                        LineSearchResult::Accepted {
+                            step,
+                            param,
+                            cost,
+                            gradient: Some(gradient),
+                        } => (step, Some((param, cost, gradient))),
+                        _ => (F::zero(), None),
                     }
                 } else {
+                    // Maximum feasible step (Fortran lnsrlb `stpmx`).
+                    let (lower, upper) = problem
+                        .inner()
+                        .box_bounds()
+                        .expect("validated box bounds");
+                    let lower = lower.as_float_slice();
+                    let upper = upper.as_float_slice();
+                    let stpmx = if cnstnd {
+                        if state.iter() == 0 && !original_ray {
+                            F::one()
+                        } else {
+                            feasible_step_cap(
+                                state.param().as_float_slice(),
+                                lower,
+                                upper,
+                                &work.d,
+                            )
+                        }
+                    } else {
+                        F::from_f64(1.0e10).unwrap()
+                    };
+
+                    let stpmx = safeguard_step_cap(
+                        state.param(),
+                        lower,
+                        upper,
+                        &d_v,
+                        stpmx,
+                    );
+                    let alpha_init =
+                        if state.iter() == 0 && !boxed && !original_ray {
+                            (F::one() / dnorm).min(stpmx)
+                        } else {
+                            F::one().min(stpmx)
+                        };
                     let line_search_result = if alpha_init.is_finite()
                         && alpha_init > F::zero()
                         && stpmx.is_finite()
                     {
-                        self.line_search.next_with_bounds(
-                            problem,
-                            state.param(),
-                            f_old,
-                            &g_v,
-                            &d_v,
-                            LineSearchBounds::new(alpha_init, stpmx),
+                        self.line_search.search(
+                            &mut LineSearchContext::new(
+                                problem,
+                                state.param(),
+                                f_old,
+                                &g_v,
+                                &d_v,
+                            )
+                            .with_feasible_trials(
+                                LineSearchBounds::new(alpha_init, stpmx),
+                                inside_problem_box,
+                            ),
                         )?
                     } else {
-                        LineSearchResult::new(LineSearchOutcome::Failed)
+                        LineSearchResult::Failed
                     };
-                    let stp = match line_search_result.outcome {
-                        LineSearchOutcome::Step(stp) => stp,
-                        LineSearchOutcome::Failed => F::zero(),
-                    };
+                    let stp = line_search_result.step().unwrap_or_else(F::zero);
 
-                    let accepted =
-                        if stp.is_finite() && stp > F::zero() && stp <= stpmx {
-                            let (param, evaluation) = if let Some(evaluation) =
-                                line_search_result.evaluation
+                    let accepted = if stp.is_finite()
+                        && stp > F::zero()
+                        && stp <= stpmx
+                    {
+                        let (param, evaluation) =
+                            if let LineSearchResult::Accepted {
+                                param,
+                                cost,
+                                gradient,
+                                ..
+                            } = line_search_result
                             {
-                                (
-                                    evaluation.param,
-                                    (
-                                        Some(evaluation.cost),
-                                        Some(evaluation.gradient),
-                                    ),
-                                )
-                            } else if let Some((param, cost)) =
-                                line_search_result.accepted_cost
-                            {
-                                (param, (Some(cost), None))
+                                (param, (Some(cost), gradient))
                             } else {
                                 let mut param = state.param().clone();
                                 param.scaled_add(stp, &d_v);
                                 (param, (None, None))
                             };
-                            if inside_box(
-                                param.as_float_slice(),
-                                problem.inner().lower().as_float_slice(),
-                                problem.inner().upper().as_float_slice(),
-                            ) {
-                                let (cost, gradient) = match evaluation {
-                                    (Some(cost), Some(gradient)) => {
-                                        (cost, gradient)
-                                    }
-                                    (Some(cost), None) => (
-                                        cost,
-                                        problem.gradient_reusing(
-                                            &param,
-                                            history.gradient_buffer.take(),
-                                        )?,
-                                    ),
-                                    (None, _) => problem
-                                        .cost_and_gradient_reusing(
-                                            &param,
-                                            history.gradient_buffer.take(),
-                                        )?,
-                                };
-                                // A line-search warning can select an invalid callback
-                                // result. Keep the last finite iterate and use the normal
-                                // restart path instead of publishing it as progress.
-                                (finite_evaluation(&param, cost, &gradient)
-                                    && (projected.is_none() || cost <= f_old))
-                                    .then_some((param, cost, gradient))
-                            } else {
-                                None
-                            }
+                        if inside_problem_box(problem.inner(), &param) {
+                            let (cost, gradient) = match evaluation {
+                                (Some(cost), Some(gradient)) => {
+                                    (cost, gradient)
+                                }
+                                (Some(cost), None) => (
+                                    cost,
+                                    problem.gradient_reusing(
+                                        &param,
+                                        history.gradient_buffer.take(),
+                                    )?,
+                                ),
+                                (None, _) => problem
+                                    .cost_and_gradient_reusing(
+                                        &param,
+                                        history.gradient_buffer.take(),
+                                    )?,
+                            };
+                            // A line-search warning can select an invalid callback
+                            // result. Keep the last finite iterate and use the normal
+                            // restart path instead of publishing it as progress.
+                            let gradient_slice = gradient.as_float_slice();
+                            (cost.is_finite()
+                                && gradient_slice.len()
+                                    == param.as_float_slice().len()
+                                && gradient_slice.iter().all(|v| v.is_finite())
+                                && (projected.is_none() || cost <= f_old))
+                                .then_some((param, cost, gradient))
                         } else {
                             None
-                        };
+                        }
+                    } else {
+                        None
+                    };
                     (stp, accepted)
                 };
 
@@ -1463,17 +1466,15 @@ where
             acc
         };
 
-        let line_search_result = self.line_search.next_with_evaluation(
-            problem,
-            state.param(),
-            f_old,
-            &g_v,
-            &d_v,
-        )?;
-        let stp = match line_search_result.outcome {
-            LineSearchOutcome::Step(stp) => stp,
-            LineSearchOutcome::Failed => F::zero(),
-        };
+        let line_search_result =
+            self.line_search.search(&mut LineSearchContext::new(
+                problem,
+                state.param(),
+                f_old,
+                &g_v,
+                &d_v,
+            ))?;
+        let stp = line_search_result.step().unwrap_or_else(F::zero);
 
         if !(stp.is_finite() && stp > F::zero()) {
             // Line search bailed. Restore cached cost and gradient so
@@ -1489,13 +1490,18 @@ where
             ));
         }
 
-        let (param_new, f_new, g_new) = if let Some(evaluation) =
-            line_search_result.evaluation
+        let (param_new, f_new, g_new) = if let LineSearchResult::Accepted {
+            param,
+            cost,
+            gradient,
+            ..
+        } = line_search_result
         {
-            (evaluation.param, evaluation.cost, evaluation.gradient)
-        } else if let Some((param, cost)) = line_search_result.accepted_cost {
-            let gradient = problem
-                .gradient_reusing(&param, history.gradient_buffer.take())?;
+            let gradient = match gradient {
+                Some(gradient) => gradient,
+                None => problem
+                    .gradient_reusing(&param, history.gradient_buffer.take())?,
+            };
             (param, cost, gradient)
         } else {
             let mut param = state.param().clone();
@@ -1690,8 +1696,10 @@ where
     // A rounded bound ratio or cancellation in x + (z - x) can put the
     // endpoint just outside the box. Shrink the interval before any probe,
     // preserving the line search's parameter/cost/gradient correspondence.
-    for _ in 0..8 {
-        trial.clone_from(x);
+    for attempt in 0..8 {
+        if attempt != 0 {
+            trial.clone_from(x);
+        }
         trial.scaled_add(cap, d);
         if inside_box(trial.as_float_slice(), l, u) {
             return cap;
@@ -1701,12 +1709,27 @@ where
     F::zero()
 }
 
+fn inside_problem_box<P, V, F>(problem: &P, trial: &V) -> bool
+where
+    P: BoxProblem<Param = V>,
+    V: AsFloatSlice<F>,
+    F: Scalar,
+{
+    problem.box_bounds().is_ok_and(|(lower, upper)| {
+        inside_box(
+            trial.as_float_slice(),
+            lower.as_float_slice(),
+            upper.as_float_slice(),
+        )
+    })
+}
+
 fn inside_box<F: Scalar>(x: &[F], l: &[F], u: &[F]) -> bool {
     x.len() == l.len()
         && x.len() == u.len()
-        && x.iter()
-            .enumerate()
-            .all(|(i, &xi)| xi.is_finite() && l[i] <= xi && xi <= u[i])
+        && x.iter().zip(l).zip(u).all(|((&x, &lower), &upper)| {
+            x.is_finite() && lower <= x && x <= upper
+        })
 }
 
 /// Count entering and leaving variables and rebuild the free + active

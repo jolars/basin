@@ -4,8 +4,8 @@ use std::marker::PhantomData;
 
 use basin::{
     CostFunction, Dot, Gradient, LineSearch, LineSearchBounds,
-    LineSearchOutcome, Problem, Scalar, ScaledAdd, VectorIndex, VectorLen,
-    Wolfe,
+    LineSearchContext, LineSearchResult, Problem, Scalar, ScaledAdd,
+    VectorIndex, VectorLen, Wolfe,
 };
 
 #[path = "support/backend_aliases.rs"]
@@ -99,25 +99,27 @@ where
         let result = if fused {
             search
                 .with_fused_evaluations()
-                .next_with_evaluation(&mut p, &x, two, &g, &d)
+                .search(&mut LineSearchContext::new(&mut p, &x, two, &g, &d))
         } else {
-            search.next_with_evaluation(&mut p, &x, two, &g, &d)
+            search.search(&mut LineSearchContext::new(&mut p, &x, two, &g, &d))
         }
         .unwrap();
-        let LineSearchOutcome::Step(alpha) = result.outcome else {
-            panic!("expected a step")
+        let LineSearchResult::Accepted {
+            step: alpha,
+            param,
+            cost,
+            gradient: Some(gradient),
+        } = result
+        else {
+            panic!("expected an accepted evaluation")
         };
-        let evaluation = result.evaluation.expect("accepted evaluation");
         let mut expected = x.clone();
         expected.scaled_add(alpha, &d);
         for i in 0..expected.vec_len() {
-            assert_eq!(evaluation.param.get_scalar(i), expected.get_scalar(i));
-            assert_eq!(
-                evaluation.gradient.get_scalar(i),
-                two * expected.get_scalar(i)
-            );
+            assert_eq!(param.get_scalar(i), expected.get_scalar(i));
+            assert_eq!(gradient.get_scalar(i), two * expected.get_scalar(i));
         }
-        assert_eq!(evaluation.cost, expected.dot(&expected));
+        assert_eq!(cost, expected.dot(&expected));
         assert_eq!(
             p.counts().gradient_evals,
             (p.inner().gradients.borrow().len()
@@ -128,8 +130,8 @@ where
             (p.inner().costs.borrow().len() + p.inner().fused.borrow().len())
                 as u64
         );
-        assert!(evaluation.cost <= two + c1 * alpha * g.dot(&d));
-        assert!(evaluation.gradient.dot(&d).abs() <= -c2 * g.dot(&d));
+        assert!(cost <= two + c1 * alpha * g.dot(&d));
+        assert!(gradient.dot(&d).abs() <= -c2 * g.dot(&d));
         // Direct accept and Armijo zoom each need just one gradient; the
         // rejected x + 1*d point must remain a cost-only probe.
         if initial == half || initial == one {
@@ -156,21 +158,31 @@ where
         let mut search = Wolfe::new();
         let bounds = LineSearchBounds::new(max, max);
         let result = if fused {
-            search
-                .with_fused_evaluations()
-                .next_with_bounds(&mut p, &x, two, &g, &d, bounds)
+            search.with_fused_evaluations().search(
+                &mut LineSearchContext::new(&mut p, &x, two, &g, &d)
+                    .with_bounds(bounds),
+            )
         } else {
-            search.next_with_bounds(&mut p, &x, two, &g, &d, bounds)
+            search.search(
+                &mut LineSearchContext::new(&mut p, &x, two, &g, &d)
+                    .with_bounds(bounds),
+            )
         }
         .unwrap();
-        assert!(
-            matches!(result.outcome, LineSearchOutcome::Step(a) if a == max)
-        );
-        let e = result.evaluation.unwrap();
-        assert_eq!(e.cost, e.param.dot(&e.param));
+        let LineSearchResult::Accepted {
+            step,
+            param,
+            cost,
+            gradient: Some(gradient),
+        } = result
+        else {
+            panic!("expected an accepted evaluation at the cap");
+        };
+        assert_eq!(step, max);
+        assert_eq!(cost, param.dot(&param));
         for i in 0..x.vec_len() {
-            assert_eq!(e.param.get_scalar(i), one + max * -two);
-            assert_eq!(e.gradient.get_scalar(i), two * e.param.get_scalar(i));
+            assert_eq!(param.get_scalar(i), one + max * -two);
+            assert_eq!(gradient.get_scalar(i), two * param.get_scalar(i));
         }
         assert_eq!(p.counts().cost_evals, 1);
         assert_eq!(p.counts().gradient_evals, 1);
@@ -225,18 +237,15 @@ fn exhaustion_does_not_attach_another_trials_evaluation() {
             .with_curvature_coefficient(0.01)
             .alpha_init(initial)
             .max_iter(1)
-            .next_with_evaluation(
+            .search(&mut LineSearchContext::new(
                 &mut p,
                 &vec![1.0],
                 1.0,
                 &vec![2.0],
                 &vec![-2.0],
-            )
+            ))
             .unwrap();
-        assert!(
-            matches!(result.outcome, LineSearchOutcome::Step(a) if a == expected)
-        );
-        assert!(result.evaluation.is_none());
+        assert!(matches!(result, LineSearchResult::Step(a) if a == expected));
     }
 }
 
@@ -256,9 +265,9 @@ fn hard_errors_remain_typed_and_counted() {
         let error = if fused {
             search
                 .with_fused_evaluations()
-                .next_with_evaluation(&mut p, &x, 1.0, &g, &d)
+                .search(&mut LineSearchContext::new(&mut p, &x, 1.0, &g, &d))
         } else {
-            search.next_with_evaluation(&mut p, &x, 1.0, &g, &d)
+            search.search(&mut LineSearchContext::new(&mut p, &x, 1.0, &g, &d))
         }
         .unwrap_err();
         assert_eq!(
@@ -279,16 +288,15 @@ fn non_descent_and_nan_directions_do_not_evaluate() {
     for direction in [0.0, 1.0, f64::NAN] {
         let mut p = Problem::new(Sphere::<Vec<f64>>::default());
         let result = Wolfe::new()
-            .next_with_evaluation(
+            .search(&mut LineSearchContext::new(
                 &mut p,
                 &vec![1.0],
                 1.0,
                 &vec![2.0],
                 &vec![direction],
-            )
+            ))
             .unwrap();
-        assert!(matches!(result.outcome, LineSearchOutcome::Step(0.0)));
-        assert!(result.evaluation.is_none());
+        assert!(matches!(result, LineSearchResult::Step(0.0)));
         assert_eq!(*p.counts(), Default::default());
     }
 }
@@ -309,9 +317,21 @@ fn fused_wolfe_round_trips_without_changing_existing_wolfe_binary_layout() {
             .unwrap();
     let mut p = Problem::new(Sphere::<Vec<f64>>::default());
     let result = restored
-        .next_with_evaluation(&mut p, &vec![1.0], 1.0, &vec![2.0], &vec![-2.0])
+        .search(&mut LineSearchContext::new(
+            &mut p,
+            &vec![1.0],
+            1.0,
+            &vec![2.0],
+            &vec![-2.0],
+        ))
         .unwrap();
-    assert!(result.evaluation.is_some());
+    assert!(matches!(
+        result,
+        LineSearchResult::Accepted {
+            gradient: Some(_),
+            ..
+        }
+    ));
     assert_eq!(p.inner().fused.borrow().len(), 2);
     assert!(p.inner().costs.borrow().is_empty());
     assert!(p.inner().gradients.borrow().is_empty());

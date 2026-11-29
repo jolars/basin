@@ -6,7 +6,9 @@ use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
 use crate::core::state::{FirstOrderState, State};
 use crate::core::termination::Termination;
-use crate::line_search::{Constant, LineSearch, LineSearchOutcome};
+use crate::line_search::{
+    Constant, LineSearch, LineSearchContext, LineSearchResult,
+};
 
 /// Steepest-descent solver: step in the direction of `−∇f(x)` with a
 /// pluggable line search and optional heavy-ball momentum.
@@ -176,16 +178,17 @@ where
             .expect("solver requires initialized progress");
         let mut direction = grad.clone();
         direction.neg_in_place();
-        let line_search_result = self.line_search.next_with_evaluation(
-            problem,
-            state.param(),
-            prev_cost,
-            &grad,
-            &direction,
-        )?;
-        let alpha = match line_search_result.outcome {
-            LineSearchOutcome::Step(alpha) => alpha,
-            LineSearchOutcome::Failed => {
+        let line_search_result =
+            self.line_search.search(&mut LineSearchContext::new(
+                problem,
+                state.param(),
+                prev_cost,
+                &grad,
+                &direction,
+            ))?;
+        let beta = self.beta;
+        let alpha = match line_search_result {
+            LineSearchResult::Failed => {
                 state
                     .set_evaluation(prev_cost, grad)
                     .expect("gradient dimension differs from parameter");
@@ -195,32 +198,30 @@ where
                     ),
                 ));
             }
+            // A momentum step may differ from the ray trial.
+            LineSearchResult::Accepted {
+                param,
+                cost,
+                gradient,
+                ..
+            } if beta == F::zero() => {
+                *state.seed_param_mut() = param;
+                let gradient = match gradient {
+                    Some(gradient) => gradient,
+                    None => {
+                        problem.gradient_into(state.param(), &mut grad)?;
+                        grad
+                    }
+                };
+                state
+                    .set_evaluation(cost, gradient)
+                    .expect("gradient dimension differs from parameter");
+                return Ok(crate::SolverStep::completed());
+            }
+            LineSearchResult::Accepted { step, .. }
+            | LineSearchResult::Step(step) => step,
         };
-
-        // Momentum can change the actual iterate, so only plain descent can
-        // adopt the line search's retained evaluation without recomputing it.
-        if self.beta == F::zero() {
-            if let Some(evaluation) = line_search_result.evaluation {
-                state
-                    .replace(
-                        evaluation.param,
-                        evaluation.cost,
-                        evaluation.gradient,
-                    )
-                    .expect("gradient dimension differs from parameter");
-                return Ok(crate::SolverStep::completed());
-            }
-            if let Some((param, cost)) = line_search_result.accepted_cost {
-                // Keep the iterate buffer hot and release the trial buffer
-                // before the gradient callback can allocate.
-                drop(param);
-                state.seed_param_mut().scaled_add(alpha, &direction);
-                problem.gradient_into(state.param(), &mut grad)?;
-                state
-                    .set_evaluation(cost, grad)
-                    .expect("gradient dimension differs from parameter");
-                return Ok(crate::SolverStep::completed());
-            }
+        if beta == F::zero() {
             state.seed_param_mut().scaled_add(alpha, &direction);
         } else {
             // Heavy ball: v ← β·v + αₖ·direction (direction = −∇f), then
@@ -228,7 +229,7 @@ where
             // which we form by consuming `direction` to avoid a zero vector.
             let velocity = match self.velocity.take() {
                 Some(mut v) => {
-                    v.scale_in_place(self.beta);
+                    v.scale_in_place(beta);
                     v.scaled_add(alpha, &direction);
                     v
                 }

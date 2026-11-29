@@ -208,16 +208,12 @@ impl basin::LineSearch<Sphere, Vec<f64>> for StatefulSearch {
     fn reset(&mut self) {
         self.calls = 0;
     }
-    fn next(
+    fn search(
         &mut self,
-        _: &mut basin::Problem<Sphere>,
-        _: &Vec<f64>,
-        _: f64,
-        _: &Vec<f64>,
-        _: &Vec<f64>,
-    ) -> Result<f64, Infallible> {
+        _: &mut basin::LineSearchContext<'_, Sphere, Vec<f64>>,
+    ) -> Result<basin::LineSearchResult<Vec<f64>>, Infallible> {
         self.calls += 1;
-        Ok(0.1 / self.calls as f64)
+        Ok(basin::LineSearchResult::Step(0.1 / self.calls as f64))
     }
 }
 
@@ -333,7 +329,10 @@ fn more_thuente_expands_rounded_away_bfgs_step() {
 #[test]
 fn more_thuente_rounded_trials_respect_step_and_evaluation_limits() {
     use basin::line_search::more_thuente::diagnostics::SearchExit;
-    use basin::{LineSearch, LineSearchBounds, LineSearchOutcome, MoreThuente};
+    use basin::{
+        LineSearch, LineSearchBounds, LineSearchContext, LineSearchResult,
+        MoreThuente,
+    };
 
     let x = vec![1e12];
     let f = ScaledQuadratic.cost(&x).unwrap();
@@ -351,28 +350,24 @@ fn more_thuente_rounded_trials_respect_step_and_evaluation_limits() {
                 .maxfev(maxfev)
                 .with_trial_diagnostics(true);
             let result = search
-                .next_with_bounds(
-                    &mut p,
-                    &x,
-                    f,
-                    &g,
-                    &d,
-                    LineSearchBounds::new(
-                        1.0,
-                        if configured_cap { 1e10 } else { cap },
-                    ),
+                .search(
+                    &mut LineSearchContext::new(&mut p, &x, f, &g, &d)
+                        .with_bounds(LineSearchBounds::new(
+                            1.0,
+                            if configured_cap { 1e10 } else { cap },
+                        )),
                 )
                 .unwrap();
 
-            assert_eq!(result.outcome, LineSearchOutcome::Step(step));
+            assert_eq!(result.step(), Some(step));
             assert_eq!(search.search_exit(), Some(exit));
             assert_eq!(search.selected_step(), Some(step));
             assert_eq!(p.counts().cost_evals, evaluations);
             assert_eq!(p.counts().gradient_evals, evaluations);
             assert_eq!(search.trial_observations().len() as u64, evaluations);
-            if let Some(evaluation) = result.evaluation {
+            if let LineSearchResult::Accepted { param, .. } = result {
                 assert_eq!(evaluations, 1);
-                assert_ne!(evaluation.param, x);
+                assert_ne!(param, x);
                 assert_eq!(search.trial_observations()[0].step, cap);
             } else {
                 assert_eq!(evaluations, 0);
@@ -435,6 +430,7 @@ fn assert_single_bfgs_evaluation_per_point(
 fn bfgs_reuses_the_accepted_line_search_evaluation() {
     assert_single_bfgs_evaluation_per_point(Wolfe::new());
     assert_single_bfgs_evaluation_per_point(basin::MoreThuente::new());
+    assert_single_bfgs_evaluation_per_point(basin::HagerZhang::new());
 }
 
 #[test]

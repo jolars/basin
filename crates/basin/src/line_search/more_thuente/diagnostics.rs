@@ -14,7 +14,7 @@ pub enum SearchExit {
     Exhausted,
     /// Initial slope or step was invalid.
     InvalidInitial,
-    /// The bounded interval was invalid.
+    /// The step interval or a constructed trial was infeasible.
     InvalidBounds,
     /// A callback returned an error, including a physical budget denial.
     CallbackError,
@@ -127,7 +127,7 @@ impl<F: Scalar> Default for Trace<F> {
     }
 }
 impl<F: Scalar> Trace<F> {
-    fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         self.trials.clear();
         self.exit = None;
         self.selected = None;
@@ -155,54 +155,10 @@ where
     fn reset(&mut self) {
         self.trace.reset();
     }
-    fn next(
+    fn search(
         &mut self,
-        p: &mut crate::Problem<P>,
-        x: &V,
-        cost: F,
-        g: &V,
-        d: &V,
-    ) -> Result<F, P::Error> {
-        self.inner
-            .search_recorded(p, x, cost, g, d, &mut self.trace)
-            .map(|r| match r.outcome {
-                crate::LineSearchOutcome::Step(step) => step,
-                crate::LineSearchOutcome::Failed => F::zero(),
-            })
-    }
-    fn next_with_evaluation(
-        &mut self,
-        p: &mut crate::Problem<P>,
-        x: &V,
-        cost: F,
-        g: &V,
-        d: &V,
+        context: &mut crate::LineSearchContext<'_, P, V, F>,
     ) -> Result<crate::LineSearchResult<V, F>, P::Error> {
-        self.inner
-            .search_recorded(p, x, cost, g, d, &mut self.trace)
-    }
-    fn next_with_bounds(
-        &mut self,
-        p: &mut crate::Problem<P>,
-        x: &V,
-        cost: F,
-        g: &V,
-        d: &V,
-        bounds: crate::LineSearchBounds<F>,
-    ) -> Result<crate::LineSearchResult<V, F>, P::Error> {
-        let max = self.inner.stpmax.min(bounds.max());
-        if !(max.is_finite() && max > F::zero() && self.inner.stpmin <= max) {
-            self.trace.reset();
-            self.trace.record_exit(SearchExit::InvalidBounds, None);
-            return Ok(crate::LineSearchResult::new(
-                crate::LineSearchOutcome::Failed,
-            ));
-        }
-        let search = super::MoreThuente {
-            alpha_init: bounds.initial().max(self.inner.stpmin).min(max),
-            stpmax: max,
-            ..self.inner
-        };
-        search.search_recorded(p, x, cost, g, d, &mut self.trace)
+        self.inner.run(context, &mut self.trace)
     }
 }

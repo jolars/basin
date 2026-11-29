@@ -130,11 +130,9 @@ They remain subject to Basin's numerical safeguards and restart behavior.
 `with_projected_search()` replaces any previously selected `ModelDirection`. Its
 `Chord` option shares the `ModelDirection::ProjectedChord` geometry but uses the
 new wrapper's global curvature safeguard and actual-displacement pair updates.
-Projected Armijo returns the actual accepted point and its evaluation; it does
-not implement the straight-ray `LineSearch` contract and cannot be passed to
-`Lbfgs::with_line_search` directly. Its default configuration starts at
-`alpha = 1`, halves the step, uses `c1 = 1e-4`, and allows up to 40 trials. Its
-configuration replaces the base solver's line search for this mode.
+Select `ProjectedSearch::Armijo(search)` to use the projected trial and its
+retained evaluation. The default configuration starts at `alpha = 1`, halves
+the step, uses `c1 = 1e-4`, and allows up to 40 trials.
 
 For example, select per-trial projection with combined cost/gradient
 evaluations:

@@ -3,7 +3,7 @@ use std::convert::Infallible;
 use basin::solver::lbfgs::Lbfgs;
 use basin::{
     CostFunction, Executor, FirstOrderState, Gradient, HagerZhang, LineSearch,
-    LineSearchOutcome, Problem, TerminationCode,
+    LineSearchContext, LineSearchResult, Problem, TerminationCode,
 };
 
 struct ShiftedQuadratic {
@@ -41,11 +41,28 @@ fn shifted_quadratic_finds_stationary_step() {
     let mut problem = Problem::new(ShiftedQuadratic { center: 3.0 });
     let mut search = HagerZhang::new();
 
-    let alpha = search
-        .next(&mut problem, &vec![0.0], 9.0, &vec![-6.0], &vec![6.0])
+    let result = search
+        .search(&mut LineSearchContext::new(
+            &mut problem,
+            &vec![0.0],
+            9.0,
+            &vec![-6.0],
+            &vec![6.0],
+        ))
         .unwrap();
-
-    assert!((alpha - 0.5).abs() < 1e-12, "alpha = {alpha}");
+    let LineSearchResult::Accepted {
+        step,
+        param,
+        cost,
+        gradient: Some(gradient),
+    } = result
+    else {
+        panic!("expected an accepted trial");
+    };
+    assert_eq!(step, 0.5);
+    assert_eq!(param, [3.0]);
+    assert_eq!(cost, 0.0);
+    assert_eq!(gradient, [0.0]);
     assert_eq!(problem.counts().cost_evals, 2);
     assert_eq!(problem.counts().gradient_evals, 2);
 }
@@ -56,7 +73,15 @@ fn expands_before_bracketing_a_distant_minimum() {
     let mut search = HagerZhang::new();
 
     let alpha = search
-        .next(&mut problem, &vec![0.0], 100.0, &vec![-20.0], &vec![1.0])
+        .search(&mut LineSearchContext::new(
+            &mut problem,
+            &vec![0.0],
+            100.0,
+            &vec![-20.0],
+            &vec![1.0],
+        ))
+        .unwrap()
+        .step()
         .unwrap();
 
     assert!(alpha > 0.0);
@@ -99,13 +124,15 @@ fn expansion_and_secant_refinement_handle_a_nonlinear_profile() {
     let mut problem = Problem::new(ShiftedQuartic);
     let mut search = HagerZhang::new().with_wolfe_coefficients(0.1, 0.1);
     let alpha = search
-        .next(
+        .search(&mut LineSearchContext::new(
             &mut problem,
             &vec![0.0],
             10_000.0,
             &vec![-4_000.0],
             &vec![1.0],
-        )
+        ))
+        .unwrap()
+        .step()
         .unwrap();
 
     let phi = (alpha - 10.0).powi(4);
@@ -151,13 +178,15 @@ fn approximate_wolfe_accepts_when_armijo_decrease_rounds_away() {
     let mut problem = Problem::new(CancellationProneQuadratic);
     let mut search = HagerZhang::new();
     let alpha = search
-        .next(
+        .search(&mut LineSearchContext::new(
             &mut problem,
             &vec![0.0],
             1e20 + 1.0,
             &vec![-2.0],
             &vec![1.0],
-        )
+        ))
+        .unwrap()
+        .step()
         .unwrap();
 
     assert_eq!(alpha, 1.0);
@@ -198,35 +227,21 @@ impl Gradient for Linear {
 }
 
 #[test]
-fn returns_zero_when_the_evaluation_budget_is_exhausted() {
-    let mut problem = Problem::new(Linear);
-    let mut search = HagerZhang::new().maxfev(3);
-
-    let alpha = search
-        .next(&mut problem, &vec![0.0], 0.0, &vec![-1.0], &vec![1.0])
-        .unwrap();
-
-    assert_eq!(alpha, 0.0);
-    assert_eq!(problem.counts().cost_evals, 3);
-    assert_eq!(problem.counts().gradient_evals, 3);
-}
-
-#[test]
 fn reports_failure_when_the_evaluation_budget_is_exhausted() {
     let mut problem = Problem::new(Linear);
     let mut search = HagerZhang::new().maxfev(3);
 
     let outcome = search
-        .next_with_outcome(
+        .search(&mut LineSearchContext::new(
             &mut problem,
             &vec![0.0],
             0.0,
             &vec![-1.0],
             &vec![1.0],
-        )
+        ))
         .unwrap();
 
-    assert_eq!(outcome, LineSearchOutcome::Failed);
+    assert_eq!(outcome, LineSearchResult::Failed);
     assert_eq!(problem.counts().cost_evals, 3);
     assert_eq!(problem.counts().gradient_evals, 3);
 }
@@ -236,11 +251,22 @@ fn invalid_initial_slopes_do_not_probe_the_problem() {
     for slope in [0.0, 1.0, f64::NAN] {
         let mut problem = Problem::new(Linear);
         let mut search = HagerZhang::new();
-        let alpha = search
-            .next(&mut problem, &vec![0.0], 0.0, &vec![slope], &vec![1.0])
+        let result = search
+            .search(&mut LineSearchContext::new(
+                &mut problem,
+                &vec![0.0],
+                0.0,
+                &vec![slope],
+                &vec![1.0],
+            ))
             .unwrap();
 
-        assert_eq!(alpha, 0.0);
+        let expected = if slope == 0.0 {
+            LineSearchResult::Step(0.0)
+        } else {
+            LineSearchResult::Failed
+        };
+        assert_eq!(result, expected);
         assert_eq!(problem.counts().cost_evals, 0);
         assert_eq!(problem.counts().gradient_evals, 0);
     }
@@ -251,11 +277,17 @@ fn non_finite_initial_costs_do_not_probe_the_problem() {
     for cost in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let mut problem = Problem::new(Linear);
         let mut search = HagerZhang::new();
-        let alpha = search
-            .next(&mut problem, &vec![0.0], cost, &vec![-1.0], &vec![1.0])
+        let result = search
+            .search(&mut LineSearchContext::new(
+                &mut problem,
+                &vec![0.0],
+                cost,
+                &vec![-1.0],
+                &vec![1.0],
+            ))
             .unwrap();
 
-        assert_eq!(alpha, 0.0);
+        assert_eq!(result, LineSearchResult::Failed);
         assert_eq!(problem.counts().cost_evals, 0);
         assert_eq!(problem.counts().gradient_evals, 0);
     }
@@ -267,11 +299,17 @@ fn invalid_public_configuration_does_not_probe_the_problem() {
     let mut search = HagerZhang::new();
     search.delta = f64::NAN;
 
-    let alpha = search
-        .next(&mut problem, &vec![0.0], 0.0, &vec![-1.0], &vec![1.0])
+    let result = search
+        .search(&mut LineSearchContext::new(
+            &mut problem,
+            &vec![0.0],
+            0.0,
+            &vec![-1.0],
+            &vec![1.0],
+        ))
         .unwrap();
 
-    assert_eq!(alpha, 0.0);
+    assert_eq!(result, LineSearchResult::Failed);
     assert_eq!(problem.counts().cost_evals, 0);
     assert_eq!(problem.counts().gradient_evals, 0);
 }
@@ -280,11 +318,17 @@ fn invalid_public_configuration_does_not_probe_the_problem() {
 fn zero_evaluation_budget_does_not_probe_the_problem() {
     let mut problem = Problem::new(Linear);
     let mut search = HagerZhang::new().maxfev(0);
-    let alpha = search
-        .next(&mut problem, &vec![0.0], 0.0, &vec![-1.0], &vec![1.0])
+    let result = search
+        .search(&mut LineSearchContext::new(
+            &mut problem,
+            &vec![0.0],
+            0.0,
+            &vec![-1.0],
+            &vec![1.0],
+        ))
         .unwrap();
 
-    assert_eq!(alpha, 0.0);
+    assert_eq!(result, LineSearchResult::Failed);
     assert_eq!(problem.counts().cost_evals, 0);
     assert_eq!(problem.counts().gradient_evals, 0);
 }
@@ -373,7 +417,15 @@ fn retreats_from_a_soft_rejected_trial() {
     let mut search = HagerZhang::new();
 
     let alpha = search
-        .next(&mut problem, &vec![0.0], 0.0625, &vec![-0.5], &vec![1.0])
+        .search(&mut LineSearchContext::new(
+            &mut problem,
+            &vec![0.0],
+            0.0625,
+            &vec![-0.5],
+            &vec![1.0],
+        ))
+        .unwrap()
+        .step()
         .unwrap();
 
     assert!(alpha > 0.0 && alpha <= 0.5, "alpha = {alpha}");
@@ -428,8 +480,16 @@ fn every_trial_respects_the_configured_step_bounds() {
     let mut problem = Problem::new(StepBoundGuard);
     let mut search = HagerZhang::new().bounds(0.4, 1.0);
     let alpha = search
-        .next(&mut problem, &vec![0.0], 0.0625, &vec![-0.5], &vec![1.0])
-        .expect("the search must not probe below step_min");
+        .search(&mut LineSearchContext::new(
+            &mut problem,
+            &vec![0.0],
+            0.0625,
+            &vec![-0.5],
+            &vec![1.0],
+        ))
+        .expect("the search must not probe below step_min")
+        .step()
+        .unwrap();
 
     assert!((0.4..=1.0).contains(&alpha), "alpha = {alpha}");
 }
@@ -473,7 +533,13 @@ fn propagates_typed_problem_errors() {
     let mut search = HagerZhang::new();
 
     let error = search
-        .next(&mut problem, &vec![0.0], 1.0, &vec![-1.0], &vec![1.0])
+        .search(&mut LineSearchContext::new(
+            &mut problem,
+            &vec![0.0],
+            1.0,
+            &vec![-1.0],
+            &vec![1.0],
+        ))
         .unwrap_err();
 
     assert_eq!(error, ProbeError::Cancelled);
@@ -490,13 +556,15 @@ fn one_instance_can_be_reused_without_retained_search_state() {
         let gradient = vec![-2.0 * center];
         let direction = vec![2.0 * center];
         let alpha = search
-            .next(
+            .search(&mut LineSearchContext::new(
                 &mut problem,
                 &vec![0.0],
                 center * center,
                 &gradient,
                 &direction,
-            )
+            ))
+            .unwrap()
+            .step()
             .unwrap();
         assert!((alpha - 0.5).abs() < 1e-12, "alpha = {alpha}");
     }
@@ -563,7 +631,15 @@ fn global_search_ackley_direction_gets_a_decreasing_step() {
     let direction: Vec<_> = gradient.iter().map(|gi| -gi).collect();
     let mut problem = Problem::new(DifferentiableAckley);
     let alpha = HagerZhang::new()
-        .next(&mut problem, &x, cost, &gradient, &direction)
+        .search(&mut LineSearchContext::new(
+            &mut problem,
+            &x,
+            cost,
+            &gradient,
+            &direction,
+        ))
+        .unwrap()
+        .step()
         .unwrap();
     let candidate: Vec<_> = x
         .iter()

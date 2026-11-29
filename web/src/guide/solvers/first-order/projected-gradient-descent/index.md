@@ -53,10 +53,11 @@ relevant stationarity test measures the infinity norm of
 followed by projection returns to the same point. It accounts for active bounds,
 so it can vanish even when the raw gradient is nonzero.
 
-`ProjectedGradientDescent::new(alpha)` uses a fixed step length. Basin also
-accepts a custom line search, but that search may evaluate unconstrained trial
-points before projection. Its decrease conditions do not automatically carry
-over to the projected point.
+`ProjectedGradientDescent::new(alpha)` uses a fixed step length. To adapt the
+step length, use `ProjectedGradientDescent::with_line_search(ProjectedArmijo::new())`.
+Projected Armijo starts at a unit step and reduces it until the projected
+trial provides sufficient decrease. The test uses the trial's displacement
+after projection.
 
 ## Example
 
@@ -95,12 +96,14 @@ Set iteration and evaluation limits there, then inspect the termination report.
 Reaching a budget and satisfying a convergence test give different reasons for
 stopping.
 
-### Check where the objective is defined
+### Choose how to evaluate Armijo trials
 
-The fixed-step strategy evaluates the projected iterates. A custom line search
-may call your objective and gradient outside the box. If those evaluations are
-invalid, use a fixed step or a solver with a bound-aware search, such as
-L-BFGS-B.
+Projected Armijo evaluates each point inside the box and skips repeated
+projected trials. By default, rejected trials request only a cost. Select
+`ProjectedArmijo::with_fused_evaluations` when a combined callback can share
+work between the cost and gradient. The accepted trial's values are reused.
+If the search exhausts its trials, the solver retains its last accepted
+iterate and reports a numerical failure.
 
 ## Implementation
 
@@ -111,14 +114,14 @@ before publishing the first evaluated point through `FirstOrderState`.
 
 Each accepted iteration publishes the projected point with its matching
 objective and gradient. The solver stores the step strategy; it does not keep
-curvature history or momentum. Fresh initialization resets the line search,
-while exact solver-and-state checkpoints retain its history.
+curvature history or momentum. Exact checkpoints retain the configured
+step strategy with the solver.
 
 Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
 `ndarray::Array1<F>`, and `faer::Col<F>`, with `F = f32` or `f64`. The method
 uses vector operations and coordinate-wise clamping without matrix
-factorizations or a BLAS/LAPACK provider. Custom line searches and optional
-convergence checks can require additional vector capabilities. See the API's
+factorizations or a BLAS/LAPACK provider. Projected Armijo also supports
+strided ndarray vectors. See the API's
 [Backends
 section](https://docs.rs/basin/latest/basin/solver/projected_gradient_descent/struct.ProjectedGradientDescent.html#backends)
 for the requirements.

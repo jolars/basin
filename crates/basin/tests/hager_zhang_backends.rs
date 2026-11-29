@@ -2,7 +2,8 @@ use std::convert::Infallible;
 use std::marker::PhantomData;
 
 use basin::{
-    CostFunction, Dot, Gradient, HagerZhang, LineSearch, Problem, ScaledAdd,
+    CostFunction, Dot, Gradient, HagerZhang, LineSearch, LineSearchContext,
+    Problem, ScaledAdd,
 };
 
 trait TestVector: Clone {
@@ -88,13 +89,15 @@ where
     let mut problem = Problem::new(ShiftedQuadratic::<V>(PhantomData));
     let mut search = HagerZhang::new();
     let alpha = search
-        .next(
+        .search(&mut LineSearchContext::new(
             &mut problem,
             &V::singleton(0.0),
             9.0,
             &V::singleton(-6.0),
             &V::singleton(6.0),
-        )
+        ))
+        .unwrap()
+        .step()
         .unwrap();
 
     assert!((alpha - 0.5).abs() < 1e-12, "alpha = {alpha}");

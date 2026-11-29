@@ -1,3 +1,4 @@
+use crate::VectorIndex;
 use crate::core::constraint::evaluation::BoxProblem;
 use crate::core::inner::InitialState;
 use crate::core::math::{
@@ -7,48 +8,22 @@ use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
 use crate::core::state::{FirstOrderState, State};
 use crate::core::termination::Termination;
-use crate::line_search::{Constant, LineSearch, LineSearchOutcome};
+use crate::line_search::{Constant, LineSearchResult, ProjectedArmijo};
 
 /// Projected gradient descent for box-constrained problems.
 ///
-/// Steepest-descent step along `−∇f` followed by an element-wise
-/// projection back into `[lower, upper]`. The first n-D constrained
-/// solver in basin and the smallest vehicle for the
-/// box-only [`Constraints`](crate::Constraints) declaration; handing this solver an unconstrained
-/// problem is a compile error per tenet 4.
+/// Declare the box through [`Constraints`](crate::Constraints) with a
+/// box-only [`BoxBounds`](crate::BoxBounds) set. Equal bounds pin a coordinate.
+/// Initialization projects the seed into the box before the first callback.
 ///
 /// # Algorithm
 ///
-/// At [`init`](Solver::init) the iterate is projected onto the feasible
-/// box once, so an infeasible starting point is silently corrected
-/// (and downstream termination criteria see a feasible iterate at iter
-/// 0). Each [`next_iter`](Solver::next_iter) then computes
-///
-/// ```text
-/// d   ← −∇f(x)
-/// α   ← line_search.next(...)        # on the unconstrained step
-/// x   ← π_C(x + α d)                  # project after the step
-/// ```
-///
-/// where `π_C` clamps each component into `[lower, upper]`.
-///
-/// # Contract
-///
-/// - **Caller must:** declare a box-only set using [`BoxBounds`](crate::BoxBounds) on the problem with
-///   `lower[i] ≤ upper[i]` for every component. Equal bounds are
-///   allowed (the corresponding component is pinned).
-/// - **Caller must:** pair with a feasible **or** infeasible initial
-///   param; an infeasible start is projected at `init`.
-/// - **Implementor (this solver) must:** maintain feasibility across
-///   iterations: once the loop has run, every iterate the executor
-///   sees is in the box.
-///
-/// The line search runs against the *unconstrained* trial step
-/// `f(x + α d)`. If the projection moves the post-step iterate
-/// substantially, Armijo guarantees on the unconstrained step do not
-/// transfer to `f(π_C(x + α d))`. For tighter guarantees use a small
-/// fixed step ([`Constant`]) or wait on a constraint-aware (SPG-style)
-/// line search.
+/// Each step follows the negative gradient. With [`Self::new`], the solver
+/// projects the fixed step into the box and evaluates the resulting point.
+/// Use [`Self::with_line_search`] with [`ProjectedArmijo`] to choose the step
+/// by sufficient decrease. Every trial is projected before evaluation, and
+/// sufficient decrease uses the actual displacement from the current point.
+/// The accepted trial supplies the next iterate, cost, and gradient.
 ///
 /// # Convergence
 ///
@@ -60,21 +35,18 @@ use crate::line_search::{Constant, LineSearch, LineSearchOutcome};
 /// the executor.
 ///
 /// Progress uses [`FirstOrderState<V, F>`]. Fresh initialization clears
-/// counters and incumbents, resets the line search, and reevaluates the seed.
-/// It projects the seed into the box before evaluation. Exact checkpoints
-/// retain line-search history. The scalar parameter on
+/// counters and incumbents and reevaluates the projected seed. An exhausted
+/// Armijo search stops with a numerical failure and retains the current
+/// progress. The scalar parameter on
 /// `ProjectedGradientDescent<S, F>` lets [`crate::Executor::from_start`] infer
 /// first-order progress for either scalar type.
 ///
 /// # Backends
 ///
-/// Backend-generic; works with any `V` implementing
-/// [`ScaledAdd<F>`](crate::core::math::ScaledAdd) +
-/// [`NegInPlace`] + [`ClampInPlace`] + [`VectorLen`] + `Clone`. Supports
-/// `[F; N]`, `Vec<F>`, `nalgebra::DVector<F>` (feature `nalgebra`),
+/// Supports `[F; N]`, `Vec<F>`, `nalgebra::DVector<F>` (feature `nalgebra`),
 /// `ndarray::Array1<F>` (feature `ndarray`), and `faer::Col<F>` (feature
-/// `faer`) for both `f32` and `f64`. The problem must implement
-/// [`BoxBounds`](crate::BoxBounds).
+/// `faer`) for both `f32` and `f64`. The fixed step uses [`ScaledAdd`] and
+/// [`ClampInPlace`]. Projected Armijo uses [`VectorIndex`] for coordinate access.
 ///
 /// # Examples
 ///
@@ -130,9 +102,6 @@ pub struct ProjectedGradientDescent<S, F: Scalar = f64> {
 
 impl<F: Scalar> ProjectedGradientDescent<Constant<F>, F> {
     /// Projected gradient descent with a fixed step size `alpha`.
-    /// Equivalent to `with_line_search(Constant(alpha))`. Recommended
-    /// default; the line search variant has the caveat documented on
-    /// the type.
     pub fn new(alpha: F) -> Self {
         Self {
             line_search: Constant(alpha),
@@ -141,14 +110,9 @@ impl<F: Scalar> ProjectedGradientDescent<Constant<F>, F> {
     }
 }
 
-impl<S, F: Scalar> ProjectedGradientDescent<S, F> {
-    /// Projected gradient descent with an explicit line-search strategy.
-    ///
-    /// Note: the line search runs against the *unconstrained* trial
-    /// step (see the type-level rustdoc). Backtracking is honest only
-    /// while the projection isn't active; consider a fixed step in
-    /// regimes where many components hit their bounds.
-    pub fn with_line_search(line_search: S) -> Self {
+impl<F: Scalar> ProjectedGradientDescent<ProjectedArmijo<F>, F> {
+    /// Projected gradient descent with Armijo backtracking on feasible trials.
+    pub fn with_line_search(line_search: ProjectedArmijo<F>) -> Self {
         Self {
             line_search,
             scalar: core::marker::PhantomData,
@@ -173,9 +137,8 @@ where
     P: CostFunction<Param = V, Output = F>
         + Gradient<Gradient = V>
         + BoxProblem<Param = V>,
-    V: ScaledAdd<F> + NegInPlace + ClampInPlace + Clone + VectorLen,
-    S: LineSearch<P, V, F, Error = P::Error>,
-    V: crate::VectorLen + std::ops::Index<usize, Output = F>,
+    V: ClampInPlace + VectorLen + Clone + std::ops::Index<usize, Output = F>,
+    S: ProjectedStep<P, V, F>,
 {
     type Error = crate::ConstraintSolveError<P::Error>;
 
@@ -191,7 +154,6 @@ where
         )
         .map_err(crate::core::constraint::evaluation::invalid)?;
         state.reset();
-        self.line_search.reset();
         // Project an infeasible start once so iter-0 termination checks
         // see a feasible iterate. Subsequent iterations preserve
         // feasibility by construction.
@@ -211,35 +173,41 @@ where
         problem: &mut Problem<P>,
         state: &mut FirstOrderState<V, F>,
     ) -> Result<crate::SolverStep<F>, Self::Error> {
-        let (prev_cost, mut grad) = state
-            .take_evaluation()
-            .expect("solver requires initialized progress");
+        Ok(self.line_search.advance(problem, state)?)
+    }
+}
+
+trait ProjectedStep<P: CostFunction, V, F: Scalar> {
+    fn advance(
+        &mut self,
+        problem: &mut Problem<P>,
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverStep<F>, P::Error>;
+}
+
+impl<P, V, F> ProjectedStep<P, V, F> for Constant<F>
+where
+    F: Scalar,
+    P: CostFunction<Param = V, Output = F>
+        + Gradient<Gradient = V>
+        + BoxProblem<Param = V>,
+    V: ScaledAdd<F> + NegInPlace + ClampInPlace + Clone + VectorLen,
+{
+    fn advance(
+        &mut self,
+        problem: &mut Problem<P>,
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverStep<F>, P::Error> {
+        let (_, mut grad) =
+            state.take_evaluation().expect("initialized progress");
         let mut direction = grad.clone();
         direction.neg_in_place();
-        let alpha = match self.line_search.next_with_outcome(
-            problem,
-            state.param(),
-            prev_cost,
-            &grad,
-            &direction,
-        )? {
-            LineSearchOutcome::Step(alpha) => alpha,
-            LineSearchOutcome::Failed => {
-                state
-                    .set_evaluation(prev_cost, grad)
-                    .expect("gradient dimension differs from parameter");
-                return Ok(crate::SolverStep::stopped(
-                    Termination::numerical_failure(
-                        "Projected gradient-descent line search failed.",
-                    ),
-                ));
-            }
-        };
-        state.seed_param_mut().scaled_add(alpha, &direction);
-        state
-            .seed_param_mut()
-            .clamp_in_place(problem.inner().lower(), problem.inner().upper());
-        let cost = problem.cost_and_gradient_into(state.param(), &mut grad)?;
+        let (lower, upper) =
+            problem.inner().box_bounds().expect("validated box bounds");
+        let next = state.seed_param_mut();
+        next.scaled_add(self.0, &direction);
+        next.clamp_in_place(lower, upper);
+        let cost = problem.cost_and_gradient_into(next, &mut grad)?;
         state
             .set_evaluation(cost, grad)
             .expect("gradient dimension differs from parameter");
@@ -247,5 +215,45 @@ where
     }
 }
 
+impl<P, V, F> ProjectedStep<P, V, F> for ProjectedArmijo<F>
+where
+    F: Scalar,
+    P: CostFunction<Param = V, Output = F>
+        + Gradient<Gradient = V>
+        + BoxProblem<Param = V>,
+    V: NegInPlace + Clone + VectorLen + VectorIndex<F>,
+{
+    fn advance(
+        &mut self,
+        problem: &mut Problem<P>,
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverStep<F>, P::Error> {
+        let (x, cost, gradient) =
+            state.current().expect("initialized progress");
+        let mut direction = gradient.clone();
+        direction.neg_in_place();
+        let result = self.search_indexed(
+            problem, x, cost, gradient, &direction, &mut None,
+        )?;
+        let LineSearchResult::Accepted {
+            param,
+            cost,
+            gradient: Some(gradient),
+            ..
+        } = result
+        else {
+            return Ok(crate::SolverStep::stopped(
+                Termination::numerical_failure(
+                    "Projected Armijo line search failed.",
+                ),
+            ));
+        };
+        state
+            .replace(param, cost, gradient)
+            .expect("gradient dimension differs from parameter");
+        Ok(crate::SolverStep::completed())
+    }
+}
+
 #[cfg(test)]
-mod line_search_api_prototype;
+mod line_search_tests;

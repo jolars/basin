@@ -1,8 +1,7 @@
-//! Line searches: produce a step size `α` along a caller-supplied descent
-//! direction. Used by first-order solvers (gradient descent, BFGS).
-//! [`projected_armijo::ProjectedArmijo`] instead searches a projected path and
-//! returns the actual accepted point through the projected L-BFGS wrapper.
-//! It does not implement the straight-ray [`LineSearch`] contract.
+//! [`LineSearch`] strategies search along a caller-supplied descent direction.
+//! [`ProjectedArmijo`] searches a box-projected path in projected gradient
+//! descent and projected L-BFGS. Both geometries can return the actual trial
+//! point with its evaluated objective and gradient.
 //!
 //! # Configuration
 //!
@@ -39,91 +38,68 @@ pub mod wolfe;
 pub use backtracking::Backtracking;
 pub use hager_zhang::HagerZhang;
 pub use more_thuente::MoreThuente;
+pub use projected_armijo::ProjectedArmijo;
 pub use wolfe::{FusedWolfe, Wolfe};
 
-use crate::core::math::Scalar;
-use crate::core::problem::Problem;
+use crate::core::math::{Scalar, ScaledAdd};
+use crate::core::problem::{CostFunction, EvalCounts, Gradient, Problem};
 
-/// Outcome of a line-search attempt.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Selection from a line search, or a soft failure.
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub enum LineSearchOutcome<F> {
-    /// The line search selected this step size.
+pub enum LineSearchResult<V, F: Scalar = f64> {
+    /// Select a step for the caller to evaluate.
+    ///
+    /// Fixed-step strategies and fallbacks can use this variant. A zero
+    /// step carries no convergence information.
     Step(F),
-    /// The line search could not produce a usable step.
+    /// A selected trial with its actual parameter and objective value.
+    ///
+    /// All retained values must describe the same trial. For a straight-ray
+    /// search, the parameter is the trial at `step` along the supplied ray.
+    Accepted {
+        /// Step used to construct the trial.
+        step: F,
+        /// Parameter passed to the objective callback.
+        param: V,
+        /// Objective value at the trial.
+        cost: F,
+        /// Gradient at the trial, if evaluated and retained.
+        gradient: Option<V>,
+    },
+    /// The search could not produce a usable step.
     Failed,
 }
 
-/// Objective and gradient retained at a line search's accepted point.
-///
-/// A line search returns this alongside [`LineSearchOutcome::Step`] when it has
-/// already evaluated the selected point. Solvers can then adopt the point and
-/// its values without repeating an expensive fused evaluation.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct LineSearchEvaluation<V, F> {
-    /// Accepted parameter, equal to `x + alpha * direction`.
-    pub param: V,
-    /// Objective value at [`param`](Self::param).
-    pub cost: F,
-    /// Gradient at [`param`](Self::param).
-    pub gradient: V,
-}
+impl<V, F: Scalar> LineSearchResult<V, F> {
+    /// Return the selected step, if any.
+    #[inline]
+    pub fn step(&self) -> Option<F> {
+        match self {
+            Self::Step(step) | Self::Accepted { step, .. } => Some(*step),
+            Self::Failed => None,
+        }
+    }
 
-impl<V, F> LineSearchEvaluation<V, F> {
-    /// Construct an evaluation at an accepted line-search point.
-    pub fn new(param: V, cost: F, gradient: V) -> Self {
-        Self {
+    /// Select an evaluated trial whose gradient is unavailable.
+    #[inline]
+    pub fn with_cost(step: F, param: V, cost: F) -> Self {
+        Self::Accepted {
+            step,
             param,
             cost,
-            gradient,
-        }
-    }
-}
-
-/// Outcome of a line search, with optional retained cost and gradient data.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct LineSearchResult<V, F> {
-    /// Whether the search selected a step or failed softly.
-    pub outcome: LineSearchOutcome<F>,
-    /// Objective and gradient at the selected step, when retained.
-    pub evaluation: Option<LineSearchEvaluation<V, F>>,
-    pub(crate) accepted_cost: Option<(V, F)>,
-}
-
-impl<V, F> LineSearchResult<V, F> {
-    /// Construct a result without a retained evaluation.
-    pub fn new(outcome: LineSearchOutcome<F>) -> Self {
-        Self {
-            outcome,
-            evaluation: None,
-            accepted_cost: None,
+            gradient: None,
         }
     }
 
-    /// Construct a selected step with the objective at its trial point.
-    pub fn with_cost(step: F, param: V, cost: F) -> Self {
-        Self {
-            outcome: LineSearchOutcome::Step(step),
-            evaluation: None,
-            accepted_cost: Some((param, cost)),
-        }
-    }
-
-    /// Borrow the selected parameter and cost retained without a gradient.
-    pub fn accepted_cost(&self) -> Option<(&V, &F)> {
-        self.accepted_cost
-            .as_ref()
-            .map(|(param, cost)| (param, cost))
-    }
-
-    /// Construct a selected step with its retained evaluation.
+    /// Select a trial with its objective and gradient.
+    #[inline]
     pub fn with_evaluation(step: F, param: V, cost: F, gradient: V) -> Self {
-        Self {
-            outcome: LineSearchOutcome::Step(step),
-            evaluation: Some(LineSearchEvaluation::new(param, cost, gradient)),
-            accepted_cost: None,
+        Self::Accepted {
+            step,
+            param,
+            cost,
+            gradient: Some(gradient),
         }
     }
 }
@@ -161,140 +137,281 @@ impl<F: Scalar> LineSearchBounds<F> {
         self.initial
     }
 
-    /// Largest feasible step along the supplied direction.
+    /// Inclusive step limit along the supplied direction.
     pub fn max(&self) -> F {
         self.max
     }
 }
 
-/// Compute a step size `α` along a caller-supplied descent direction `d`.
+/// Input and counted trial evaluator for a straight-ray line search.
 ///
-/// Convention: `direction` is a *descent* direction (`gᵀd < 0`); the caller
-/// applies `x_new = x + α d`. Solvers that descend along `−∇f` (e.g. plain
-/// gradient descent) compute `d = −∇f` themselves and pass it in.
-///
-/// # Eval counting
-///
-/// Line searches receive `&mut Problem<P>` so every probe (`problem.cost(x)`,
-/// `problem.cost_and_gradient(x)`) bumps the wrapper's
-/// [`EvalCounts`](crate::core::problem::EvalCounts) automatically. There is
-/// no count returned out-of-band: callers read counts off the wrapper if
-/// they need them (the [`Executor`](crate::Executor) mirrors them onto the
-/// state after the enclosing
-/// [`Solver::next_iter`](crate::core::solver::Solver::next_iter)).
-///
-/// # Error type
-///
-/// `Error` is the hard-abort error the line search propagates; concrete
-/// impls set `type Error = P::Error;` (with `P: CostFunction`) so the
-/// user's typed problem error bubbles untouched through the solver out of
-/// [`Executor::run`](crate::Executor::run). See the
-/// [`problem`](crate::core::problem) module docs for the soft-reject and
-/// hard-abort split.
-///
-/// `F` defaults to `f64` so legacy `LineSearch<P, V>` bounds on
-/// gradient-based solvers (still f64-only pending the linalg-tier
-/// migration) keep resolving unchanged.
-pub trait LineSearch<P, V, F = f64> {
-    /// Reset evolving history for a fresh solve while preserving settings.
-    ///
-    /// Stateless strategies can use the default. Stateful strategies must
-    /// restore their configured starting state. Exact continuation skips this
-    /// hook and preserves the strategy together with its owning solver.
-    fn reset(&mut self) {}
+/// The ray is `param + step * direction`. A bounded solver supplies an
+/// initial step and upper limit and checks trial feasibility before any
+/// callback. A rejected trial performs no evaluations. Construct the context
+/// once per search and pass it to [`LineSearch::search`].
+pub struct LineSearchContext<'a, P, V, F: Scalar = f64> {
+    problem: &'a mut Problem<P>,
+    param: &'a V,
+    cost: F,
+    gradient: &'a V,
+    direction: &'a V,
+    bounds: Option<LineSearchBounds<F>>,
+    feasible: Option<fn(&P, &V) -> bool>,
+}
 
-    /// Hard-abort error type, mirroring the underlying problem's `Error`.
-    type Error;
-
-    /// Returns the chosen step size `α`. Counts are tracked on the
-    /// wrapper via every `problem.cost`/`problem.cost_and_gradient`
-    /// probe inside the search. Returns `Err` if any inner problem call
-    /// hard-aborts.
-    fn next(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
+impl<'a, P, V, F: Scalar> LineSearchContext<'a, P, V, F> {
+    /// Start a search with the origin and its cost and gradient.
+    #[inline]
+    pub fn new(
+        problem: &'a mut Problem<P>,
+        param: &'a V,
         cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<F, Self::Error>;
-
-    /// Returns the step together with a distinguishable soft-failure outcome.
-    ///
-    /// The default wraps [`next`](Self::next) in
-    /// [`LineSearchOutcome::Step`] for compatibility with existing line-search
-    /// implementations. Implementations that can exhaust without a usable step
-    /// should override this method and return [`LineSearchOutcome::Failed`].
-    fn next_with_outcome(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<LineSearchOutcome<F>, Self::Error> {
-        self.next(problem, param, cost, gradient, direction)
-            .map(LineSearchOutcome::Step)
+        gradient: &'a V,
+        direction: &'a V,
+    ) -> Self {
+        Self {
+            problem,
+            param,
+            cost,
+            gradient,
+            direction,
+            bounds: None,
+            feasible: None,
+        }
     }
 
-    /// Returns the outcome and, when available, the evaluation at its step.
-    /// Use [`LineSearchResult::with_cost`] to retain just the cost. The point
-    /// must equal `param + step * direction`.
+    /// Restrict trial steps to the given interval along the ray.
     ///
-    /// The default preserves compatibility with line searches that return only
-    /// a step. Implementations that evaluate both the objective and gradient at
-    /// their selected point can override this method to expose those values and
-    /// prevent the calling solver from evaluating the point again.
-    ///
-    /// When [`LineSearchResult::evaluation`] is [`Some`], the outcome must be
-    /// [`LineSearchOutcome::Step`], and the evaluation's parameter must equal
-    /// `param + step * direction`.
-    fn next_with_evaluation(
-        &mut self,
-        problem: &mut Problem<P>,
-        param: &V,
-        cost: F,
-        gradient: &V,
-        direction: &V,
-    ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        self.next_with_outcome(problem, param, cost, gradient, direction)
-            .map(LineSearchResult::new)
+    /// The caller supplies a limit that fits the domain. Basin's box
+    /// solvers also verify the resulting coordinates before evaluation.
+    #[inline]
+    pub fn with_bounds(mut self, bounds: LineSearchBounds<F>) -> Self {
+        self.bounds = Some(bounds);
+        self
     }
 
-    /// Search within a caller-supplied feasible step interval.
+    #[inline]
+    pub(crate) fn with_feasible_trials(
+        mut self,
+        bounds: LineSearchBounds<F>,
+        feasible: fn(&P, &V) -> bool,
+    ) -> Self {
+        self.bounds = Some(bounds);
+        self.feasible = Some(feasible);
+        self
+    }
+
+    /// Parameter at the start of the ray.
+    pub fn param(&self) -> &'a V {
+        self.param
+    }
+
+    /// Objective value at the start of the ray.
+    pub fn cost(&self) -> F {
+        self.cost
+    }
+
+    /// Gradient at the start of the ray.
+    pub fn gradient(&self) -> &'a V {
+        self.gradient
+    }
+
+    /// Direction of the ray.
+    pub fn direction(&self) -> &'a V {
+        self.direction
+    }
+
+    /// Caller-supplied initial step and limit, when present.
+    pub fn bounds(&self) -> Option<LineSearchBounds<F>> {
+        self.bounds
+    }
+
+    /// Authoritative evaluation counts, including all probes so far.
+    pub fn counts(&self) -> &EvalCounts {
+        self.problem.counts()
+    }
+
+    /// Construct a trial at a finite, nonnegative step.
     ///
-    /// Implementations must constrain **every evaluation**, including the
-    /// initial trial, and the selected step to `[0, bounds.max()]`. Use
-    /// `bounds.initial()` as the initial trial, clamped to any tighter configured
-    /// limits. Retained evaluations follow [`next_with_evaluation`](Self::next_with_evaluation)'s
-    /// consistency contract. Searches may accept sufficient decrease at the
-    /// upper limit when the curvature condition cannot hold inside the box.
-    ///
-    /// The default fails without evaluating the problem, so existing custom
-    /// searches remain source-compatible and cannot accidentally probe outside
-    /// a constrained solver's domain. Override this method to use a custom
-    /// search with [`Lbfgsb`](crate::Lbfgsb). Unconstrained callers continue to
-    /// use [`next_with_evaluation`](Self::next_with_evaluation).
-    fn next_with_bounds(
-        &mut self,
-        _problem: &mut Problem<P>,
-        _param: &V,
-        _cost: F,
-        _gradient: &V,
-        _direction: &V,
-        _bounds: LineSearchBounds<F>,
-    ) -> Result<LineSearchResult<V, F>, Self::Error>
+    /// Returns `None` when the step exceeds the supplied limit or the
+    /// resulting point fails the solver's feasibility check.
+    pub fn trial(&mut self, step: F) -> Option<LineSearchTrial<'_, P, V, F>>
     where
-        F: Scalar,
+        V: ScaledAdd<F> + Clone,
     {
-        Ok(LineSearchResult::new(LineSearchOutcome::Failed))
+        self.trial_reusing(step, &mut None)
+    }
+
+    /// Construct a checked trial using a reusable parameter buffer.
+    ///
+    /// With existing storage, this writes the point using
+    /// [`ScaledAdd::assign_scaled_add`]. A valid trial takes ownership of
+    /// the buffer. Return a rejected trial's storage with
+    /// [`LineSearchTrial::into_param`] before constructing the next trial.
+    /// When this method returns `None`, any existing storage stays in
+    /// `buffer`, though its contents may have changed.
+    pub fn trial_reusing(
+        &mut self,
+        step: F,
+        buffer: &mut Option<V>,
+    ) -> Option<LineSearchTrial<'_, P, V, F>>
+    where
+        V: ScaledAdd<F> + Clone,
+    {
+        if !(step.is_finite() && step >= F::zero() && self.step_in_bounds(step))
+        {
+            return None;
+        }
+
+        let param = match buffer.take() {
+            Some(mut param) => {
+                param.assign_scaled_add(self.param, step, self.direction);
+                param
+            }
+            None => {
+                let mut param = self.param.clone();
+                param.scaled_add(step, self.direction);
+                param
+            }
+        };
+        if !self.point_is_feasible(&param) {
+            *buffer = Some(param);
+            return None;
+        }
+        Some(LineSearchTrial {
+            problem: self.problem,
+            step,
+            param,
+        })
+    }
+
+    #[inline]
+    fn step_in_bounds(&self, step: F) -> bool {
+        self.bounds
+            .is_none_or(|bounds| F::zero() <= step && step <= bounds.max)
+    }
+
+    #[inline]
+    fn point_is_feasible(&self, param: &V) -> bool {
+        self.feasible
+            .is_none_or(|check| check(self.problem.inner(), param))
+    }
+
+    // Built-in strategies construct their trials in reusable backend buffers.
+    #[inline]
+    fn allows_trial(&self, step: F, param: &V) -> bool {
+        self.step_in_bounds(step) && self.point_is_feasible(param)
     }
 }
 
-/// Constant step size: returns the wrapped `α` regardless of input.
-/// Useful when the caller already knows a good fixed step. With
-/// [`LineSearch::next_with_bounds`], the fixed step is capped at the supplied
-/// maximum; the supplied initial step is unused.
+/// A trial on a [`LineSearchContext`]'s ray, ready for counted callbacks.
+pub struct LineSearchTrial<'a, P, V, F: Scalar = f64> {
+    problem: &'a mut Problem<P>,
+    step: F,
+    param: V,
+}
+
+impl<P, V, F: Scalar> LineSearchTrial<'_, P, V, F> {
+    /// Step used to construct this trial.
+    pub fn step(&self) -> F {
+        self.step
+    }
+
+    /// Trial parameter supplied to callbacks.
+    pub fn param(&self) -> &V {
+        &self.param
+    }
+
+    /// Recover the trial's parameter buffer for reuse.
+    pub fn into_param(self) -> V {
+        self.param
+    }
+
+    /// Select the trial together with its objective value.
+    ///
+    /// Supply the gradient here if it was also evaluated at this trial.
+    pub fn accept(
+        self,
+        cost: F,
+        gradient: Option<V>,
+    ) -> LineSearchResult<V, F> {
+        LineSearchResult::Accepted {
+            step: self.step,
+            param: self.param,
+            cost,
+            gradient,
+        }
+    }
+}
+impl<P, V, F> LineSearchTrial<'_, P, V, F>
+where
+    F: Scalar,
+    P: CostFunction<Param = V, Output = F>,
+{
+    /// Evaluate the objective with the usual problem accounting.
+    pub fn cost(&mut self) -> Result<F, P::Error> {
+        self.problem.cost(&self.param)
+    }
+}
+impl<P, V, F> LineSearchTrial<'_, P, V, F>
+where
+    F: Scalar,
+    P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
+{
+    /// Evaluate the gradient with the usual problem accounting.
+    pub fn gradient(&mut self) -> Result<V, P::Error> {
+        self.problem.gradient(&self.param)
+    }
+
+    /// Evaluate cost and gradient together, charging both categories.
+    pub fn cost_and_gradient(&mut self) -> Result<(F, V), P::Error> {
+        self.problem.cost_and_gradient(&self.param)
+    }
+
+    /// Evaluate the gradient using an existing buffer.
+    pub fn gradient_into(&mut self, out: &mut V) -> Result<(), P::Error> {
+        self.problem.gradient_into(&self.param, out)
+    }
+
+    /// Evaluate both values, reusing the gradient buffer.
+    pub fn cost_and_gradient_into(
+        &mut self,
+        out: &mut V,
+    ) -> Result<F, P::Error> {
+        self.problem.cost_and_gradient_into(&self.param, out)
+    }
+}
+
+/// Search along a ray in a supplied descent direction `d`.
+///
+/// The caller supplies the origin and direction. Implementations use
+/// [`LineSearchContext::trial`] to evaluate candidates. On a bounded ray,
+/// start from [`LineSearchBounds::initial`] within any tighter configured
+/// limits. A strategy can accept sufficient decrease at the upper limit
+/// when curvature cannot be satisfied there.
+///
+/// Evaluation requests are counted on [`Problem`], including failed
+/// callbacks. Pass the original callback error through as `Err` and use
+/// [`LineSearchResult::Failed`] for an exhausted search.
+pub trait LineSearch<P, V, F: Scalar = f64> {
+    /// Hard-abort error type, normally the problem's error.
+    type Error;
+
+    /// Reset evolving history for a fresh solve while preserving settings.
+    ///
+    /// Stateful strategies restore their configured starting state. Exact
+    /// continuation preserves strategy history and skips this hook.
+    fn reset(&mut self) {}
+
+    /// Select a step or report a soft failure.
+    fn search(
+        &mut self,
+        context: &mut LineSearchContext<'_, P, V, F>,
+    ) -> Result<LineSearchResult<V, F>, Self::Error>;
+}
+
+/// Constant step size, useful when the caller knows a suitable fixed step.
+/// A bounded search caps the configured step at the supplied maximum.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Constant<F = f64>(pub F);
 
@@ -307,39 +424,113 @@ impl<F: Scalar> Constant<F> {
 
 impl<P, V, F> LineSearch<P, V, F> for Constant<F>
 where
-    P: crate::core::problem::CostFunction,
+    P: CostFunction,
     F: Scalar,
 {
-    // `Constant` makes no problem calls and so could declare any error
-    // type, but solver bounds expect `L::Error = P::Error`; matching here
-    // means callers never need a conversion glue layer.
     type Error = P::Error;
 
-    fn next(
+    #[inline]
+    fn search(
         &mut self,
-        _problem: &mut Problem<P>,
-        _param: &V,
-        _cost: F,
-        _gradient: &V,
-        _direction: &V,
-    ) -> Result<F, Self::Error> {
-        Ok(self.0)
+        context: &mut LineSearchContext<'_, P, V, F>,
+    ) -> Result<LineSearchResult<V, F>, Self::Error> {
+        Ok(match context.bounds {
+            Some(bounds) if self.0.is_finite() && self.0 > F::zero() => {
+                LineSearchResult::Step(self.0.min(bounds.max))
+            }
+            Some(_) => LineSearchResult::Failed,
+            None => LineSearchResult::Step(self.0),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq)]
+    struct Cancelled;
+
+    struct StrictDomain;
+
+    impl CostFunction for StrictDomain {
+        type Param = [f64; 1];
+        type Output = f64;
+        type Error = Cancelled;
+
+        fn cost(&self, param: &[f64; 1]) -> Result<f64, Cancelled> {
+            assert_eq!(*param, [0.5]);
+            Err(Cancelled)
+        }
     }
 
-    fn next_with_bounds(
-        &mut self,
-        _problem: &mut Problem<P>,
-        _param: &V,
-        _cost: F,
-        _gradient: &V,
-        _direction: &V,
-        bounds: LineSearchBounds<F>,
-    ) -> Result<LineSearchResult<V, F>, Self::Error> {
-        let outcome = if self.0.is_finite() && self.0 > F::zero() {
-            LineSearchOutcome::Step(self.0.min(bounds.max))
-        } else {
-            LineSearchOutcome::Failed
-        };
-        Ok(LineSearchResult::new(outcome))
+    #[test]
+    fn ray_trials_check_the_point_before_charging_the_callback() {
+        let mut problem = Problem::new(StrictDomain);
+        let mut context =
+            LineSearchContext::new(&mut problem, &[0.0], 1.0, &[-1.0], &[1.0])
+                .with_feasible_trials(
+                    LineSearchBounds::new(1.0, 1.0),
+                    |_, param| (0.0..=0.5).contains(&param[0]),
+                );
+
+        // The step fits the interval, but the point lies outside the domain.
+        assert!(context.trial(0.75).is_none());
+        assert_eq!(context.counts().cost_evals, 0);
+        assert_eq!(context.trial(0.5).unwrap().cost(), Err(Cancelled));
+        assert_eq!(context.counts().cost_evals, 1);
+
+        // Built-in retries apply the same gate when reusing their own buffer.
+        assert_eq!(Backtracking::new().search(&mut context), Err(Cancelled));
+        assert_eq!(context.counts().cost_evals, 2);
+    }
+    #[test]
+    fn reusable_trials_keep_storage_across_rejections() {
+        struct Quadratic;
+
+        impl CostFunction for Quadratic {
+            type Param = Vec<f64>;
+            type Output = f64;
+            type Error = std::convert::Infallible;
+
+            fn cost(&self, param: &Vec<f64>) -> Result<f64, Self::Error> {
+                Ok(param[0].powi(2))
+            }
+        }
+
+        let mut problem = Problem::new(Quadratic);
+        let x = vec![1.0];
+        let direction = vec![-1.0];
+        let gradient = vec![2.0];
+        let mut context = LineSearchContext::new(
+            &mut problem,
+            &x,
+            1.0,
+            &gradient,
+            &direction,
+        )
+        .with_feasible_trials(LineSearchBounds::new(1.0, 2.0), |_, param| {
+            param[0] >= 0.0
+        });
+        let mut buffer = Some(vec![0.0]);
+        let storage = buffer.as_ref().unwrap().as_ptr();
+
+        assert!(context.trial_reusing(3.0, &mut buffer).is_none());
+        assert!(context.trial_reusing(1.5, &mut buffer).is_none());
+        assert_eq!(context.counts().cost_evals, 0);
+        for denominator in 2..=41 {
+            let mut trial = context
+                .trial_reusing(1.0 / f64::from(denominator), &mut buffer)
+                .unwrap();
+            assert_eq!(trial.param().as_ptr(), storage);
+            assert_eq!(trial.cost().unwrap(), (1.0 - trial.step()).powi(2));
+            buffer = Some(trial.into_param());
+        }
+        let mut trial = context.trial_reusing(1.0, &mut buffer).unwrap();
+        let cost = trial.cost().unwrap();
+        assert!(
+            matches!(trial.accept(cost, None), LineSearchResult::Accepted { param, cost: 0.0, .. } if param.as_ptr() == storage && param == [0.0])
+        );
+        assert_eq!(context.counts().cost_evals, 41);
     }
 }
