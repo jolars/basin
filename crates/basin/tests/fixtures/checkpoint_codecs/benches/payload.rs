@@ -9,9 +9,10 @@ fn measure<T: Serialize + DeserializeOwned>(
     solver: &str,
     dimension: usize,
     checkpoint: &T,
+    codecs: impl IntoIterator<Item = SerdeCodec>,
 ) {
     let mut group = criterion.benchmark_group(format!("{solver}/{dimension}"));
-    for codec in SerdeCodec::ALL {
+    for codec in codecs {
         let bytes = codec.encode(checkpoint).unwrap();
         assert!(codec.decode::<T>(&bytes).is_ok());
         println!("{solver},{dimension},{},{}", codec.name(), bytes.len());
@@ -41,12 +42,14 @@ fn payload(criterion: &mut Criterion) {
             "bfgs",
             dimension,
             &bfgs.into_checkpoint().unwrap(),
+            SerdeCodec::all(),
         );
         measure(
             criterion,
             "cma-es",
             dimension,
             &cma_es.into_checkpoint().unwrap(),
+            SerdeCodec::BASELINE,
         );
     }
 }

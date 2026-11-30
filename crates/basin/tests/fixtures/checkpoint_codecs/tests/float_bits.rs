@@ -57,7 +57,7 @@ impl Floats {
 #[cfg(feature = "serde-codecs")]
 #[test]
 fn serde_codecs_preserve_float_bits() {
-    for codec in checkpoint_codecs::SerdeCodec::ALL {
+    for codec in checkpoint_codecs::SerdeCodec::all() {
         let bytes = codec.encode(&Floats::new()).unwrap();
         codec.decode::<Floats>(&bytes).unwrap().assert_bits();
     }

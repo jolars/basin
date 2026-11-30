@@ -81,15 +81,16 @@ whether to adopt the conditional changes below.
   enables the feature. Apply thread-safety bounds to the threaded path.
   Validate the migration on Basin's built-in finite-difference adapters and
   population solvers with the downstream feature-unification fixture.
-- [x] **Support moving configured executors to a worker.** Executors and
-  inner run controls accept transferable hooks by default. Use
-  `.into_local()` before registering thread-local hooks. See the [Basin 4.0
-  migration guide](web/src/guide/migrating-to-v4/index.md#moving-configured-runs-between-threads).
+- [x] **Support moving configured executors to a worker.** Executors and inner
+  run controls accept transferable hooks by default. Use `.into_local()`
+  before registering thread-local hooks. See the [Basin 4.0 migration
+  guide](web/src/guide/migrating-to-v4/index.md#moving-configured-runs-between-threads).
 - [x] **Consolidate the line-search contract.** Searches return a step, an
   accepted trial with its point and cost and optional gradient, or a soft
   failure. Bounded ray searches check trial points before evaluation.
   Projected gradient descent offers explicit projected Armijo. See the
-  [Basin 4.0 migration guide](web/src/guide/migrating-to-v4/index.md#line-searches).
+  [Basin 4.0 migration
+  guide](web/src/guide/migrating-to-v4/index.md#line-searches).
 - [x] **Use authoritative counts for raw budgets.** Drive raw budgets from the
   problem wrapper's authoritative counts and make numeric inner budgets
   serializable. Document how legacy budget callers migrate. Retire
@@ -132,16 +133,16 @@ whether to adopt the conditional changes below.
   `CheckpointWriter` to `StateSnapshotWriter` and the existing
   `read_checkpoint` to `read_state_snapshot`. Document how to load a
   snapshot and start a fresh run with `Executor::new`.
-- [ ] **Evaluate additional checkpoint codecs in 4.x.** Keep Postcard opt-in and
-  use the existing checkpoint and sink APIs for any additional readers and
-  writers. Start with Serde codecs. If a native codec needs access to a
-  built-in solver's saved state, prototype a private BFGS wire record and
-  measure the conversion and maintenance costs before expanding coverage.
-  Reject unsupported layouts unless a migration is provided.
-- [x] **Expose Jacobian-product accounting in 4.0.** Custom solvers can
-  request both products through `Problem` and budget them independently.
-  See the [migration guide](web/src/guide/migrating-to-v4/index.md#evaluation-budgets)
-  for the checkpoint format change.
+- [x] **Evaluate wincode for 4.x checkpoints.** Wincode through Serde resumes
+  ndarray BFGS exactly. The adapter cannot encode the `u128` RNG position in
+  CMA-ES. Keep Postcard as the built-in opt-in codec. See the [checkpoint
+  codec
+  results](crates/basin/tests/fixtures/checkpoint_codecs/README.md#wincode-through-serde).
+- [x] **Expose Jacobian-product accounting in 4.0.** Custom solvers can request
+  both products through `Problem` and budget them independently. See the
+  [migration
+  guide](web/src/guide/migrating-to-v4/index.md#evaluation-budgets) for the
+  checkpoint format change.
 - [x] **Make square finite-difference Hessians the default.** Infer the square
   matrix from the parameter backend while keeping Jacobian rows tied to the
   residual or constraint count. See the [Basin 4.0 migration
@@ -149,18 +150,20 @@ whether to adopt the conditional changes below.
   for dynamic-row Hessians and custom matrix builders.
 - [x] **Make evaluation buffer reuse automatic.** Retain typed evaluation
   buffers by default. Robust adapters support residual-only and matrix-free
-  problems and release their scratch lock before calling the problem. See the
-  [Basin 4.0 migration guide](web/src/guide/migrating-to-v4/index.md#evaluation-buffer-reuse)
-  for the constructor, type, and checkpoint changes.
+  problems and release their scratch lock before calling the problem. See
+  the [Basin 4.0 migration
+  guide](web/src/guide/migrating-to-v4/index.md#evaluation-buffer-reuse) for
+  the constructor, type, and checkpoint changes.
 - [x] **Keep CMA-ES eigen refresh at period 1 for Basin 4.0.** The automatic
-  candidate missed the objective target on a bounded ill-conditioned ellipsoid
-  that period 1 solved. See the
-  [refresh comparison](crates/basin/benches/benchmarking.md#cma-es-refresh-adoption).
-- [x] **Adopt in-place solver steps.** The follow-up benchmarks met the
-  timing thresholds and the port passed the lifecycle checks. Manual steps
-  return owned stop reports. See the [Basin 4.0 adoption
+  candidate missed the objective target on a bounded ill-conditioned
+  ellipsoid that period 1 solved. See the [refresh
+  comparison](crates/basin/benches/benchmarking.md#cma-es-refresh-adoption).
+- [x] **Adopt in-place solver steps.** The follow-up benchmarks met the timing
+  thresholds and the port passed the lifecycle checks. Manual steps return
+  owned stop reports. See the [Basin 4.0 adoption
   check](crates/basin/benches/step_overhead/README.md#basin-40-adoption-check)
-  and the [migration guide](web/src/guide/migrating-to-v4/index.md#in-place-solver-steps).
+  and the [migration
+  guide](web/src/guide/migrating-to-v4/index.md#in-place-solver-steps).
 
 ## Solvers and integrations
 
@@ -685,19 +688,20 @@ The [bounded L-BFGS-B tests](crates/basin/tests/lbfgsb_line_search_bounds.rs)
 use custom strategies that probe the same feasible trial. Including
 initialization, the step-only strategy uses three cost and two gradient
 requests. The solver reevaluates the cost because the strategy returns only the
-step. Returning either the trial cost or the full evaluation uses two cost
-and two gradient requests. A soft failure after the trial cost uses two cost
-and one gradient request,
-preserves the current and best records, and completes zero iterations.
+step. Returning either the trial cost or the full evaluation uses two cost and
+two gradient requests. A soft failure after the trial cost uses two cost and one
+gradient request, preserves the current and best records, and completes zero
+iterations.
 
-The [projected gradient descent tests](crates/basin/src/solver/projected_gradient_descent/line_search_tests.rs)
-exercise projected Armijo on a quadratic defined only inside the box. The
-search skips duplicate projected trials, tests sufficient decrease using the
-actual displacement, and publishes the accepted evaluation. Including
-initialization, cost-first and fused modes each use four cost requests. They
-use two and four gradient requests respectively. Exhaustion preserves the
-seed record and publishes the attempted work. A callback error at a feasible
-trial reaches the caller with its original type.
+The [projected gradient descent
+tests](crates/basin/src/solver/projected_gradient_descent/line_search_tests.rs)
+exercise projected Armijo on a quadratic defined only inside the box. The search
+skips duplicate projected trials, tests sufficient decrease using the actual
+displacement, and publishes the accepted evaluation. Including initialization,
+cost-first and fused modes each use four cost requests. They use two and four
+gradient requests respectively. Exhaustion preserves the seed record and
+publishes the attempted work. A callback error at a feasible trial reaches the
+caller with its original type.
 
 ### Iterative-TRF API prototype
 
@@ -705,9 +709,8 @@ trial reaches the caller with its original type.
   [executable
   prototype](crates/basin/src/core/least_squares/iterative_trf_api_prototype.rs)
   is a test-only child of the robust least-squares module. It exercises
-  Basin's public product callbacks and counters.
-  Existing dense `TrustRegionReflective` keeps its constructor, bounds, and
-  behavior.
+  Basin's public product callbacks and counters. Existing dense
+  `TrustRegionReflective` keeps its constructor, bounds, and behavior.
 
 Use separate `JacobianProduct: Residual` and
 `TransposeJacobianProduct: Residual` capabilities. Their signatures are
@@ -759,8 +762,8 @@ The prototype establishes these contracts:
   before invoking callbacks, including failures. Robust weighting adds no
   evaluations. Do not charge matrix `jacobian_evals` for products. Internal
   probes stay excluded under the existing wrapper-boundary contract. The
-  prototype exercises raw budgets, state mirrors, inner-run deltas and
-  merges, and exact checkpoint resume.
+  prototype exercises raw budgets, state mirrors, inner-run deltas and merges,
+  and exact checkpoint resume.
 - Typed scratch belongs to each test execution. An owned callback seeds each
   output, and later requests use the matching in-place callback. The dense
   custom-matrix probe preserves fused dispatch. Concurrent evaluations share an
@@ -784,8 +787,8 @@ implementation](https://github.com/scipy/scipy/blob/v1.16.2/scipy/optimize/_lsq/
 and [its operator and robust-scaling
 helpers](https://github.com/scipy/scipy/blob/v1.16.2/scipy/optimize/_lsq/common.py).
 LSMR, the two-dimensional subspace solve, reflective step selection, sparse
-adapters, and coloring remain future work. Numerical convergence and
-large-scale performance still need validation.
+adapters, and coloring remain future work. Numerical convergence and large-scale
+performance still need validation.
 
 ### Constrained-DE API prototype
 

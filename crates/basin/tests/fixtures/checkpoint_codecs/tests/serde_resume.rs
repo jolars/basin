@@ -82,7 +82,7 @@ fn round_trip<T: Serialize + DeserializeOwned>(
 fn ndarray_bfgs_resumes_after_inverse_hessian_updates() {
     let make = || bfgs(8);
     let initial = make();
-    for codec in SerdeCodec::ALL {
+    for codec in SerdeCodec::all() {
         assert_continuation(make, |checkpoint| {
             assert_ne!(
                 checkpoint.solver().inverse_hessian(),
@@ -95,7 +95,7 @@ fn ndarray_bfgs_resumes_after_inverse_hessian_updates() {
 
 #[test]
 fn seeded_cma_es_resumes_between_eigen_updates() {
-    for codec in SerdeCodec::ALL {
+    for codec in SerdeCodec::BASELINE {
         assert_continuation(
             || cma_es(8),
             |checkpoint| {
@@ -107,6 +107,17 @@ fn seeded_cma_es_resumes_between_eigen_updates() {
             },
         );
     }
+}
+
+#[test]
+fn wincode_serde_rejects_the_cma_es_rng_position() {
+    let mut stepper = cma_es(8);
+    for _ in 0..SPLIT_ITER {
+        assert_eq!(stepper.step().unwrap(), StepOutcome::Continue);
+    }
+    let checkpoint = stepper.into_checkpoint().unwrap();
+    let error = SerdeCodec::Wincode.encode(&checkpoint).unwrap_err();
+    assert_eq!(error.to_string(), "u128 is not supported");
 }
 
 // Use a manually versioned marker because bincode-next cannot inspect the

@@ -8,6 +8,7 @@ use basin::{
 };
 use ndarray::{Array1, Array2};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use wincode::config::DefaultConfig;
 
 #[derive(Clone, Copy, Debug)]
 pub enum SerdeCodec {
@@ -15,15 +16,20 @@ pub enum SerdeCodec {
     MessagePackTuple,
     MessagePackNamed,
     BincodeNext,
+    Wincode,
 }
 
 impl SerdeCodec {
-    pub const ALL: [Self; 4] = [
+    pub const BASELINE: [Self; 4] = [
         Self::Postcard,
         Self::MessagePackTuple,
         Self::MessagePackNamed,
         Self::BincodeNext,
     ];
+
+    pub fn all() -> impl Iterator<Item = Self> {
+        Self::BASELINE.into_iter().chain([Self::Wincode])
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -31,6 +37,7 @@ impl SerdeCodec {
             Self::MessagePackTuple => "msgpack-tuple",
             Self::MessagePackNamed => "msgpack-named",
             Self::BincodeNext => "bincode-next-serde",
+            Self::Wincode => "wincode-serde",
         }
     }
 
@@ -46,6 +53,15 @@ impl SerdeCodec {
                 value,
                 bincode_next::config::standard(),
             )?,
+            Self::Wincode => {
+                let mut bytes = Vec::new();
+                value.serialize(
+                    serde_wincode::Serializer::<_, DefaultConfig>::new(
+                        &mut bytes,
+                    ),
+                )?;
+                bytes
+            }
         })
     }
 
@@ -68,6 +84,15 @@ impl SerdeCodec {
                 bytes,
                 bincode_next::config::standard(),
             )?,
+            Self::Wincode => {
+                let mut remaining = bytes;
+                let value =
+                    T::deserialize(serde_wincode::Deserializer::<
+                        _,
+                        DefaultConfig,
+                    >::new(&mut remaining))?;
+                (value, bytes.len() - remaining.len())
+            }
         };
         if consumed != bytes.len() {
             return Err("trailing checkpoint bytes".into());
