@@ -380,6 +380,47 @@ fn per_call_bounds_do_not_change_more_thuente_configuration() {
     assert_eq!(search.stpmax, 4.0);
 }
 
+struct CappedMoreThuente;
+
+impl LineSearch<Quadratic, Vec<f64>> for CappedMoreThuente {
+    type Error = Infallible;
+
+    fn search(
+        &mut self,
+        context: &mut LineSearchContext<'_, Quadratic, Vec<f64>>,
+    ) -> Result<LineSearchResult<Vec<f64>>, Infallible> {
+        let bounds = LineSearchBounds::new(0.5, 0.5);
+        context.with_restricted_bounds(bounds, |context| {
+            MoreThuente::new().search(context)
+        })
+    }
+}
+
+#[test]
+fn capped_more_thuente_retains_the_evaluation_through_lbfgsb() {
+    let problem = Quadratic::new(vec![50.0]);
+    let probes = problem.probes.clone();
+    let result = Executor::new(
+        problem,
+        Lbfgsb::with_line_search(CappedMoreThuente),
+        FirstOrderState::new(vec![0.5]),
+    )
+    .require_evaluated_state()
+    .max_iter(1)
+    .run()
+    .unwrap();
+    assert_eq!(result.report.code(), TerminationCode::MaxIter);
+    assert_eq!(result.param(), &[0.75]);
+    assert_eq!(
+        result.current_record().unwrap().cost,
+        Some(49.25_f64.powi(2))
+    );
+    assert_eq!(result.state.gradient().unwrap(), &[-98.5]);
+    assert_eq!(*probes.borrow(), [vec![0.5], vec![0.75]]);
+    assert_eq!(result.cost_evals(), 2);
+    assert_eq!(result.state.gradient_evals(), 2);
+}
+
 macro_rules! backend_regression {
     ($name:ident, $float:ty, $vector:ty, $make:expr) => {
         mod $name {

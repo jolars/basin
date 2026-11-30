@@ -190,6 +190,44 @@ impl<'a, P, V, F: Scalar> LineSearchContext<'a, P, V, F> {
         self
     }
 
+    /// Run a callback with a temporary step interval on the same ray.
+    ///
+    /// The effective maximum is the smaller of the supplied maximum and any
+    /// active maximum. The supplied initial step is clamped to that maximum.
+    /// The callback shares the original feasibility check and evaluation
+    /// counts. The parent context retains its bounds.
+    ///
+    /// For example, a wrapper can keep the caller's initial step when it fits
+    /// under its own cap:
+    ///
+    /// ```
+    /// use basin::{LineSearch, LineSearchBounds, LineSearchContext, LineSearchResult, Scalar};
+    ///
+    /// fn capped_search<P, V, F: Scalar, S: LineSearch<P, V, F>>(
+    ///     search: &mut S,
+    ///     context: &mut LineSearchContext<'_, P, V, F>,
+    ///     cap: F,
+    /// ) -> Result<LineSearchResult<V, F>, S::Error> {
+    ///     let initial = context.bounds().map_or(F::one(), |bounds| bounds.initial());
+    ///     let bounds = LineSearchBounds::new(initial.min(cap), cap);
+    ///     context.with_restricted_bounds(bounds, |context| search.search(context))
+    /// }
+    /// ```
+    pub fn with_restricted_bounds<R>(
+        &mut self,
+        bounds: LineSearchBounds<F>,
+        run: impl FnOnce(&mut LineSearchContext<'_, P, V, F>) -> R,
+    ) -> R {
+        let max = self
+            .bounds
+            .map_or(bounds.max, |active| active.max.min(bounds.max));
+        run(&mut LineSearchContext {
+            problem: &mut *self.problem,
+            bounds: Some(LineSearchBounds::new(bounds.initial.min(max), max)),
+            ..*self
+        })
+    }
+
     #[inline]
     pub(crate) fn with_feasible_trials(
         mut self,
@@ -221,7 +259,7 @@ impl<'a, P, V, F: Scalar> LineSearchContext<'a, P, V, F> {
         self.direction
     }
 
-    /// Caller-supplied initial step and limit, when present.
+    /// Active initial step and limit, when present.
     pub fn bounds(&self) -> Option<LineSearchBounds<F>> {
         self.bounds
     }
@@ -484,6 +522,59 @@ mod tests {
         assert_eq!(Backtracking::new().search(&mut context), Err(Cancelled));
         assert_eq!(context.counts().cost_evals, 2);
     }
+
+    #[test]
+    fn scoped_bounds_can_be_installed_and_nested() {
+        let mut problem = Problem::new(StrictDomain);
+        let mut context =
+            LineSearchContext::new(&mut problem, &[0.0], 1.0, &[-1.0], &[1.0]);
+        let outer = LineSearchBounds::new(0.25, 0.5);
+        context.with_restricted_bounds(outer, |context| {
+            assert_eq!(context.bounds(), Some(outer));
+            context.with_restricted_bounds(
+                LineSearchBounds::new(0.75, 1.0),
+                |context| {
+                    assert_eq!(
+                        context.bounds(),
+                        Some(LineSearchBounds::new(0.5, 0.5))
+                    );
+                    assert!(context.trial(0.75).is_none());
+                },
+            );
+            assert_eq!(context.bounds(), Some(outer));
+        });
+        assert_eq!(context.bounds(), None);
+        assert_eq!(context.counts().cost_evals, 0);
+    }
+
+    #[test]
+    fn scoped_bounds_keep_feasibility_and_attempted_counts() {
+        let mut problem = Problem::new(StrictDomain);
+        let original = LineSearchBounds::new(1.0, 2.0);
+        let restricted = LineSearchBounds::new(1.0, 1.0);
+        let mut context =
+            LineSearchContext::new(&mut problem, &[0.0], 1.0, &[-1.0], &[1.0])
+                .with_feasible_trials(original, |_, param| param[0] <= 0.5);
+
+        let failed = context.with_restricted_bounds(restricted, |context| {
+            assert_eq!(context.bounds(), Some(restricted));
+            assert!(context.trial(0.75).is_none());
+            assert_eq!(*context.counts(), EvalCounts::default());
+            LineSearchResult::<[f64; 1]>::Failed
+        });
+        assert_eq!(failed, LineSearchResult::Failed);
+        assert_eq!(context.bounds(), Some(original));
+
+        let result = context.with_restricted_bounds(restricted, |context| {
+            Backtracking::new().search(context)
+        });
+        assert_eq!(result, Err(Cancelled));
+        assert_eq!(context.bounds(), Some(original));
+        assert_eq!(context.counts().cost_evals, 1);
+        assert_eq!(context.trial(0.5).unwrap().cost(), Err(Cancelled));
+        assert_eq!(context.counts().cost_evals, 2);
+    }
+
     #[test]
     fn reusable_trials_keep_storage_across_rejections() {
         struct Quadratic;

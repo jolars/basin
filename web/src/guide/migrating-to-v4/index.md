@@ -168,6 +168,12 @@ pass it by mutable reference. Use
 `with_bounds(LineSearchBounds::new(initial, max))` to supply a step interval for
 a direct call. Built-in solver calls construct their own context.
 
+To cap a delegated search, call `context.with_restricted_bounds(bounds, |context|
+inner.search(context))`. The delegated search uses the smaller of your cap and
+any active cap, and its supplied initial step is clamped to fit. It shares the
+original box checks and evaluation counts. The caller's interval is available
+again after delegation, so a wrapper can retry with a different cap.
+
 Custom strategies implement
 `search(&mut self, context: &mut LineSearchContext<'_, P, V, F>)`. Read
 `context.bounds()` for the initial step and cap supplied to a bounded search.

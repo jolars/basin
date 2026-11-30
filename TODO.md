@@ -91,10 +91,11 @@ whether to adopt the conditional changes below.
   Projected gradient descent offers explicit projected Armijo. See the
   [Basin 4.0 migration
   guide](web/src/guide/migrating-to-v4/index.md#line-searches).
-- [ ] **Let line-search wrappers narrow the step interval.** Let a wrapper
-  temporarily tighten the bounds on its existing `LineSearchContext` before
-  delegating, while preserving box feasibility checks and evaluation counts.
-  Exercise the capped Moré–Thuente adapters from EGObox and Stochastic RS.
+- [x] **Let line-search wrappers narrow the step interval.** Use
+  `LineSearchContext::with_restricted_bounds` to delegate with a tighter cap
+  while sharing box checks and evaluation counts. The capped Moré–Thuente
+  adapters from EGObox and Stochastic RS matched their existing steps,
+  retained evaluations, and counts.
 - [ ] **Expose COBYLA radius changes to stopping policies.** Prototype a
   COBYLA-specific way for GlobalSearch to check objective improvement when
   the radius changes without wrapping the whole solver. Keep the radius
