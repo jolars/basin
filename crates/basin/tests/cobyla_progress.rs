@@ -2,9 +2,14 @@
 
 use basin::CountsMirror as _;
 use basin::{
-    Cobyla, CostFunction, Executor, Problem, SelectedState, Solver, State,
+    ApplicationStop, CancellationToken, Cobyla, CostFunction, EvaluationKind,
+    Executor, Problem, SelectedState, Solver, State, StepOutcome, Termination,
+    TerminationCode, TerminationStage,
 };
+use std::cell::RefCell;
 use std::convert::Infallible;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 struct LowerBound;
 
@@ -161,6 +166,180 @@ fn owned_checkpoints_preserve_filter_and_radius_history() {
         assert_eq!(resumed.counts, expected.counts);
         assert_eq!(resumed.solver.rho(), expected.solver.rho());
     }
+}
+
+#[test]
+fn radius_stop_samples_only_new_resolutions() {
+    let make = || {
+        Executor::from_start(
+            LowerBound,
+            Cobyla::new().with_initial_radius(0.1),
+            vec![0.0; 2],
+        )
+    };
+    let sample = |state: &SelectedState<Vec<f64>>, rho| {
+        (
+            state.iter(),
+            rho,
+            state.current_record().unwrap().cost,
+            *state.counts(),
+        )
+    };
+    let mut reference = make().into_stepper().unwrap();
+    let initial_radius = reference.solver().rho().unwrap();
+    let mut expected = vec![sample(reference.state(), initial_radius)];
+    let mut unchanged = 0;
+    while let StepOutcome::Continue = reference.step().unwrap() {
+        let rho = reference.solver().rho().unwrap();
+        if expected.last().unwrap().1 == rho {
+            unchanged += 1;
+        } else {
+            expected.push(sample(reference.state(), rho));
+        }
+    }
+    assert!(unchanged > 0);
+    assert!(expected.len() > 2);
+
+    let samples = Rc::new(RefCell::new(Vec::new()));
+    let capture = Rc::clone(&samples);
+    let mut previous_radius = None;
+    let result = make()
+        .into_local()
+        .stop_when_solver(move |state, solver| {
+            let rho = solver.rho()?;
+            if previous_radius.replace(rho) != Some(rho) {
+                capture.borrow_mut().push(sample(state, rho));
+            }
+            None
+        })
+        .run()
+        .unwrap();
+    assert_eq!(*samples.borrow(), expected);
+    assert_eq!(&result.state, reference.state());
+    assert_eq!(&result.counts, reference.counts());
+    assert_eq!(Some(&result.report), reference.finished());
+
+    let first_change = expected[1];
+    let stopped = make()
+        .stop_when_solver(move |state, solver| {
+            let rho = solver.rho()?;
+            (rho != initial_radius).then(|| {
+                assert_eq!(sample(state, rho), first_change);
+                ApplicationStop::new("radius changed")
+            })
+        })
+        .run()
+        .unwrap();
+    assert_eq!(
+        stopped.report.termination,
+        Termination::Application(ApplicationStop::new("radius changed"))
+    );
+    assert_eq!(stopped.report.stage, TerminationStage::Boundary);
+    assert_eq!(stopped.iter(), first_change.0);
+    assert_eq!(stopped.counts, first_change.3);
+}
+
+#[test]
+fn solver_stops_run_in_order_after_controls_and_before_solver_convergence() {
+    let make = || {
+        Executor::from_start(
+            LowerBound,
+            Cobyla::new().with_absolute_radius_tolerance(1.0),
+            vec![0.0; 2],
+        )
+    };
+    let skipped = |_: &SelectedState<Vec<f64>>, _: &Cobyla<Vec<f64>>| {
+        panic!("a higher-priority stop should skip the solver callback")
+    };
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    for (result, code) in [
+        (
+            make()
+                .with_cancellation_token(cancelled)
+                .stop_when_solver(skipped)
+                .run()
+                .unwrap(),
+            TerminationCode::Cancelled,
+        ),
+        (
+            make()
+                .max_evaluations(EvaluationKind::Cost, 3)
+                .stop_when_solver(skipped)
+                .run()
+                .unwrap(),
+            TerminationCode::MaxEvaluations,
+        ),
+    ] {
+        assert_eq!(result.report.termination.code(), code);
+    }
+    let result = make()
+        .stop_when_solver(skipped)
+        .stop_when(|_| Some(ApplicationStop::new("state")))
+        .run()
+        .unwrap();
+    assert_eq!(
+        result.report.termination,
+        Termination::Application(ApplicationStop::new("state"))
+    );
+
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let first = Arc::clone(&order);
+    let second = Arc::clone(&order);
+    let result = make()
+        .stop_when_solver(move |_, _| {
+            first.lock().unwrap().push(1);
+            None
+        })
+        .stop_when_solver(move |_, _| {
+            second.lock().unwrap().push(2);
+            Some(ApplicationStop::new("radius"))
+        })
+        .into_local()
+        .stop_when_solver(skipped)
+        .run()
+        .unwrap();
+    assert_eq!(*order.lock().unwrap(), [1, 2]);
+    assert_eq!(
+        result.report.termination,
+        Termination::Application(ApplicationStop::new("radius"))
+    );
+    assert_eq!(result.report.stage, TerminationStage::Boundary);
+    assert_eq!(result.iter(), 0);
+    assert_eq!(result.counts.cost_evals, 3);
+}
+
+#[test]
+fn radius_stop_samples_the_restored_boundary_on_a_worker() {
+    let result = Executor::from_start(
+        LowerBound,
+        Cobyla::new().with_initial_radius(0.1),
+        vec![0.0; 2],
+    )
+    .max_iter(12)
+    .run_with_solver()
+    .unwrap();
+    let expected = (result.iter(), result.solver.rho().unwrap(), result.counts);
+    assert!(expected.1 < 0.1);
+    let executor =
+        Executor::resume_from_checkpoint(LowerBound, result.into_checkpoint())
+            .stop_when_solver(move |state, solver| {
+                assert_eq!(
+                    (state.iter(), solver.rho().unwrap(), *state.counts()),
+                    expected
+                );
+                Some(ApplicationStop::new("restored"))
+            });
+    let resumed = std::thread::spawn(move || executor.run())
+        .join()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        resumed.report.termination,
+        Termination::Application(ApplicationStop::new("restored"))
+    );
+    assert_eq!(resumed.iter(), expected.0);
+    assert_eq!(resumed.counts, expected.2);
 }
 
 #[cfg(feature = "serde")]

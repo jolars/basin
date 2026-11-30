@@ -96,10 +96,13 @@ whether to adopt the conditional changes below.
   while sharing box checks and evaluation counts. The capped Moré–Thuente
   adapters from EGObox and Stochastic RS matched their existing steps,
   retained evaluations, and counts.
-- [ ] **Expose COBYLA radius changes to stopping policies.** Prototype a
-  COBYLA-specific way for GlobalSearch to check objective improvement when
-  the radius changes without wrapping the whole solver. Keep the radius
-  owned by the solver.
+- [x] **Expose COBYLA radius changes to stopping policies.** GlobalSearch can
+  use `Executor::stop_when_solver` with a plain `Cobyla` solver and keep the
+  previous `rho` in its stopping closure.
+  On the constrained quadratic, the hook matched the wrapper's selected
+  point, objective, violation, and counts. The relative tolerance stopped at
+  iteration 30 with 39 objective calls. Setting the absolute tolerance to 10
+  stopped at iteration 6 with 10 objective calls in both versions.
 - [x] **Use authoritative counts for raw budgets.** Drive raw budgets from the
   problem wrapper's authoritative counts and make numeric inner budgets
   serializable. Document how legacy budget callers migrate. Retire

@@ -3,11 +3,13 @@
 //! An [`Observe`] implementation watches the run as it happens (logging,
 //! progress reporting, recording a trajectory, streaming iterates to a UI)
 //! without influencing it. Observers do **not** decide whether to stop; that
-//! is the job of [`stop_when`](crate::Executor::stop_when).
+//! is the job of [`stop_when`](crate::Executor::stop_when) or
+//! [`stop_when_solver`](crate::Executor::stop_when_solver).
 //! The two extension points sit side-by-side on
 //! [`Executor`](crate::core::executor::Executor):
 //!
-//! - [`stop_when`](crate::Executor::stop_when):
+//! - [`stop_when`](crate::Executor::stop_when) and
+//!   [`stop_when_solver`](crate::Executor::stop_when_solver):
 //!   returns `Option<ApplicationStop>`; framework consumes the result and
 //!   stops the run if `Some`.
 //! - [`Observe`]: returns `()`; the executor ignores any side effects on the

@@ -21,7 +21,7 @@ mod tests;
 mod hooks;
 pub use hooks::{
     HookMode, LocalHooks, SendHooks, StopCallback, StopFactory, StopHook,
-    StoreObserver, StoreSink, StoreStop,
+    StoreObserver, StoreSink, StoreSolverStop, StoreStop,
 };
 
 type NumericCheck<S, T> =

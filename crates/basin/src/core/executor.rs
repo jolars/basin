@@ -18,8 +18,10 @@
 //!       has no attached token and skips this step.
 //!    2. Execution controls check iteration, evaluation budgets, elapsed time,
 //!       target cost, improvement stall, and acceptance stall, followed by
-//!       application hooks in insertion order. See [`RunControl`].
-//!    3. [`Solver::check_convergence`] evaluates solver-owned convergence.
+//!       state-based application hooks in registration order. See [`RunControl`].
+//!    3. Hooks registered with [`Executor::stop_when_solver`] check the published
+//!       state and solver in registration order.
+//!    4. [`Solver::check_convergence`] evaluates solver-owned convergence.
 //!       Its default delegates to the legacy [`Solver::terminate`] hook.
 //!       The first stop ends the run.
 //! 3. If nothing fired, [`Solver::next_iter`] returns a [`SolverStep`]. The
@@ -53,7 +55,7 @@ use crate::core::observer::{
 use crate::core::problem::{EvalCounts, Problem};
 use crate::core::run_control::{
     HookMode, LocalHooks, RunControl, SendHooks, StopCallback, StoreObserver,
-    StoreSink, StoreStop,
+    StoreSink, StoreSolverStop, StoreStop,
 };
 use crate::core::solver::Solver;
 use crate::core::state::{CountsMirror, State};
@@ -322,6 +324,7 @@ type Observers<S, So, H> =
     Vec<(Box<<H as HookMode>::Observer<S, So>>, ObserverMode)>;
 type CheckpointSinks<S, So, H> =
     Vec<(Box<<H as HookMode>::Sink<S, So>>, ObserverMode)>;
+type SolverStops<S, So, H> = Vec<Box<<H as HookMode>::SolverStop<S, So>>>;
 
 /// Drive a solver one iteration at a time.
 ///
@@ -361,6 +364,7 @@ pub struct Stepper<P, S: State, So, H: HookMode = SendHooks> {
     state: Option<S>,
     solver: So,
     control: RunControl<S, H>,
+    solver_stops: SolverStops<S, So, H>,
     observers: Observers<S, So, H>,
     checkpoints: CheckpointSinks<S, So, H>,
     cancellation_token: Option<CancellationToken>,
@@ -472,6 +476,11 @@ where
             self.state.as_ref().unwrap(),
             &mut self.solver,
             &mut self.control,
+            |state, solver| {
+                self.solver_stops
+                    .iter_mut()
+                    .find_map(|check| check(state, solver))
+            },
         ) {
             StepOutcome::Stopped(report)
         } else {
@@ -648,6 +657,7 @@ fn check_boundary<P, S, So>(
     state: &S,
     solver: &mut So,
     control: &mut RunControl<S, impl HookMode>,
+    solver_stop: impl FnOnce(&S, &So) -> Option<ApplicationStop>,
 ) -> Option<TerminationReport<S::Float>>
 where
     S: State,
@@ -655,6 +665,7 @@ where
 {
     control
         .check(state, problem.counts(), baseline)
+        .or_else(|| solver_stop(state, solver).map(Termination::Application))
         .or_else(|| solver.check_convergence(problem, state))
         .map(|termination| {
             TerminationReport::new(
@@ -762,9 +773,14 @@ where
     state.mirror(&problem.counts().delta_since(&baseline));
     state.publish_selection();
     let reason = loop {
-        if let Some(report) =
-            check_boundary(problem, Some(&baseline), &state, solver, control)
-        {
+        if let Some(report) = check_boundary(
+            problem,
+            Some(&baseline),
+            &state,
+            solver,
+            control,
+            |_, _| None,
+        ) {
             break report;
         }
         match step_once(
@@ -836,6 +852,7 @@ pub struct Executor<P, S: State, So, H: HookMode = SendHooks> {
     state: S,
     solver: So,
     control: RunControl<S, H>,
+    solver_stops: SolverStops<S, So, H>,
     observers: Observers<S, So, H>,
     checkpoints: CheckpointSinks<S, So, H>,
     cancellation_token: Option<CancellationToken>,
@@ -856,6 +873,7 @@ where
             state,
             solver,
             control: RunControl::new(),
+            solver_stops: Vec::new(),
             observers: Vec::new(),
             checkpoints: Vec::new(),
             cancellation_token: None,
@@ -928,6 +946,7 @@ where
             state,
             solver,
             control,
+            solver_stops,
             observers,
             checkpoints,
             cancellation_token,
@@ -938,6 +957,12 @@ where
             state,
             solver,
             control: control.into_local(),
+            solver_stops: solver_stops
+                .into_iter()
+                .map(|hook| {
+                    hook as Box<<LocalHooks as HookMode>::SolverStop<S, So>>
+                })
+                .collect(),
             observers: observers
                 .into_iter()
                 .map(|(hook, mode)| {
@@ -979,6 +1004,28 @@ where
         H: StoreStop<S, StopCallback<C>>,
     {
         self.control = self.control.stop_when(check);
+        self
+    }
+
+    /// Append an application stop that borrows the published state and solver.
+    ///
+    /// These callbacks run in registration order after cancellation and run
+    /// controls (including [`stop_when`](Self::stop_when)) and before solver
+    /// convergence. The first callback to return an [`ApplicationStop`] ends
+    /// the run at that boundary. The first eligible boundary follows
+    /// initialization or uses the restored state and solver on checkpoint resume.
+    ///
+    /// Read diagnostics through the solver's getters and keep any comparison
+    /// history in the closure. Callbacks must not evaluate the problem or mutate
+    /// solver machinery through interior mutability. Register callbacks again
+    /// when resuming from a checkpoint. Call [`into_local`](Self::into_local)
+    /// before registering thread-local captures.
+    pub fn stop_when_solver<C>(mut self, check: C) -> Self
+    where
+        C: FnMut(&S, &So) -> Option<ApplicationStop> + 'static,
+        H: StoreSolverStop<S, So, C>,
+    {
+        self.solver_stops.push(H::store_solver_stop(check));
         self
     }
 
@@ -1045,9 +1092,9 @@ where
     /// fire. See the [`observer`](crate::core::observer) module for the
     /// lifecycle.
     ///
-    /// Observers cannot fail the run. Use
-    /// [`stop_when`](Self::stop_when) for application stopping, or let
-    /// an observer cancel a cloned [`CancellationToken`] for a clean
+    /// Observers cannot fail the run. Use [`stop_when`](Self::stop_when) or
+    /// [`stop_when_solver`](Self::stop_when_solver) for application stopping,
+    /// or let an observer cancel a cloned [`CancellationToken`] for a clean
     /// user-requested stop.
     pub fn observe_with<O>(mut self, observer: O, mode: ObserverMode) -> Self
     where
@@ -1175,6 +1222,7 @@ where
             mut state,
             mut solver,
             control,
+            solver_stops,
             mut observers,
             mut checkpoints,
             cancellation_token,
@@ -1224,6 +1272,7 @@ where
             state: Some(state),
             solver,
             control,
+            solver_stops,
             observers,
             checkpoints,
             cancellation_token,

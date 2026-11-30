@@ -15,6 +15,9 @@ pub trait HookMode: sealed::Sealed {
     #[doc(hidden)]
     type Stop<S: State>: StopHook<S> + ?Sized;
     #[doc(hidden)]
+    type SolverStop<S: State, So>: FnMut(&S, &So) -> Option<ApplicationStop>
+        + ?Sized;
+    #[doc(hidden)]
     type Observer<S: State, So>: ObserveSolver<S, So> + ?Sized;
     #[doc(hidden)]
     type Sink<S: State, So>: CheckpointSink<So, S> + ?Sized;
@@ -32,6 +35,11 @@ pub trait StoreStop<S: State, T>: HookMode {
 }
 
 #[doc(hidden)]
+pub trait StoreSolverStop<S: State, So, T>: HookMode {
+    fn store_solver_stop(hook: T) -> Box<Self::SolverStop<S, So>>;
+}
+
+#[doc(hidden)]
 pub trait StoreObserver<S: State, So, T>: HookMode {
     fn store_observer(hook: T) -> Box<Self::Observer<S, So>>;
 }
@@ -45,12 +53,21 @@ macro_rules! storage {
     ($mode:ty $(, $send:ident)?) => {
         impl HookMode for $mode {
             type Stop<S: State> = dyn StopHook<S> $(+ $send)?;
+            type SolverStop<S: State, So> = dyn FnMut(&S, &So) -> Option<ApplicationStop> $(+ $send)?;
             type Observer<S: State, So> = dyn ObserveSolver<S, So> $(+ $send)?;
             type Sink<S: State, So> = dyn CheckpointSink<So, S> $(+ $send)?;
         }
 
         impl<S: State, T: StopHook<S> + 'static $(+ $send)?> StoreStop<S, T> for $mode {
             fn store_stop(hook: T) -> Box<Self::Stop<S>> {
+                Box::new(hook)
+            }
+        }
+
+        impl<S: State, So, T: FnMut(&S, &So) -> Option<ApplicationStop> + 'static $(+ $send)?>
+            StoreSolverStop<S, So, T> for $mode
+        {
+            fn store_solver_stop(hook: T) -> Box<Self::SolverStop<S, So>> {
                 Box::new(hook)
             }
         }

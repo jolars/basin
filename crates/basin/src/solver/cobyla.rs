@@ -196,6 +196,10 @@ pub struct Cobyla<V, F: Scalar = f64> {
 
 impl<V, F: Scalar> Cobyla<V, F> {
     /// Current trust-region resolution, or `None` before initialization.
+    ///
+    /// Use [`Executor::stop_when_solver`](crate::Executor::stop_when_solver)
+    /// to read this resolution alongside published progress. To sample progress
+    /// only when the resolution changes, keep the previous value in the closure.
     pub fn rho(&self) -> Option<F> {
         self.work.as_ref().map(|work| work.rho())
     }
