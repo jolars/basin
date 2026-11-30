@@ -26,35 +26,57 @@ pub(crate) struct SetLayout {
     pub nonlinear_ineq: usize,
 }
 impl SetLayout {
-    // COBYLA checks this on every trial. A problem that supplies its
-    // bounds as nonlinear rows has two empty index lists here.
-    fn matches(&self, other: &Self) -> bool {
-        self.n == other.n
-            && self.linear_eq == other.linear_eq
-            && self.linear_ineq == other.linear_ineq
-            && self.nonlinear_eq == other.nonlinear_eq
-            && self.nonlinear_ineq == other.nonlinear_ineq
-            && (self.lower.is_empty() && other.lower.is_empty()
-                || self.lower == other.lower)
-            && (self.upper.is_empty() && other.upper.is_empty()
-                || self.upper == other.upper)
-    }
-
     pub fn folded_count(&self) -> Result<usize, ConstraintError> {
-        self.lower
-            .len()
-            .checked_add(self.upper.len())
-            .and_then(|m| {
-                self.linear_eq
-                    .checked_add(self.nonlinear_eq)
-                    .and_then(|e| e.checked_mul(2))
-                    .and_then(|e| m.checked_add(e))
-            })
-            .and_then(|m| m.checked_add(self.linear_ineq))
-            .and_then(|m| m.checked_add(self.nonlinear_ineq))
-            .ok_or(ConstraintError::CountOverflow)
+        folded_count(
+            self.lower.len(),
+            self.upper.len(),
+            self.linear_eq,
+            self.linear_ineq,
+            self.nonlinear_eq,
+            self.nonlinear_ineq,
+        )
     }
 }
+
+fn folded_count(
+    lower: usize,
+    upper: usize,
+    linear_eq: usize,
+    linear_ineq: usize,
+    nonlinear_eq: usize,
+    nonlinear_ineq: usize,
+) -> Result<usize, ConstraintError> {
+    lower
+        .checked_add(upper)
+        .and_then(|m| {
+            linear_eq
+                .checked_add(nonlinear_eq)
+                .and_then(|e| e.checked_mul(2))
+                .and_then(|e| m.checked_add(e))
+        })
+        .and_then(|m| m.checked_add(linear_ineq))
+        .and_then(|m| m.checked_add(nonlinear_ineq))
+        .ok_or(ConstraintError::CountOverflow)
+}
+
+fn bound_layout<F: Scalar>(
+    bound: Option<&[F]>,
+    expected_indices: &[usize],
+) -> (usize, bool) {
+    let Some(bound) = bound else {
+        return (0, expected_indices.is_empty());
+    };
+    let mut count = 0;
+    let mut matches = true;
+    for (index, value) in bound.iter().enumerate() {
+        if value.is_finite() {
+            matches &= expected_indices.get(count) == Some(&index);
+            count += 1;
+        }
+    }
+    (count, matches && count == expected_indices.len())
+}
+
 pub(crate) struct BoundsData<F> {
     pub lower: Option<Vec<F>>,
     pub upper: Option<Vec<F>>,
@@ -491,10 +513,49 @@ where
     where
         P: Constraints<Set = Self>,
     {
-        let now = Self::layout(p.inner().constraints(), x.vec_len())
+        // Compare with the initialized layout without building new index lists.
+        {
+            let view = p.inner().constraints();
+            let n = x.vec_len();
+            let bounds = B::data(view.bounds, n).map_err(invalid)?;
+            let (lower, same_lower) =
+                bound_layout(bounds.lower.as_deref(), &layout.lower);
+            let (upper, same_upper) =
+                bound_layout(bounds.upper.as_deref(), &layout.upper);
+            let linear_eq = LE::rows(
+                view.linear.equalities,
+                n,
+                ConstraintBlock::LinearEqualities,
+            )
             .map_err(invalid)?;
-        if !now.matches(layout) {
-            return Err(invalid(ConstraintError::LayoutChanged));
+            let linear_ineq = LI::rows(
+                view.linear.inequalities,
+                n,
+                ConstraintBlock::LinearInequalities,
+            )
+            .map_err(invalid)?;
+            let nonlinear_eq = NE::count(view.nonlinear.equalities);
+            let nonlinear_ineq = NI::count(view.nonlinear.inequalities);
+            // Report overflow before checking for layout changes.
+            folded_count(
+                lower,
+                upper,
+                linear_eq,
+                linear_ineq,
+                nonlinear_eq,
+                nonlinear_ineq,
+            )
+            .map_err(invalid)?;
+            if n != layout.n
+                || !same_lower
+                || !same_upper
+                || linear_eq != layout.linear_eq
+                || linear_ineq != layout.linear_ineq
+                || nonlinear_eq != layout.nonlinear_eq
+                || nonlinear_ineq != layout.nonlinear_ineq
+            {
+                return Err(invalid(ConstraintError::LayoutChanged));
+            }
         }
         if layout.folded_count().map_err(invalid)? == layout.nonlinear_ineq {
             // Reuse the inequality buffer when no other rows need folding.

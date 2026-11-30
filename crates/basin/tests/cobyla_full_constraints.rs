@@ -482,6 +482,58 @@ fn constraint_count_changes_return_typed_errors_during_initialization_and_later_
 }
 
 #[test]
+fn finite_bound_indices_cannot_change_during_a_solve() {
+    struct MovingBound {
+        costs: Cell<usize>,
+        lower: bool,
+        bounds: [Vec<f64>; 2],
+    }
+
+    impl basin::Constraints for MovingBound {
+        type Set = basin::ConstraintSet<basin::BoxBounds<Vec<f64>>>;
+
+        fn constraints(
+            &self,
+        ) -> <Self::Set as basin::ConstraintDescription>::Borrowed<'_> {
+            let bound = &self.bounds[usize::from(self.costs.get() >= 2)];
+            let bounds = if self.lower {
+                basin::BoxBounds::new(Some(bound), None)
+            } else {
+                basin::BoxBounds::new(None, Some(bound))
+            };
+            basin::ConstraintSet::new().with_bounds(bounds)
+        }
+    }
+
+    impl CostFunction for MovingBound {
+        type Param = Vec<f64>;
+        type Output = f64;
+        type Error = Infallible;
+
+        fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
+            self.costs.set(self.costs.get() + 1);
+            Ok(x[0] * x[1])
+        }
+    }
+
+    for (lower, open) in [(true, f64::NEG_INFINITY), (false, f64::INFINITY)] {
+        let problem = MovingBound {
+            costs: Cell::new(0),
+            lower,
+            bounds: [vec![0.0, open], vec![open, 0.0]],
+        };
+        let result =
+            Executor::from_start(problem, solver(), vec![0.0; 2]).run();
+        assert!(matches!(
+            result,
+            Err(basin::ConstraintSolveError::InvalidConstraints(
+                basin::ConstraintError::LayoutChanged
+            ))
+        ));
+    }
+}
+
+#[test]
 fn reused_solver_handles_changing_dimensions_and_empty_constraint_blocks() {
     struct Sphere {
         constraints: usize,
