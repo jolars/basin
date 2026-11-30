@@ -3,8 +3,8 @@ use std::ops::{Index, IndexMut};
 
 use super::*;
 use crate::core::math::{
-    MatTransposeVecInto, MatVecInto, MatrixFinite, MatrixIndex, MatrixShape,
-    Scalar, VectorLen,
+    DenseMatrix, MatTransposeVecInto, MatVecInto, MatrixFinite, MatrixIndex,
+    MatrixShape, Scalar, VectorLen,
 };
 use crate::core::problem::{CostFunction, Problem};
 
@@ -14,7 +14,7 @@ pub(crate) fn invalid<E>(e: ConstraintError) -> ConstraintSolveError<E> {
     ConstraintSolveError::InvalidConstraints(e)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct SetLayout {
     pub n: usize,
@@ -26,6 +26,20 @@ pub(crate) struct SetLayout {
     pub nonlinear_ineq: usize,
 }
 impl SetLayout {
+    // COBYLA checks this on every trial. A problem that supplies its
+    // bounds as nonlinear rows has two empty index lists here.
+    fn matches(&self, other: &Self) -> bool {
+        self.n == other.n
+            && self.linear_eq == other.linear_eq
+            && self.linear_ineq == other.linear_ineq
+            && self.nonlinear_eq == other.nonlinear_eq
+            && self.nonlinear_ineq == other.nonlinear_ineq
+            && (self.lower.is_empty() && other.lower.is_empty()
+                || self.lower == other.lower)
+            && (self.upper.is_empty() && other.upper.is_empty()
+                || self.upper == other.upper)
+    }
+
     pub fn folded_count(&self) -> Result<usize, ConstraintError> {
         self.lower
             .len()
@@ -479,7 +493,7 @@ where
     {
         let now = Self::layout(p.inner().constraints(), x.vec_len())
             .map_err(invalid)?;
-        if &now != layout {
+        if !now.matches(layout) {
             return Err(invalid(ConstraintError::LayoutChanged));
         }
         if layout.folded_count().map_err(invalid)? == layout.nonlinear_ineq {
@@ -888,27 +902,31 @@ pub(crate) trait NonlinearDerivatives<
     F: Scalar,
 >: BorrowConstraint
 {
+    type Jacobian: MatrixIndex<F>;
+
     fn jacobian(
         p: &P,
         x: &V,
         n: usize,
         m: usize,
         counts: &mut crate::EvalCounts,
-    ) -> Result<Vec<Vec<F>>, ConstraintSolveError<P::Error>>;
+    ) -> Result<Option<Self::Jacobian>, ConstraintSolveError<P::Error>>;
 }
 impl<P, V, F> NonlinearDerivatives<P, V, F> for NoNonlinearConstraints
 where
     P: CostFunction<Param = V, Output = F>,
     F: Scalar,
 {
+    type Jacobian = DenseMatrix<F>;
+
     fn jacobian(
         _: &P,
         _: &V,
         _: usize,
         _: usize,
         _: &mut crate::EvalCounts,
-    ) -> Result<Vec<Vec<F>>, ConstraintSolveError<P::Error>> {
-        Ok(vec![])
+    ) -> Result<Option<Self::Jacobian>, ConstraintSolveError<P::Error>> {
+        Ok(None)
     }
 }
 fn checked_jacobian<P, V, F>(
@@ -917,7 +935,10 @@ fn checked_jacobian<P, V, F>(
     n: usize,
     m: usize,
     counts: &mut crate::EvalCounts,
-) -> Result<Vec<Vec<F>>, ConstraintSolveError<<P as CostFunction>::Error>>
+) -> Result<
+    Option<<P as ConstraintJacobian>::Jacobian>,
+    ConstraintSolveError<<P as CostFunction>::Error>,
+>
 where
     P: CostFunction<Param = V, Output = F>
         + ConstraintJacobian<Param = V, Error = <P as CostFunction>::Error>,
@@ -925,7 +946,7 @@ where
     F: Scalar,
 {
     if m == 0 {
-        return Ok(vec![]);
+        return Ok(None);
     }
     counts.jacobian_evals += 1;
     let jac = <P as ConstraintJacobian>::constraint_jacobian(p, x)?;
@@ -943,9 +964,7 @@ where
         jac.matrix_cols(),
     )
     .map_err(invalid)?;
-    Ok((0..m)
-        .map(|i| (0..n).map(|j| jac.matrix_entry(i, j)).collect())
-        .collect())
+    Ok(Some(jac))
 }
 macro_rules! nonlinear_derivatives {
     ($e:ty,$i:ty)=>{
@@ -957,13 +976,15 @@ macro_rules! nonlinear_derivatives {
             <P as ConstraintJacobian>::Jacobian: MatrixIndex<F>,
             F: Scalar,
         {
+            type Jacobian = <P as ConstraintJacobian>::Jacobian;
+
             fn jacobian(
                 p: &P,
                 x: &V,
                 n: usize,
                 m: usize,
                 counts: &mut crate::EvalCounts,
-            ) -> Result<Vec<Vec<F>>, ConstraintSolveError<<P as CostFunction>::Error>>
+            ) -> Result<Option<Self::Jacobian>, ConstraintSolveError<<P as CostFunction>::Error>>
             {
                 checked_jacobian(p, x, n, m, counts)
             }
@@ -977,6 +998,8 @@ nonlinear_derivatives!(NonlinearBlock, NonlinearBlock);
 pub(crate) trait SlsqpSet<P: CostFunction<Param = V, Output = F>, V, F: Scalar>:
     NonlinearSet<P, V, F>
 {
+    type Jacobian: MatrixIndex<F>;
+
     fn data(
         view: Self::Borrowed<'_>,
         n: usize,
@@ -987,7 +1010,7 @@ pub(crate) trait SlsqpSet<P: CostFunction<Param = V, Output = F>, V, F: Scalar>:
         n: usize,
         m: usize,
         counts: &mut crate::EvalCounts,
-    ) -> Result<Vec<Vec<F>>, ConstraintSolveError<P::Error>>;
+    ) -> Result<Option<Self::Jacobian>, ConstraintSolveError<P::Error>>;
 }
 impl<P, V, F, B, LE, LI, NE, NI> SlsqpSet<P, V, F>
     for ConstraintSet<B, LinearBlocks<LE, LI>, NonlinearBlocks<NE, NI>>
@@ -1001,6 +1024,9 @@ where
     NI: InequalityValues<P, V, F>,
     NonlinearBlocks<NE, NI>: NonlinearDerivatives<P, V, F>,
 {
+    type Jacobian =
+        <NonlinearBlocks<NE, NI> as NonlinearDerivatives<P, V, F>>::Jacobian;
+
     fn data(
         view: Self::Borrowed<'_>,
         n: usize,
@@ -1025,7 +1051,7 @@ where
         n: usize,
         m: usize,
         counts: &mut crate::EvalCounts,
-    ) -> Result<Vec<Vec<F>>, ConstraintSolveError<P::Error>> {
+    ) -> Result<Option<Self::Jacobian>, ConstraintSolveError<P::Error>> {
         <NonlinearBlocks<NE, NI> as NonlinearDerivatives<P, V, F>>::jacobian(
             p, x, n, m, counts,
         )

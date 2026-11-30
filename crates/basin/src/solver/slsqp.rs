@@ -9,7 +9,9 @@ use crate::ViolationReport;
 use crate::core::constraint::evaluation::{NonlinearSet, SlsqpSet, invalid};
 use crate::core::constraint::{ConstraintError, ConstraintSolveError};
 use crate::core::inner::InitialState;
-use crate::core::math::{Scalar, VectorIndex, VectorLen};
+use crate::core::math::{
+    MatrixIndex, MatrixShape, Scalar, VectorIndex, VectorLen,
+};
 use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
 use crate::core::state::{SelectedFirstOrderState, State};
@@ -751,11 +753,16 @@ impl<F: Scalar> Work<F> {
             &mut counts,
         );
         problem.counts_mut().add(&counts);
-        let jac = result?;
-        if jac.iter().flatten().any(|v| !v.is_finite()) {
+        let Some(jac) = result? else {
+            return Ok(a);
+        };
+        // Validate the whole callback matrix, including fixed coordinates.
+        if (0..jac.matrix_rows()).any(|i| {
+            (0..jac.matrix_cols()).any(|j| !jac.matrix_entry(i, j).is_finite())
+        }) {
             self.failure = Some(SlsqpFailure::NonFiniteEvaluation);
         }
-        for (i, values) in jac.iter().enumerate() {
+        for i in 0..jac.matrix_rows() {
             let (row, sign) = if i < self.nonlinear_eq {
                 (self.linear_eq.rows + i, F::one())
             } else {
@@ -765,7 +772,7 @@ impl<F: Scalar> Work<F> {
                 )
             };
             for (j, &k) in self.free.iter().enumerate() {
-                a.set(row, j, sign * values[k]);
+                a.set(row, j, sign * jac.matrix_entry(i, k));
             }
         }
         Ok(a)
