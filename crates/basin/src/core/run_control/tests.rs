@@ -239,3 +239,12 @@ fn direct_hooks_keep_captures_while_factories_reset_history() {
     assert_eq!(*direct.borrow(), [1, 2]);
     assert_eq!(*factory.borrow(), [1, 1]);
 }
+
+#[cfg(feature = "serde")]
+#[test]
+fn total_work_keeps_its_postcard_index() {
+    assert_eq!(
+        postcard::to_allocvec(&EvaluationKind::TotalWork).unwrap(),
+        [6]
+    );
+}

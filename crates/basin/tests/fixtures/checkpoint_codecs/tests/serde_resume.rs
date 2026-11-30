@@ -118,10 +118,10 @@ struct LiveBfgsCheckpoint<Layout>(
 );
 
 #[derive(Encode, Decode, Fingerprint)]
-struct NdarrayBfgsSerdeLayoutV1;
+struct NdarrayBfgsSerdeLayoutV2;
 
 #[derive(Decode, Fingerprint)]
-struct NdarrayBfgsSerdeLayoutV2;
+struct NdarrayBfgsSerdeLayoutV3;
 
 impl<C: config::Config, Layout: Fingerprint<C>> Fingerprint<C>
     for LiveBfgsCheckpoint<Layout>
@@ -145,7 +145,7 @@ fn bincode_fingerprints_a_live_checkpoint_with_an_explicit_serde_revision() {
                 .unwrap(),
             );
             let bytes = bincode_next::encode_to_vec(
-                LiveBfgsCheckpoint::<NdarrayBfgsSerdeLayoutV1>(
+                LiveBfgsCheckpoint::<NdarrayBfgsSerdeLayoutV2>(
                     checkpoint,
                     PhantomData,
                 ),
@@ -154,14 +154,14 @@ fn bincode_fingerprints_a_live_checkpoint_with_an_explicit_serde_revision() {
             .unwrap();
             assert!(matches!(
                 bincode_next::decode_from_slice::<
-                    LiveBfgsCheckpoint<NdarrayBfgsSerdeLayoutV2>,
+                    LiveBfgsCheckpoint<NdarrayBfgsSerdeLayoutV3>,
                     _,
                 >(&bytes, config),
                 Err(DecodeError::SchemaMismatch { .. })
             ));
             let (LiveBfgsCheckpoint(restored, _), consumed) =
                 bincode_next::decode_from_slice::<
-                    LiveBfgsCheckpoint<NdarrayBfgsSerdeLayoutV1>,
+                    LiveBfgsCheckpoint<NdarrayBfgsSerdeLayoutV2>,
                     _,
                 >(&bytes, config)
                 .unwrap();

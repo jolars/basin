@@ -10,7 +10,7 @@
 //! that prioritize feasibility. It preserves raw counts and checked records,
 //! but does not promise objective-ordered selection.
 //!
-//! All shared states preserve all six raw [`EvalCounts`] categories through
+//! All shared states preserve all raw [`EvalCounts`] categories through
 //! their `counts` and `best_counts` readers. Cost and gradient readers report
 //! only their named categories. Use [`EvalCounts::total_work`] for an explicit
 //! aggregate, or a category-specific [`crate::EvaluationKind`] budget.
@@ -874,7 +874,7 @@ impl<V, F: Scalar> SelectedState<V, F> {
         ))
     }
 
-    /// All six raw categories at the current publication boundary.
+    /// All raw categories at the current publication boundary.
     pub fn counts(&self) -> &EvalCounts {
         &self.progress.counts
     }

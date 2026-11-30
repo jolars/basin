@@ -496,6 +496,26 @@ impl Jacobian for Quadratic {
     }
 }
 
+impl basin::JacobianProduct for Quadratic {
+    fn jacobian_product(
+        &self,
+        _: &f64,
+        v: &f64,
+    ) -> Result<[f64; 1], Self::Error> {
+        Ok([*v])
+    }
+}
+
+impl basin::TransposeJacobianProduct for Quadratic {
+    fn transpose_jacobian_product(
+        &self,
+        _: &f64,
+        v: &[f64; 1],
+    ) -> Result<f64, Self::Error> {
+        Ok(v[0])
+    }
+}
+
 fn evaluate_all(
     problem: &mut Problem<Quadratic>,
     x: f64,
@@ -516,6 +536,13 @@ fn evaluate_all(
     for _ in 0..6 {
         problem.hessian_product(&x, &1.0)?;
     }
+    let mut residual = [0.0];
+    problem.jacobian_product_into(&x, &2.0, &mut residual)?;
+    assert_eq!(residual, [2.0]);
+    let mut param = 0.0;
+    problem.transpose_jacobian_product_into(&x, &residual, &mut param)?;
+    assert_eq!(param, 2.0);
+    assert_eq!(problem.transpose_jacobian_product(&x, &residual)?, 2.0);
     Ok(cost)
 }
 
@@ -527,6 +554,8 @@ fn work_counts() -> EvalCounts {
     counts.jacobian_evals = 4;
     counts.hessian_evals = 5;
     counts.hessian_product_evals = 6;
+    counts.jacobian_product_evals = 1;
+    counts.transpose_jacobian_product_evals = 2;
     counts
 }
 
@@ -576,7 +605,9 @@ fn every_raw_budget_counts_fused_and_batch_work_without_folding() {
         (EvaluationKind::Jacobian, 4),
         (EvaluationKind::Hessian, 5),
         (EvaluationKind::HessianProduct, 6),
-        (EvaluationKind::TotalWork, 23),
+        (EvaluationKind::JacobianProduct, 1),
+        (EvaluationKind::TransposeJacobianProduct, 2),
+        (EvaluationKind::TotalWork, 26),
     ] {
         let result =
             Executor::new(Quadratic, WorkStep::Complete, PointState::new(1.0))
@@ -612,7 +643,7 @@ fn clean_stops_stamp_all_counts_and_errors_keep_charged_batch_work() {
     let best = result.state.selected_record().unwrap();
     assert_eq!((*best.param, best.cost.unwrap(), best.iter), (0.0, 0.0, 0));
     assert_eq!(best.counts, &result.counts);
-    assert_eq!(best.counts.total_work(), 46);
+    assert_eq!(best.counts.total_work(), 52);
 
     let calls = Rc::new(Cell::new(0));
     let mut stepper =
@@ -624,7 +655,7 @@ fn clean_stops_stamp_all_counts_and_errors_keep_charged_batch_work() {
             .unwrap();
     assert_eq!(stepper.step(), Err("evaluation failed"));
     assert_eq!(stepper.counts().cost_evals, 9);
-    assert_eq!(stepper.counts().total_work(), 49);
+    assert_eq!(stepper.counts().total_work(), 55);
     assert_eq!(calls.get(), 1);
     assert!(stepper.into_checkpoint().is_none());
 }
@@ -742,7 +773,7 @@ fn owned_and_resumed_budgets_ignore_custom_state_mappings() {
         .unwrap();
     assert_eq!(result.iter(), 1);
     assert_eq!(result.counts.cost_evals, 6);
-    assert_eq!(result.cost_evals(), 46);
+    assert_eq!(result.cost_evals(), 52);
 
     let resumed =
         Executor::resume_from_checkpoint(Quadratic, result.into_checkpoint())
@@ -750,7 +781,7 @@ fn owned_and_resumed_budgets_ignore_custom_state_mappings() {
             .run()
             .unwrap();
     assert_eq!(resumed.iter(), 1);
-    assert_eq!(resumed.counts.total_work(), 46);
+    assert_eq!(resumed.counts.total_work(), 52);
     assert_eq!(
         resumed.report.termination,
         Termination::Limit(vec![ExecutionLimit::Evaluations {

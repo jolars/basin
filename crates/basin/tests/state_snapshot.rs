@@ -81,7 +81,7 @@ mod file {
             read_state_snapshot(&path).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[..8], b"BASINST\0");
-        assert_eq!(&bytes[8..12], &2_u32.to_le_bytes());
+        assert_eq!(&bytes[8..12], &3_u32.to_le_bytes());
         assert_eq!(&bytes[12..], postcard::to_allocvec(&reloaded).unwrap());
         let error = read_checkpoint::<u8, u8>(&path).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
@@ -131,16 +131,21 @@ mod file {
     fn invalid_postcard_state_snapshots_are_rejected() {
         let path = std::env::temp_dir()
             .join(format!("basin-invalid-{}.ckpt", std::process::id()));
-        let prefix = [b"BASINST\0".as_slice(), &2_u32.to_le_bytes()].concat();
+        let prefix = [b"BASINST\0".as_slice(), &3_u32.to_le_bytes()].concat();
         let mut unsupported = prefix.clone();
-        unsupported[8..12].copy_from_slice(&1_u32.to_le_bytes());
+        unsupported[8..12].copy_from_slice(&2_u32.to_le_bytes());
+
+        unsupported.push(1);
+        std::fs::write(&path, &unsupported).unwrap();
+        let error = read_state_snapshot::<u8>(&path).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("format version 2; expected 3"));
 
         for bytes in [
             vec![],
             prefix[..3].to_vec(),
             prefix[..8].to_vec(),
             prefix[..10].to_vec(),
-            unsupported,
             prefix.clone(),
             [prefix.as_slice(), &[1, 0]].concat(),
         ] {
@@ -223,7 +228,7 @@ fn postcard_preserves_ndarray_float_bits() {
 }
 
 #[test]
-fn release_eval_counts_keep_the_six_counter_postcard_layout() {
+fn eval_counts_use_the_eight_counter_postcard_layout() {
     let mut counts = basin::EvalCounts::default();
     counts.cost_evals = 1;
     counts.gradient_evals = 2;
@@ -231,9 +236,18 @@ fn release_eval_counts_keep_the_six_counter_postcard_layout() {
     counts.jacobian_evals = 4;
     counts.hessian_evals = 5;
     counts.hessian_product_evals = 6;
-    assert_eq!(postcard::to_allocvec(&counts).unwrap(), [1, 2, 3, 4, 5, 6]);
+    counts.jacobian_product_evals = 7;
+    counts.transpose_jacobian_product_evals = 8;
+    assert!(
+        postcard::from_bytes::<basin::EvalCounts>(&[1, 2, 3, 4, 5, 6]).is_err()
+    );
     assert_eq!(
-        postcard::from_bytes::<basin::EvalCounts>(&[1, 2, 3, 4, 5, 6]).unwrap(),
+        postcard::to_allocvec(&counts).unwrap(),
+        [1, 2, 3, 4, 5, 6, 7, 8]
+    );
+    assert_eq!(
+        postcard::from_bytes::<basin::EvalCounts>(&[1, 2, 3, 4, 5, 6, 7, 8])
+            .unwrap(),
         counts
     );
 }

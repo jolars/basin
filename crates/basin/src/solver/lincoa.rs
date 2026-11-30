@@ -150,7 +150,7 @@ use init::fold_constraints;
 /// starting point. Fresh initialization clears progress and rebuilds the
 /// interpolation model, even when reusing a populated state or solver. The
 /// shared state retains the current evaluated point, its historical objective
-/// incumbent, and all six raw evaluation categories. It supplies no gradient
+/// incumbent, and all raw evaluation categories. It supplies no gradient
 /// or radius capability. The solver owns every model buffer and the radius
 /// schedule; [`rho`](Self::rho) returns `None` before initialization. Inspect
 /// it through [`crate::Executor::run_with_solver`] or [`crate::Stepper::solver`].

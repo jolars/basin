@@ -395,7 +395,8 @@ pub use crate::core::parameter_transform::{
 };
 pub use crate::core::problem::{
     CostFunction, EvalCounts, EvaluationBuffers, EvaluationKind, Gradient,
-    Hessian, HessianProduct, Jacobian, MiniBatchGradient, Problem, Residual,
+    Hessian, HessianProduct, Jacobian, JacobianProduct, MiniBatchGradient,
+    Problem, Residual, TransposeJacobianProduct,
 };
 pub use crate::core::run_control::{
     HookMode, LocalHooks, RunControl, SendHooks,

@@ -138,12 +138,10 @@ whether to adopt the conditional changes below.
   built-in solver's saved state, prototype a private BFGS wire record and
   measure the conversion and maintenance costs before expanding coverage.
   Reject unsupported layouts unless a migration is provided.
-- [ ] **Decide when to expose Jacobian-product accounting.** Add separate
-  counters for Jacobian and transpose-Jacobian products in 4.0 or alongside
-  iterative TRF. Preserve attempted-request counting through budgets, nested
-  runs, and exact resume. If the serialized layout changes, decide whether
-  older six-counter checkpoints need a migration path or an explicit version
-  rejection.
+- [x] **Expose Jacobian-product accounting in 4.0.** Custom solvers can
+  request both products through `Problem` and budget them independently.
+  See the [migration guide](web/src/guide/migrating-to-v4/index.md#evaluation-budgets)
+  for the checkpoint format change.
 - [x] **Make square finite-difference Hessians the default.** Infer the square
   matrix from the parameter backend while keeping Jacobian rows tied to the
   residual or constraint count. See the [Basin 4.0 migration
@@ -706,8 +704,8 @@ trial reaches the caller with its original type.
 - [x] **Prove an operator-only reflective model and robust composition.** The
   [executable
   prototype](crates/basin/src/core/least_squares/iterative_trf_api_prototype.rs)
-  is a test-only child of the robust least-squares module. No types,
-  counters, or methods from the experiment enter Basin's public API.
+  is a test-only child of the robust least-squares module. It exercises
+  Basin's public product callbacks and counters.
   Existing dense `TrustRegionReflective` keeps its constructor, bounds, and
   behavior.
 
@@ -761,9 +759,8 @@ The prototype establishes these contracts:
   before invoking callbacks, including failures. Robust weighting adds no
   evaluations. Do not charge matrix `jacobian_evals` for products. Internal
   probes stay excluded under the existing wrapper-boundary contract. The
-  unit-test build adds both categories to `EvalCounts` and exercises raw
-  budgets, state mirrors, inner-run deltas and merges, and exact checkpoint
-  resume. The release build retains its six-counter serialization.
+  prototype exercises raw budgets, state mirrors, inner-run deltas and
+  merges, and exact checkpoint resume.
 - Typed scratch belongs to each test execution. An owned callback seeds each
   output, and later requests use the matching in-place callback. The dense
   custom-matrix probe preserves fused dispatch. Concurrent evaluations share an
@@ -787,8 +784,8 @@ implementation](https://github.com/scipy/scipy/blob/v1.16.2/scipy/optimize/_lsq/
 and [its operator and robust-scaling
 helpers](https://github.com/scipy/scipy/blob/v1.16.2/scipy/optimize/_lsq/common.py).
 LSMR, the two-dimensional subspace solve, reflective step selection, sparse
-adapters, coloring, and public product accounting remain future work. Numerical
-convergence and large-scale performance still need validation.
+adapters, and coloring remain future work. Numerical convergence and
+large-scale performance still need validation.
 
 ### Constrained-DE API prototype
 

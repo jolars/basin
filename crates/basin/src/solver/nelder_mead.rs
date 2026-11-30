@@ -84,7 +84,7 @@ use crate::core::state::SimplexProgress;
 ///
 /// [`SimplexProgress<V, F>`] owns the observable vertices and matching costs,
 /// while this solver owns the three scratch vectors and resolved coefficients.
-/// Progress preserves all six evaluation categories and an independent
+/// Progress preserves all evaluation categories and an independent
 /// historical incumbent. Observe the simplex through `vertices()`, `costs()`,
 /// or the checked `evaluated_vertices()` reader without copying it.
 ///

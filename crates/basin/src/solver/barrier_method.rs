@@ -167,7 +167,7 @@ pub struct BarrierInnerDiagnostics<F: Scalar = f64> {
 /// Fresh initialization clears progress, reevaluates the seed's domain and
 /// objective, and restarts the phase and barrier schedule. Each inner solve
 /// starts fresh. Exact continuation retains the phase, schedule, inner solver,
-/// progress, and all six raw evaluation categories, and skips initialization.
+/// progress, and all raw evaluation categories, and skips initialization.
 /// Inner and independent centering evaluations remain charged even when a
 /// callback aborts. Native inner diagnostics keep only the inner run's counts.
 ///

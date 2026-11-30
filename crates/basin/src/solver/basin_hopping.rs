@@ -266,7 +266,7 @@ fn accept_guard(new_success: bool, incumbent_success: bool) -> bool {
 /// Same-problem composition: the inner shares the outer's [`Problem`]
 /// wrapper, so every inner cost evaluation bumps the same
 /// [`EvalCounts`](crate::core::problem::EvalCounts) as the outer's, and
-/// [`PointState`] preserves all six raw categories, including the initial
+/// [`PointState`] preserves all raw categories, including the initial
 /// local minimization. `cost_evals()` counts cost calls alone; derivative or
 /// least-squares work remains separate in `state.counts()`. Use
 /// `max_evaluations(EvaluationKind::TotalWork, n)` to budget all inner work.

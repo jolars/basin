@@ -967,6 +967,50 @@ pub trait HessianProduct: Gradient {
     }
 }
 
+/// Apply the Jacobian of the raw residual at `x` to a parameter-space direction.
+/// The result lies in residual space. The product is linear in the direction.
+pub trait JacobianProduct: Residual {
+    /// Evaluate the product at `x`.
+    fn jacobian_product(
+        &self,
+        x: &Self::Param,
+        v: &Self::Param,
+    ) -> Result<Self::Output, Self::Error>;
+
+    /// Write the product into caller-owned storage. The default replaces it.
+    fn jacobian_product_into(
+        &self,
+        x: &Self::Param,
+        v: &Self::Param,
+        out: &mut Self::Output,
+    ) -> Result<(), Self::Error> {
+        *out = self.jacobian_product(x, v)?;
+        Ok(())
+    }
+}
+
+/// Apply the transpose of the raw residual Jacobian at `x` to a residual-space direction.
+/// The result lies in parameter space. The product is linear in the direction.
+pub trait TransposeJacobianProduct: Residual {
+    /// Evaluate the product at `x`.
+    fn transpose_jacobian_product(
+        &self,
+        x: &Self::Param,
+        v: &Self::Output,
+    ) -> Result<Self::Param, Self::Error>;
+
+    /// Write the product into caller-owned storage. The default replaces it.
+    fn transpose_jacobian_product_into(
+        &self,
+        x: &Self::Param,
+        v: &Self::Output,
+        out: &mut Self::Param,
+    ) -> Result<(), Self::Error> {
+        *out = self.transpose_jacobian_product(x, v)?;
+        Ok(())
+    }
+}
+
 /// Per-kind evaluation counters carried by [`Problem`].
 ///
 /// One field per problem-trait method family. The
@@ -1031,10 +1075,10 @@ pub struct EvalCounts {
     /// opposed to [`hessian_evals`](Self::hessian_evals), where one call
     /// forms the full `O(n²)` matrix.
     pub hessian_product_evals: u64,
-    #[cfg(test)]
-    pub(crate) jacobian_product_evals: u64,
-    #[cfg(test)]
-    pub(crate) transpose_jacobian_product_evals: u64,
+    /// Attempted Jacobian-vector products.
+    pub jacobian_product_evals: u64,
+    /// Attempted transpose-Jacobian-vector products.
+    pub transpose_jacobian_product_evals: u64,
 }
 
 /// A raw evaluation category or the explicitly named sum of all categories.
@@ -1042,7 +1086,7 @@ pub struct EvalCounts {
 /// Used by [`Executor::max_evaluations`](crate::Executor::max_evaluations).
 /// Fused calls charge each category they produce, and batches charge submitted
 /// work even when evaluation fails. These metrics use the problem wrapper's counts.
-/// Variants are listed in raw-budget check order.
+/// Raw-budget checks report individual categories before total work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
@@ -1059,27 +1103,24 @@ pub enum EvaluationKind {
     Hessian,
     /// Hessian-vector products.
     HessianProduct,
-    #[cfg(test)]
-    /// Jacobian-vector products.
-    JacobianProduct,
-    #[cfg(test)]
-    /// Transpose-Jacobian-vector products.
-    TransposeJacobianProduct,
     /// Sum of all categories, as in [`EvalCounts::total_work`].
     TotalWork,
+    // Append new variants to preserve existing Serde indices.
+    /// Jacobian-vector products.
+    JacobianProduct,
+    /// Products with the transpose of a Jacobian.
+    TransposeJacobianProduct,
 }
 
 impl EvaluationKind {
-    pub(crate) const ALL: [Self; 7 + 2 * cfg!(test) as usize] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Cost,
         Self::Gradient,
         Self::Residual,
         Self::Jacobian,
         Self::Hessian,
         Self::HessianProduct,
-        #[cfg(test)]
         Self::JacobianProduct,
-        #[cfg(test)]
         Self::TransposeJacobianProduct,
         Self::TotalWork,
     ];
@@ -1092,9 +1133,7 @@ impl EvaluationKind {
             Self::Jacobian => counts.jacobian_evals,
             Self::Hessian => counts.hessian_evals,
             Self::HessianProduct => counts.hessian_product_evals,
-            #[cfg(test)]
             Self::JacobianProduct => counts.jacobian_product_evals,
-            #[cfg(test)]
             Self::TransposeJacobianProduct => {
                 counts.transpose_jacobian_product_evals
             }
@@ -1110,17 +1149,14 @@ impl EvalCounts {
     /// including finite-difference probes, are not added separately, so this
     /// sum does not measure all underlying function evaluations.
     pub fn total_work(&self) -> u64 {
-        let total = self.cost_evals
+        self.cost_evals
             + self.gradient_evals
             + self.residual_evals
             + self.jacobian_evals
             + self.hessian_evals
-            + self.hessian_product_evals;
-        #[cfg(test)]
-        let total = total
+            + self.hessian_product_evals
             + self.jacobian_product_evals
-            + self.transpose_jacobian_product_evals;
-        total
+            + self.transpose_jacobian_product_evals
     }
 
     /// Componentwise `self − base`. Used by
@@ -1135,10 +1171,8 @@ impl EvalCounts {
             hessian_evals: self.hessian_evals - base.hessian_evals,
             hessian_product_evals: self.hessian_product_evals
                 - base.hessian_product_evals,
-            #[cfg(test)]
             jacobian_product_evals: self.jacobian_product_evals
                 - base.jacobian_product_evals,
-            #[cfg(test)]
             transpose_jacobian_product_evals: self
                 .transpose_jacobian_product_evals
                 - base.transpose_jacobian_product_evals,
@@ -1158,12 +1192,9 @@ impl EvalCounts {
         self.jacobian_evals += other.jacobian_evals;
         self.hessian_evals += other.hessian_evals;
         self.hessian_product_evals += other.hessian_product_evals;
-        #[cfg(test)]
-        {
-            self.jacobian_product_evals += other.jacobian_product_evals;
-            self.transpose_jacobian_product_evals +=
-                other.transpose_jacobian_product_evals;
-        }
+        self.jacobian_product_evals += other.jacobian_product_evals;
+        self.transpose_jacobian_product_evals +=
+            other.transpose_jacobian_product_evals;
     }
 }
 
@@ -1481,6 +1512,52 @@ impl<P: Jacobian> Problem<P> {
         self.counts.residual_evals += 1;
         self.counts.jacobian_evals += 1;
         self.inner.residual_and_jacobian(param)
+    }
+}
+
+impl<P: JacobianProduct> Problem<P> {
+    /// Counted [`JacobianProduct::jacobian_product`], including failing requests.
+    pub fn jacobian_product(
+        &mut self,
+        x: &P::Param,
+        v: &P::Param,
+    ) -> Result<P::Output, P::Error> {
+        self.counts.jacobian_product_evals += 1;
+        self.inner.jacobian_product(x, v)
+    }
+
+    /// Counted [`JacobianProduct::jacobian_product_into`], including failing requests.
+    pub fn jacobian_product_into(
+        &mut self,
+        x: &P::Param,
+        v: &P::Param,
+        out: &mut P::Output,
+    ) -> Result<(), P::Error> {
+        self.counts.jacobian_product_evals += 1;
+        self.inner.jacobian_product_into(x, v, out)
+    }
+}
+
+impl<P: TransposeJacobianProduct> Problem<P> {
+    /// Counted [`TransposeJacobianProduct::transpose_jacobian_product`], including failing requests.
+    pub fn transpose_jacobian_product(
+        &mut self,
+        x: &P::Param,
+        v: &P::Output,
+    ) -> Result<P::Param, P::Error> {
+        self.counts.transpose_jacobian_product_evals += 1;
+        self.inner.transpose_jacobian_product(x, v)
+    }
+
+    /// Counted [`TransposeJacobianProduct::transpose_jacobian_product_into`], including failing requests.
+    pub fn transpose_jacobian_product_into(
+        &mut self,
+        x: &P::Param,
+        v: &P::Output,
+        out: &mut P::Param,
+    ) -> Result<(), P::Error> {
+        self.counts.transpose_jacobian_product_evals += 1;
+        self.inner.transpose_jacobian_product_into(x, v, out)
     }
 }
 

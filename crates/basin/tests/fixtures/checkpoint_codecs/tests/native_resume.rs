@@ -106,15 +106,15 @@ impl Solver<Square, Progress> for Halving {
     SchemaRead,
     SchemaWrite,
 )]
-struct WireCheckpointV1 {
+struct WireCheckpointV2 {
     scale: f64,
     point: f64,
     cost: f64,
     iter: u64,
-    eval_counts: [u64; 6],
+    eval_counts: [u64; 8],
 }
 
-impl From<Checkpoint<Halving, Progress>> for WireCheckpointV1 {
+impl From<Checkpoint<Halving, Progress>> for WireCheckpointV2 {
     fn from(checkpoint: Checkpoint<Halving, Progress>) -> Self {
         let (solver, state, counts) = checkpoint.into_parts();
         Self {
@@ -129,13 +129,15 @@ impl From<Checkpoint<Halving, Progress>> for WireCheckpointV1 {
                 counts.jacobian_evals,
                 counts.hessian_evals,
                 counts.hessian_product_evals,
+                counts.jacobian_product_evals,
+                counts.transpose_jacobian_product_evals,
             ],
         }
     }
 }
 
-impl From<WireCheckpointV1> for Checkpoint<Halving, Progress> {
-    fn from(wire: WireCheckpointV1) -> Self {
+impl From<WireCheckpointV2> for Checkpoint<Halving, Progress> {
+    fn from(wire: WireCheckpointV2) -> Self {
         let mut counts = EvalCounts::default();
         [
             counts.cost_evals,
@@ -144,6 +146,8 @@ impl From<WireCheckpointV1> for Checkpoint<Halving, Progress> {
             counts.jacobian_evals,
             counts.hessian_evals,
             counts.hessian_product_evals,
+            counts.jacobian_product_evals,
+            counts.transpose_jacobian_product_evals,
         ] = wire.eval_counts;
         Self::from_parts(
             Halving { scale: wire.scale },
@@ -161,7 +165,7 @@ impl From<WireCheckpointV1> for Checkpoint<Halving, Progress> {
 #[test]
 fn native_codecs_resume_an_application_solver() {
     let make = || {
-        Executor::new(
+        let checkpoint = Executor::new(
             Square,
             Halving { scale: 0.0 },
             Progress {
@@ -174,6 +178,16 @@ fn native_codecs_resume_an_application_solver() {
         .max_iter(7)
         .into_stepper()
         .unwrap()
+        .into_checkpoint()
+        .unwrap();
+        let (solver, state, mut counts) = checkpoint.into_parts();
+        counts.jacobian_product_evals = 7;
+        counts.transpose_jacobian_product_evals = 9;
+        let checkpoint = Checkpoint::from_parts(solver, state, counts);
+        Executor::resume_from_checkpoint(Square, checkpoint)
+            .max_iter(7)
+            .into_stepper()
+            .unwrap()
     };
     let mut reference = make();
     let mut split = make();
@@ -181,19 +195,19 @@ fn native_codecs_resume_an_application_solver() {
         assert_eq!(reference.step().unwrap(), StepOutcome::Continue);
         assert_eq!(split.step().unwrap(), StepOutcome::Continue);
     }
-    let wire = WireCheckpointV1::from(split.into_checkpoint().unwrap());
-    assert_eq!(wire.eval_counts, [4, 0, 0, 0, 0, 0]);
+    let wire = WireCheckpointV2::from(split.into_checkpoint().unwrap());
+    assert_eq!(wire.eval_counts, [4, 0, 0, 0, 0, 0, 7, 9]);
 
     let rkyv_bytes = rkyv::to_bytes::<Error>(&wire).unwrap();
     let archived =
-        rkyv::from_bytes::<WireCheckpointV1, Error>(&rkyv_bytes).unwrap();
+        rkyv::from_bytes::<WireCheckpointV2, Error>(&rkyv_bytes).unwrap();
     let wincode_bytes = wincode::serialize(&wire).unwrap();
     let wincode =
-        wincode::deserialize_exact::<WireCheckpointV1>(&wincode_bytes).unwrap();
+        wincode::deserialize_exact::<WireCheckpointV2>(&wincode_bytes).unwrap();
     let config = bincode_next::config::standard().with_fingerprint();
     let bincode_bytes = bincode_next::encode_to_vec(&wire, config).unwrap();
     let (bincode, consumed) = bincode_next::decode_from_slice::<
-        WireCheckpointV1,
+        WireCheckpointV2,
         _,
     >(&bincode_bytes, config)
     .unwrap();

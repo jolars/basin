@@ -16,14 +16,14 @@ use crate::core::state::State;
 use crate::core::termination::TerminationReport;
 
 const MAGIC: &[u8; 8] = b"BASINST\0";
-const FORMAT_VERSION: u32 = 2;
+const FORMAT_VERSION: u32 = 3;
 
 /// Write the current state to a file with [`postcard`], overwriting the
 /// previous snapshot.
 ///
 /// Available on native targets with `checkpoint-postcard`.
 ///
-/// Files start with `BASINST\0` and a little-endian `u32` format version of 2,
+/// Files start with `BASINST\0` and a little-endian `u32` format version of 3,
 /// followed by the postcard payload.
 ///
 /// A state snapshot records an iterate for a later warm start.
@@ -142,7 +142,7 @@ where
 /// Pass the concrete state to [`Executor::new`](crate::Executor::new) to warm
 /// start a fresh run.
 ///
-/// Reads postcard state format version 2 without modifying the file. Missing
+/// Reads postcard state format version 3 without modifying the file. Missing
 /// format markers, unsupported versions, malformed data, and trailing bytes
 /// return [`io::ErrorKind::InvalidData`].
 ///

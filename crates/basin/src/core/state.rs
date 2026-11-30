@@ -25,7 +25,7 @@
 //! raw evaluation counts, and objective-selection guarantees. [`SelectedState`]
 //! supplies shared progress for solver-selected constrained incumbents;
 //! [`SelectedFirstOrderState`] adds matching objective gradients. Every shared
-//! state preserves the six raw evaluation categories.
+//! state preserves the raw evaluation categories.
 //! Both selected shapes implement [`ConstraintViolationState`], exposing
 //! [`ViolationReport`] records with runtime measure, scaling, and transformation
 //! metadata for the current point and the selected incumbent.

@@ -29,7 +29,7 @@ enum Current<V, F> {
 ///
 /// The executor considers both members and the representative for strict objective
 /// improvements at publication boundaries. It retains a matching historical
-/// point, cost, iteration, and all six evaluation counts even when the entire
+/// point, cost, iteration, and all evaluation counts even when the entire
 /// population changes. NaN and positive infinity never establish an incumbent;
 /// negative infinity can be retained without establishing unboundedness.
 ///

@@ -65,8 +65,10 @@ pass it to `Executor::from_start` with a newly configured solver.
 
 Open older native state snapshots with the version that wrote them. Export
 the saved point and pass it to `Executor::from_start` for a fresh run in
-Basin 4.0. The native state snapshot format is now version 2, and the exact
-checkpoint format is version 6.
+Basin 4.0. The native state snapshot format is now version 3, and the exact
+checkpoint format is version 7. The readers reject older formats before
+decoding. Application-managed Serde payloads need a new format revision for
+the eight-counter layout and the expanded inner budget array.
 
 ## Evaluation budgets
 
@@ -80,6 +82,11 @@ for residual or nonlinear constraint requests and `EvaluationKind::TotalWork`
 for the sum of all categories. If a custom state's `cost_evals()` reports a
 different aggregate, use `stop_when` to check that value and return an
 `ApplicationStop`.
+
+Custom solvers can request products through `Problem` using the
+`JacobianProduct` and `TransposeJacobianProduct` traits. Budget them with
+the matching `EvaluationKind` variants. Each attempt contributes to
+`TotalWork`, including a callback that returns an error.
 
 Match `result.report.termination` on `Termination::Limit` and read each
 `ExecutionLimit::Evaluations { kind, observed, limit }` for the exhausted

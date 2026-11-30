@@ -53,7 +53,7 @@ use crate::solver::cma_inject::{MemeticInner, default_c_y};
 ///
 /// Shared [`PopulationProgress`] contains repaired points and raw objective
 /// costs. The outer solver retains genotypes and penalized ranking values.
-/// Exact checkpoints retain both solvers, progress, and all six raw evaluation
+/// Exact checkpoints retain both solvers, progress, and all raw evaluation
 /// categories. With `serde`, these serialize when their constituent types do;
 /// application hooks cannot be serialized.
 ///

@@ -289,7 +289,7 @@ where
 /// [`Problem`] wrapper, so every inner cost/gradient/Jacobian/
 /// Hessian call bumps the same
 /// [`EvalCounts`](crate::core::problem::EvalCounts) as the outer's own
-/// evaluations. [`PopulationProgress`] preserves all six categories without
+/// evaluations. [`PopulationProgress`] preserves all categories without
 /// folding derivative work into `cost_evals`. Use `counts().total_work()` for
 /// an explicit aggregate. Exact checkpoints retain the outer distribution,
 /// inner solver, progress, and counts together. With `serde`, these serialize

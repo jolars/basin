@@ -83,8 +83,7 @@ pub(crate) struct Limits {
 ///
 /// Used with [`run_loop_with_control`](super::executor::run_loop_with_control).
 /// Builders replace their corresponding setting; custom hooks are appended.
-/// Checks run in this order: iteration, evaluation budgets (in
-/// [`EvaluationKind`] order), elapsed time, target cost, improvement stall,
+/// Checks run in this order: iteration, evaluation budgets (individual categories, then total work), elapsed time, target cost, improvement stall,
 /// acceptance stall, and hooks.
 /// The clock starts at the first check after initialization.
 /// Publication validation, when enabled, precedes observers and all checks.
@@ -390,9 +389,8 @@ impl<S: State, H: HookMode> RunControl<S, H> {
         if let Some(budgets) = &self.limits.evaluations {
             let delta = baseline.map(|base| counts.delta_since(base));
             let counts = delta.as_ref().unwrap_or(counts);
-            for (kind, &budget) in EvaluationKind::ALL.into_iter().zip(budgets)
-            {
-                let Some(limit) = budget else {
+            for kind in EvaluationKind::ALL {
+                let Some(limit) = budgets[kind as usize] else {
                     continue;
                 };
                 let observed = kind.count(counts);

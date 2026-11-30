@@ -101,7 +101,7 @@ use super::cma_es::{
 /// Configure [`with_absolute_distribution_size_tolerance`](Self::with_absolute_distribution_size_tolerance)
 /// for TolX (`σ · max_i d_i < tolerance`), disabled by default. `None` disables
 /// the test; zero tests exact collapse, while positive thresholds use a strict
-/// inequality. The test reads the solver's distribution. Budgets use the six raw
+/// inequality. The test reads the solver's distribution. Budgets use the raw
 /// evaluation categories.
 ///
 /// Fresh runs reset the distribution, penalty history, RNG, progress, and counts.

@@ -10,41 +10,7 @@ use std::{cell::RefCell, rc::Rc};
 
 mod executor;
 
-/// Independent capabilities: neither requires a Jacobian associated type.
-/// Products are derivatives of the raw residual at x, pure and linear in v.
-/// Parameter and residual spaces may have different types and lengths.
-trait JacobianProduct: Residual {
-    fn jacobian_product(
-        &self,
-        x: &Self::Param,
-        v: &Self::Param,
-    ) -> Result<Self::Output, Self::Error>;
-    fn jacobian_product_into(
-        &self,
-        x: &Self::Param,
-        v: &Self::Param,
-        out: &mut Self::Output,
-    ) -> Result<(), Self::Error> {
-        *out = self.jacobian_product(x, v)?;
-        Ok(())
-    }
-}
-trait TransposeJacobianProduct: Residual {
-    fn transpose_jacobian_product(
-        &self,
-        x: &Self::Param,
-        v: &Self::Output,
-    ) -> Result<Self::Param, Self::Error>;
-    fn transpose_jacobian_product_into(
-        &self,
-        x: &Self::Param,
-        v: &Self::Output,
-        out: &mut Self::Param,
-    ) -> Result<(), Self::Error> {
-        *out = self.transpose_jacobian_product(x, v)?;
-        Ok(())
-    }
-}
+use crate::{JacobianProduct, TransposeJacobianProduct};
 
 /// Separate raw and robust implementations mirror the existing dense
 /// Evaluation capability, without making RobustLeastSquares a Residual.
@@ -122,45 +88,45 @@ fn counted<P: OperatorObjective<F>, F: Scalar>(
     Problem::new(RawCallbacks(p, std::marker::PhantomData))
 }
 
-impl<P: OperatorObjective<F>, F: Scalar> Problem<RawCallbacks<P, F>> {
-    fn jacobian_product(
-        &mut self,
-        x: &Param<P, F>,
-        v: &Param<P, F>,
-    ) -> Result<Residuals<P, F>, Error<P, F>> {
-        self.counts_mut().jacobian_product_evals += 1;
-        self.inner().0.raw().jacobian_product(x, v)
-    }
-
+impl<P: OperatorObjective<F>, F: Scalar> TransposeJacobianProduct
+    for RawCallbacks<P, F>
+{
     fn transpose_jacobian_product(
-        &mut self,
+        &self,
         x: &Param<P, F>,
         v: &Residuals<P, F>,
     ) -> Result<Param<P, F>, Error<P, F>> {
-        self.counts_mut().transpose_jacobian_product_evals += 1;
-        self.inner().0.raw().transpose_jacobian_product(x, v)
-    }
-    fn jacobian_product_into(
-        &mut self,
-        x: &Param<P, F>,
-        v: &Param<P, F>,
-        out: &mut Residuals<P, F>,
-    ) -> Result<(), Error<P, F>> {
-        self.counts_mut().jacobian_product_evals += 1;
-        self.inner().0.raw().jacobian_product_into(x, v, out)
+        self.0.raw().transpose_jacobian_product(x, v)
     }
 
     fn transpose_jacobian_product_into(
-        &mut self,
+        &self,
         x: &Param<P, F>,
         v: &Residuals<P, F>,
         out: &mut Param<P, F>,
     ) -> Result<(), Error<P, F>> {
-        self.counts_mut().transpose_jacobian_product_evals += 1;
-        self.inner()
-            .0
-            .raw()
-            .transpose_jacobian_product_into(x, v, out)
+        self.0.raw().transpose_jacobian_product_into(x, v, out)
+    }
+}
+
+impl<P: OperatorObjective<F>, F: Scalar> JacobianProduct
+    for RawCallbacks<P, F>
+{
+    fn jacobian_product(
+        &self,
+        x: &Param<P, F>,
+        v: &Param<P, F>,
+    ) -> Result<Residuals<P, F>, Error<P, F>> {
+        self.0.raw().jacobian_product(x, v)
+    }
+
+    fn jacobian_product_into(
+        &self,
+        x: &Param<P, F>,
+        v: &Param<P, F>,
+        out: &mut Residuals<P, F>,
+    ) -> Result<(), Error<P, F>> {
+        self.0.raw().jacobian_product_into(x, v, out)
     }
 }
 

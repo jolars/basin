@@ -22,7 +22,7 @@ use crate::{EvalCounts, Scalar, VectorLen};
 /// counts and iteration are stamped by the executor at publication. Selection
 /// events follow [`SelectedState`], including preservation when current progress
 /// changes before publication. Derivatives are advertised only for current
-/// evaluated progress. All six evaluation categories retain their raw values.
+/// evaluated progress. All evaluation categories retain their raw values.
 ///
 /// Fresh initialization calls [`reset`](Self::reset) and reevaluates the seed.
 /// Exact continuation retains the solver and state together. With `serde`,
@@ -66,7 +66,7 @@ impl<V, F: Scalar> SelectedFirstOrderState<V, F> {
     pub fn best(&self) -> Option<(&V, F, &ViolationReport<F>)> {
         self.progress.best()
     }
-    /// All six raw evaluation categories at the current publication boundary.
+    /// All raw evaluation categories at the current publication boundary.
     pub fn counts(&self) -> &EvalCounts {
         self.progress.counts()
     }

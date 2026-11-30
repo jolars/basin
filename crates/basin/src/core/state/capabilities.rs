@@ -59,7 +59,7 @@ pub trait EvaluatedGradientState: EvaluatedState {
 ///
 /// Execution budgets use the problem wrapper's counts and work with any state.
 pub trait RawEvaluationState: State {
-    /// All six raw categories, without folding or reconstruction.
+    /// All raw categories, without folding or reconstruction.
     fn raw_counts(&self) -> &EvalCounts;
 }
 

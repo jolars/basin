@@ -270,6 +270,43 @@ fn nested_product_counts_are_relative_and_mergeable() {
     assert_eq!(outer.counts().delta_since(&baseline), inner.counts);
 }
 
+#[cfg(feature = "serde")]
+#[test]
+fn serialized_inner_executor_preserves_product_budgets() {
+    use crate::{
+        EvaluationKind, ExecutionLimit, InnerExecutor, PointState, Termination,
+    };
+
+    type Inner = InnerExecutor<PointState<Vec<f64>>, ModelDriver>;
+    let configured = Inner::new(ModelDriver::default())
+        .max_evaluations(EvaluationKind::JacobianProduct, 4)
+        .max_evaluations(EvaluationKind::TransposeJacobianProduct, 2);
+    let mut restored: Inner =
+        postcard::from_bytes(&postcard::to_allocvec(&configured).unwrap())
+            .unwrap();
+    let result = restored
+        .run(
+            &mut Problem::new(objective(None)),
+            PointState::new(vec![1.0, -0.5]),
+        )
+        .unwrap();
+    assert_eq!(
+        result.report.termination,
+        Termination::Limit(vec![
+            ExecutionLimit::Evaluations {
+                kind: EvaluationKind::JacobianProduct,
+                observed: 4,
+                limit: 4
+            },
+            ExecutionLimit::Evaluations {
+                kind: EvaluationKind::TransposeJacobianProduct,
+                observed: 2,
+                limit: 2
+            },
+        ])
+    );
+}
+
 #[test]
 fn internal_probes_stay_out_of_executor_budgets() {
     let fit = Fixture::new(<[f64]>::to_vec, <[f64]>::to_vec);

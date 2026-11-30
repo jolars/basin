@@ -135,7 +135,7 @@ pub struct AugmentedLagrangianInnerDiagnostics<V, F: Scalar = f64> {
 /// Fresh initialization resets progress, penalty history, and multipliers,
 /// then reevaluates the objective and constraint residual. Each inner solve
 /// also starts fresh. Exact solver-aware checkpoints retain the outer model,
-/// selected incumbent, and all six raw evaluation categories. State-only
+/// selected incumbent, and all raw evaluation categories. State-only
 /// snapshots start a new solve. Inner and stationarity-verification gradient
 /// calls remain charged in `state.counts().gradient_evals`. Adapter work is
 /// merged even on hard errors.

@@ -5,8 +5,8 @@ use super::*;
 use crate::Scalar;
 use crate::core::inner::{InitialState, WarmStart};
 use crate::core::problem::{
-    CostFunction, Gradient, Hessian, HessianProduct, Jacobian,
-    MiniBatchGradient, Problem, Residual,
+    CostFunction, Gradient, Hessian, HessianProduct, Jacobian, JacobianProduct,
+    MiniBatchGradient, Problem, Residual, TransposeJacobianProduct,
 };
 use crate::core::solver::{Solver, SolverStep};
 use crate::core::state::State;
@@ -170,6 +170,59 @@ macro_rules! forward_residuals {
 }
 forward_residuals!(RelaxedProblem<'_, P>,);
 forward_residuals!(SamplingDomain<P>, P:BoxProblem<Param=<P as Residual>::Param>,);
+
+macro_rules! forward_jacobian_products {
+    ([$problem:ident $(, $generic:ident)*] $wrapper:ty, $($bound:tt)*) => {
+        impl<$problem $(, $generic)*> JacobianProduct for $wrapper
+        where
+            $problem: JacobianProduct,
+            $($bound)*
+        {
+            fn jacobian_product(
+                &self,
+                x: &Self::Param,
+                v: &Self::Param,
+            ) -> Result<Self::Output, Self::Error> {
+                self.problem.jacobian_product(x, v)
+            }
+
+            fn jacobian_product_into(
+                &self,
+                x: &Self::Param,
+                v: &Self::Param,
+                out: &mut Self::Output,
+            ) -> Result<(), Self::Error> {
+                self.problem.jacobian_product_into(x, v, out)
+            }
+        }
+
+        impl<$problem $(, $generic)*> TransposeJacobianProduct for $wrapper
+        where
+            $problem: TransposeJacobianProduct,
+            $($bound)*
+        {
+            fn transpose_jacobian_product(
+                &self,
+                x: &Self::Param,
+                v: &Self::Output,
+            ) -> Result<Self::Param, Self::Error> {
+                self.problem.transpose_jacobian_product(x, v)
+            }
+
+            fn transpose_jacobian_product_into(
+                &self,
+                x: &Self::Param,
+                v: &Self::Output,
+                out: &mut Self::Param,
+            ) -> Result<(), Self::Error> {
+                self.problem.transpose_jacobian_product_into(x, v, out)
+            }
+        }
+    };
+}
+forward_jacobian_products!([P] RelaxedProblem<'_, P>,);
+forward_jacobian_products!([P] SamplingDomain<P>, P: BoxProblem<Param = <P as Residual>::Param>,);
+forward_jacobian_products!([P, C] Constrained<P, C>, C: ConstraintDescription,);
 
 impl<I, V> InitialState<V> for RelaxedInner<I>
 where
@@ -526,5 +579,128 @@ impl<I: crate::NativeConvergenceDiagnostics> crate::NativeConvergenceDiagnostics
 {
     fn native_convergence_tests(&self) -> &[crate::NativeConvergenceTest] {
         self.inner.native_convergence_tests()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Products;
+
+    impl Residual for Products {
+        type Param = Vec<f64>;
+        type Output = [f64; 2];
+        type Error = &'static str;
+
+        fn residual(
+            &self,
+            x: &Self::Param,
+        ) -> Result<Self::Output, Self::Error> {
+            Ok([x[0], 2.0 * x[0]])
+        }
+    }
+
+    impl JacobianProduct for Products {
+        fn jacobian_product(
+            &self,
+            _: &Self::Param,
+            v: &Self::Param,
+        ) -> Result<Self::Output, Self::Error> {
+            self.residual(v)
+        }
+
+        fn jacobian_product_into(
+            &self,
+            x: &Self::Param,
+            v: &Self::Param,
+            out: &mut Self::Output,
+        ) -> Result<(), Self::Error> {
+            if x.is_empty() {
+                return Err("product failed");
+            }
+            *out = self.jacobian_product(x, v)?;
+            Ok(())
+        }
+    }
+
+    impl TransposeJacobianProduct for Products {
+        fn transpose_jacobian_product(
+            &self,
+            _: &Self::Param,
+            v: &Self::Output,
+        ) -> Result<Self::Param, Self::Error> {
+            Ok(vec![v[0] + 2.0 * v[1]])
+        }
+
+        fn transpose_jacobian_product_into(
+            &self,
+            x: &Self::Param,
+            v: &Self::Output,
+            out: &mut Self::Param,
+        ) -> Result<(), Self::Error> {
+            if x.is_empty() {
+                return Err("transpose product failed");
+            }
+            out[0] = v[0] + 2.0 * v[1];
+            Ok(())
+        }
+    }
+
+    fn check_products<P>(inner: P)
+    where
+        P: Residual<Param = Vec<f64>, Output = [f64; 2], Error = &'static str>
+            + JacobianProduct
+            + TransposeJacobianProduct,
+    {
+        let mut problem = Problem::new(inner);
+        let x = vec![0.0];
+        let v = vec![3.0];
+        let u = [1.0, 2.0];
+        assert_eq!(problem.jacobian_product(&x, &v), Ok([3.0, 6.0]));
+        assert_eq!(problem.transpose_jacobian_product(&x, &u), Ok(vec![5.0]));
+
+        let mut residual = [0.0; 2];
+        let mut param = vec![0.0];
+        problem
+            .jacobian_product_into(&x, &v, &mut residual)
+            .unwrap();
+        problem
+            .transpose_jacobian_product_into(&x, &u, &mut param)
+            .unwrap();
+        assert_eq!(residual, [3.0, 6.0]);
+        assert_eq!(param, vec![5.0]);
+
+        let invalid = Vec::new();
+        assert_eq!(
+            problem.jacobian_product_into(&invalid, &v, &mut residual),
+            Err("product failed")
+        );
+        assert_eq!(
+            problem.transpose_jacobian_product_into(&invalid, &u, &mut param),
+            Err("transpose product failed")
+        );
+        let counts = problem.counts();
+        assert_eq!(counts.jacobian_product_evals, 3);
+        assert_eq!(counts.transpose_jacobian_product_evals, 3);
+        assert_eq!(counts.total_work(), 6);
+    }
+
+    #[test]
+    fn constraint_adapters_preserve_counted_jacobian_products() {
+        let constrained = || {
+            Constrained::new(
+                Products,
+                ConstraintSet::new().with_bounds(BoxBounds::new(
+                    Some(vec![-1.0]),
+                    Some(vec![1.0]),
+                )),
+            )
+        };
+        check_products(constrained());
+        check_products(SamplingDomain::new(constrained()));
+        check_products(RelaxedProblem {
+            problem: &constrained(),
+        });
     }
 }

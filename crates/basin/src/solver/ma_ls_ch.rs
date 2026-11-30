@@ -101,7 +101,7 @@ impl<LS, S, F> Default for ChainHistory<LS, S, F> {
 /// 6. **Aggregate, route failures, write back.** Per CONTRIBUTING.md
 ///    "Solver composition" rules:
 ///    - The shared problem wrapper counts every inner call in its original
-///      category; progress preserves all six categories.
+///      category; progress preserves all categories.
 ///    - Bubble `SolverFailed` (rule 3: failure routing); other
 ///      reasons (`MaxEvaluations`, operator tolerances) are clean stops.
 ///    - If the inner incumbent improves `costs[c_LS]`, write the improved

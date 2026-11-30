@@ -90,7 +90,7 @@ use crate::solver::de::De;
 /// [`Problem`] wrapper, so every inner cost / gradient / Jacobian /
 /// Hessian call bumps the same
 /// [`EvalCounts`](crate::core::problem::EvalCounts) as the outer's own
-/// evaluations. [`PopulationProgress`] preserves all six categories. Its
+/// evaluations. [`PopulationProgress`] preserves all categories. Its
 /// `cost_evals()` reader reports only cost calls, while `counts().total_work()`
 /// provides an explicit sum. Per-category budgets therefore agree with readers.
 ///

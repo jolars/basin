@@ -103,7 +103,7 @@ it does not store a persistent chain for each member. Each refinement
 initializes its own local run.
 
 Exact solver-and-state checkpoints retain the outer search, inner solver,
-progress, RNG, and all six evaluation categories. Fresh runs initialize the
+progress, RNG, and all evaluation categories. Fresh runs initialize the
 outer search again. With `serde`, serialization requires serializable
 constituent solvers and parameters; application hooks require an owned
 checkpoint.
