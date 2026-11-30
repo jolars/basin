@@ -91,6 +91,14 @@ whether to adopt the conditional changes below.
   Projected gradient descent offers explicit projected Armijo. See the
   [Basin 4.0 migration
   guide](web/src/guide/migrating-to-v4/index.md#line-searches).
+- [ ] **Let line-search wrappers narrow the step interval.** Let a wrapper
+  temporarily tighten the bounds on its existing `LineSearchContext` before
+  delegating, while preserving box feasibility checks and evaluation counts.
+  Exercise the capped Moré–Thuente adapters from EGObox and Stochastic RS.
+- [ ] **Expose COBYLA radius changes to stopping policies.** Prototype a
+  COBYLA-specific way for GlobalSearch to check objective improvement when
+  the radius changes without wrapping the whole solver. Keep the radius
+  owned by the solver.
 - [x] **Use authoritative counts for raw budgets.** Drive raw budgets from the
   problem wrapper's authoritative counts and make numeric inner budgets
   serializable. Document how legacy budget callers migrate. Retire
@@ -261,6 +269,14 @@ numerical work against analytic cases and reference implementations.
 
 ### Follow-up candidates
 
+- [ ] **Support structured solves in reflective least squares.** Use Vic3
+  Analyzer's block-arrowhead pricing problem to check that a structured solve
+  can retain reflection. Verify the near-box case and joint toy economy
+  against Vic3's existing Basin fork.
+- [ ] **Evaluate MossA's reflective least-squares optimizations.** Benchmark
+  QR compression for tall Jacobians and the other vendored optimizations
+  against stock Basin. Use the measured mixture and velocity calibration
+  fixtures to check runtime, fit quality, and the direct SVD fallback.
 - [x] **Expand Moré–Thuente trials that round to the starting point.** The line
   search grows the initial step within both step bounds and skips callbacks
   for trials that leave the parameter unchanged. BFGS now reaches the `1e-8`
