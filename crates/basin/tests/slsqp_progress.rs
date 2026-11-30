@@ -227,3 +227,71 @@ fn fresh_slsqp_rebuilds_diagnostics_and_reevaluates_progress() {
     assert_eq!(fresh.solver.constraint_violation(), Some(1.0));
     assert_eq!(fresh.solver.failure(), None);
 }
+
+#[test]
+fn qp_optimality_report_survives_repeated_boundary_checks() {
+    use basin::{
+        Executor, Measurement, Slsqp, Solver, Termination, TerminationStage,
+    };
+
+    let accuracy = 1e-8;
+    let result = Executor::from_start(
+        Equality,
+        Slsqp::new().with_absolute_accuracy_tolerance(accuracy),
+        vec![1.0, 0.0],
+    )
+    .run_with_solver()
+    .unwrap();
+    let expected = Termination::custom(
+        "slsqp.qp_optimality",
+        "The QP is consistent. Optimality = |g dot step| + sum |multiplier * residual|. Optimality and violation are each < accuracy, or exactly zero when accuracy is zero.",
+        vec![
+            Measurement {
+                name: "optimality".into(),
+                value: 0.0,
+            },
+            Measurement {
+                name: "violation".into(),
+                value: 0.0,
+            },
+            Measurement {
+                name: "accuracy".into(),
+                value: accuracy,
+            },
+        ],
+    );
+    assert_eq!(result.report.termination, expected);
+    assert_eq!(result.report.stage, TerminationStage::Boundary);
+    assert_eq!(result.report.iteration, 0);
+    for _ in 0..2 {
+        let stop = <Slsqp<f64, Vec<f64>> as Solver<Equality, _>>::terminate(
+            &result.solver,
+            &result.state,
+        );
+        assert_eq!(stop.as_ref(), Some(&expected));
+    }
+
+    #[cfg(feature = "serde")]
+    {
+        let report = result.report.clone();
+        let counts = result.counts;
+        let point = result.state.param().clone();
+        let checkpoint = result.into_checkpoint();
+        let bytes = postcard::to_allocvec(&checkpoint).unwrap();
+        let rebuilt = Executor::resume_from_checkpoint(
+            Equality,
+            postcard::from_bytes::<
+                basin::Checkpoint<
+                    Slsqp<f64, Vec<f64>>,
+                    SelectedFirstOrderState<Vec<f64>>,
+                >,
+            >(&bytes)
+            .unwrap(),
+        )
+        .run()
+        .unwrap();
+        assert_eq!(rebuilt.report, report);
+        assert_eq!(rebuilt.counts, counts);
+        assert_eq!(rebuilt.state.param(), &point);
+    }
+}

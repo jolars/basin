@@ -371,21 +371,16 @@ impl<V, F: Scalar> Cobyla<V, F> {
         &mut self,
         problem: &mut Problem<P>,
         state: &mut SelectedState<V, F>,
-        mut constraints: impl FnMut(
-            &mut Problem<P>,
-            &V,
-        ) -> Result<
-            Vec<F>,
-            ConstraintSolveError<P::Error>,
-        >,
     ) -> CobylaStep<F, ConstraintSolveError<P::Error>>
     where
-        P: CostFunction<Param = V, Output = F>,
-        V: Clone
-            + VectorLen
-            + std::ops::Index<usize, Output = F>
-            + std::ops::IndexMut<usize, Output = F>,
+        P: CostFunction<Param = V, Output = F> + crate::Constraints,
+        P::Set: CobylaSet<P, V, F>,
+        V: Clone + VectorLen + std::ops::IndexMut<usize, Output = F>,
     {
+        let layout = self
+            .layout
+            .as_ref()
+            .expect("Cobyla::init prepares the constraint layout");
         let work = self
             .work
             .as_mut()
@@ -403,7 +398,7 @@ impl<V, F: Scalar> Cobyla<V, F> {
             > {
                 fill_into(param, slice);
                 let f = problem.cost(param)?;
-                let c = constraints(problem, param)?;
+                let c = P::Set::values(problem, param, layout)?;
                 if c.len() != m {
                     return Err(invalid(ConstraintError::LayoutChanged));
                 }
@@ -477,15 +472,7 @@ where
         problem: &mut Problem<P>,
         state: &mut SelectedState<V, F>,
     ) -> Result<crate::SolverStep<F>, Self::Error> {
-        let layout = self
-            .layout
-            .take()
-            .expect("Cobyla::init prepares the constraint layout");
-        let result = self.next_iter_with(problem, state, |p, x| {
-            P::Set::values(p, x, &layout)
-        });
-        self.layout = Some(layout);
-        result
+        self.next_iter_with(problem, state)
     }
     fn terminate(
         &self,

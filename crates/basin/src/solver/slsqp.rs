@@ -258,6 +258,73 @@ impl<V: Clone, F: Scalar> InitialState<V> for Slsqp<F, V> {
     }
 }
 
+// Keep QP evidence inline until the executor asks for the owned report.
+#[derive(Clone, Debug)]
+enum StopEvidence<F: Scalar> {
+    QpOptimality {
+        optimality: F,
+        violation: F,
+        accuracy: F,
+    },
+    Report(Termination<F>),
+}
+
+impl<F: Scalar> StopEvidence<F> {
+    fn report(&self) -> Termination<F> {
+        let (optimality, violation, accuracy) = match *self {
+            Self::QpOptimality {
+                optimality,
+                violation,
+                accuracy,
+            } => (optimality, violation, accuracy),
+            Self::Report(ref report) => return report.clone(),
+        };
+        Termination::custom(
+            "slsqp.qp_optimality",
+            "The QP is consistent. Optimality = |g dot step| + sum |multiplier * residual|. Optimality and violation are each < accuracy, or exactly zero when accuracy is zero.",
+            vec![
+                crate::Measurement {
+                    name: "optimality".into(),
+                    value: optimality,
+                },
+                crate::Measurement {
+                    name: "violation".into(),
+                    value: violation,
+                },
+                crate::Measurement {
+                    name: "accuracy".into(),
+                    value: accuracy,
+                },
+            ],
+        )
+    }
+}
+
+// Checkpoints still encode this field as a Termination.
+#[cfg(feature = "serde")]
+impl<F: Scalar + serde::Serialize> serde::Serialize for StopEvidence<F> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Report(report) => report.serialize(serializer),
+            _ => self.report().serialize(serializer),
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, F: Scalar + serde::Deserialize<'de>> serde::Deserialize<'de>
+    for StopEvidence<F>
+{
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        Termination::deserialize(deserializer).map(Self::Report)
+    }
+}
+
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 struct Work<F: Scalar> {
@@ -285,7 +352,7 @@ struct Work<F: Scalar> {
     last_change: Option<F>,
     last_step: Option<F>,
     converged: bool,
-    convergence: Option<Termination<F>>,
+    convergence: Option<StopEvidence<F>>,
     failure: Option<SlsqpFailure>,
     stationarity: Option<F>,
     complementarity: Option<F>,
@@ -494,7 +561,7 @@ impl<F: Scalar> Work<F> {
                 below(self.violation(), Some(accuracy.unwrap_or_else(F::zero)));
             self.converged = accuracy.is_some() && feasible;
             self.convergence = self.converged.then(|| {
-                Termination::custom(
+                StopEvidence::Report(Termination::custom(
                     "slsqp.fixed_feasible",
                     "All parameters are fixed. Violation < accuracy, or violation == accuracy == 0.",
                     vec![
@@ -507,7 +574,7 @@ impl<F: Scalar> Work<F> {
                             value: accuracy.unwrap(),
                         },
                     ],
-                )
+                ))
             });
             if !feasible {
                 self.failure = Some(SlsqpFailure::IncompatibleConstraints);
@@ -579,24 +646,11 @@ impl<F: Scalar> Work<F> {
                 && below(self.violation(), accuracy)
             {
                 self.converged = true;
-                self.convergence = Some(Termination::custom(
-                    "slsqp.qp_optimality",
-                    "The QP is consistent. Optimality = |g dot step| + sum |multiplier * residual|. Optimality and violation are each < accuracy, or exactly zero when accuracy is zero.",
-                    vec![
-                        crate::Measurement {
-                            name: "optimality".into(),
-                            value: optimality,
-                        },
-                        crate::Measurement {
-                            name: "violation".into(),
-                            value: self.violation(),
-                        },
-                        crate::Measurement {
-                            name: "accuracy".into(),
-                            value: accuracy.unwrap(),
-                        },
-                    ],
-                ));
+                self.convergence = Some(StopEvidence::QpOptimality {
+                    optimality,
+                    violation: self.violation(),
+                    accuracy: accuracy.unwrap(),
+                });
                 return;
             }
             self.derivative = gs - self.weighted_violation() * slack_factor;
@@ -662,7 +716,9 @@ impl<F: Scalar> Work<F> {
                 && below(self.violation(), relaxed)
                 && (self.last_change.is_some_and(|v| below(v, relaxed))
                     || self.last_step.is_some_and(|v| below(v, relaxed)));
-            self.convergence = self.change_convergence(relaxed, true);
+            self.convergence = self
+                .change_convergence(relaxed, true)
+                .map(StopEvidence::Report);
             if !self.converged {
                 self.failure = Some(SlsqpFailure::NonDescentDirection);
             }
@@ -1060,7 +1116,9 @@ where
             && below(work.violation(), self.accuracy)
             && (below((cost - old_cost).abs(), self.accuracy)
                 || below(step_norm, self.accuracy));
-        work.convergence = work.change_convergence(self.accuracy, false);
+        work.convergence = work
+            .change_convergence(self.accuracy, false)
+            .map(StopEvidence::Report);
         if !work.converged
             && (work.factor.update(
                 &work.direction,
@@ -1093,6 +1151,7 @@ where
         self.work
             .as_ref()
             .filter(|w| w.converged)
-            .and_then(|w| w.convergence.clone())
+            .and_then(|w| w.convergence.as_ref())
+            .map(StopEvidence::report)
     }
 }
