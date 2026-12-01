@@ -98,11 +98,11 @@ whether to adopt the conditional changes below.
   retained evaluations, and counts.
 - [x] **Expose COBYLA radius changes to stopping policies.** GlobalSearch can
   use `Executor::stop_when_solver` with a plain `Cobyla` solver and keep the
-  previous `rho` in its stopping closure.
-  On the constrained quadratic, the hook matched the wrapper's selected
-  point, objective, violation, and counts. The relative tolerance stopped at
-  iteration 30 with 39 objective calls. Setting the absolute tolerance to 10
-  stopped at iteration 6 with 10 objective calls in both versions.
+  previous `rho` in its stopping closure. On the constrained quadratic, the
+  hook matched the wrapper's selected point, objective, violation, and
+  counts. The relative tolerance stopped at iteration 30 with 39 objective
+  calls. Setting the absolute tolerance to 10 stopped at iteration 6 with 10
+  objective calls in both versions.
 - [x] **Use authoritative counts for raw budgets.** Drive raw budgets from the
   problem wrapper's authoritative counts and make numeric inner budgets
   serializable. Document how legacy budget callers migrate. Retire
@@ -184,6 +184,112 @@ catalog](https://docs.scipy.org/doc/scipy/reference/optimize.html). Favor
 capabilities that help downstream integrations. Preserve Basin 1.x APIs and
 behavior, the default WASM build, and honest backend support. Validate new
 numerical work against analytic cases and reference implementations.
+
+### Default stopping criteria for local solvers
+
+Investigate each solver independently. Compare the current Basin default, the
+three linked peer defaults applied to Basin, and both curated candidates. Use
+the same starts, backend, and executor budgets. Compare termination reasons,
+objective and solution error, stationarity, and evaluation counts in `f32` and
+`f64`. Include exact and nearly stationary starts, ill-conditioned problems, and
+rescaled objectives. Keep the chosen test configurable and document any change
+to the default.
+
+For the curated candidates, let `s` be the stationarity measure named in the
+item, `s0` its value at the initial iterate, and `ε` the scalar type's machine
+epsilon:
+
+1. Absolute only. Stop at `s <= a`, where `a = max(1e-8, 32ε)`.
+2. Absolute or relative to the initial iterate. Stop at
+   `s <= max(a, 1e-6 * s0)`. Include a large initial gradient to check for
+   premature convergence.
+
+- [ ] **Set a default stationarity test for `Bfgs`.** Use the gradient infinity
+  norm for both curated bounds. Check stationarity before the line search,
+  including at the initial point.
+  - SciPy BFGS uses a gradient infinity-norm tolerance of `1e-5`. [SciPy
+    source](https://raw.githubusercontent.com/scipy/scipy/main/scipy/optimize/_optimize.py)
+  - Optim.jl BFGS uses a gradient infinity-norm tolerance of `1e-8`. [Optim.jl
+    options](https://julianlsolvers.github.io/Optim.jl/stable/user/config/#Termination)
+  - R `optim(method = "BFGS")` uses an objective-improvement threshold of
+    `reltol * (abs(f_prev) + reltol)`, with `reltol = sqrt(ε_f64)`. [R objective
+    tolerance](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/optim.html)
+
+- [ ] **Set a default stationarity test for unbounded `Lbfgs`.** Use the
+  Euclidean gradient norm for both curated bounds. Check stationarity before
+  the line search and verify the bounded modes retain their defaults.
+  - Argmin L-BFGS stops when the Euclidean gradient norm is below `sqrt(ε)` or
+    absolute accepted cost change is below `ε`. [Argmin
+    source](https://docs.rs/argmin/latest/src/argmin/solver/quasinewton/lbfgs.rs.html)
+  - libLBFGS scales its Euclidean gradient threshold by the parameter norm,
+    using `1e-5 * max(1, norm2(x))`. [libLBFGS
+    parameters](https://github.com/chokkan/liblbfgs/blob/master/include/lbfgs.h)
+  - Optim.jl L-BFGS uses a gradient infinity-norm tolerance of `1e-8`. [Optim.jl
+    options](https://julianlsolvers.github.io/Optim.jl/stable/user/config/#Termination)
+
+- [ ] **Set a positive default stationarity tolerance for `NonlinearCg`.** Use
+  the gradient infinity norm for both curated bounds. Compare how often the
+  solver reaches its steepest-descent retry near a stationary point.
+  - SciPy CG uses a gradient infinity-norm tolerance of `1e-5`. [SciPy
+    source](https://raw.githubusercontent.com/scipy/scipy/main/scipy/optimize/_optimize.py)
+  - Optim.jl conjugate gradient uses a gradient infinity-norm tolerance of
+    `1e-8`. [Optim.jl
+    options](https://julianlsolvers.github.io/Optim.jl/stable/user/config/#Termination)
+  - PETSc TAO CG tests the Euclidean gradient norm and the norm divided by
+    `abs(f)` when the objective is nonzero. Both tolerances default to `1e-8` in
+    double precision and `1e-5` in single precision. [TAO CG
+    source](https://petsc.org/main/src/tao/unconstrained/impls/cg/taocg.c.html)
+    [TAO convergence
+    defaults](https://petsc.org/main/src/tao/interface/taosolver.c.html)
+
+- [ ] **Set a positive default stationarity tolerance for `TrustRegion`.** Use
+  the Euclidean gradient norm for both curated bounds. Cover exact-Hessian,
+  matrix-free, and Gauss–Newton modes. Keep the outer gradient check
+  separate from subproblem stopping.
+  - SciPy's trust-region Newton driver uses a Euclidean gradient tolerance of
+    `1e-4`. [SciPy
+    source](https://raw.githubusercontent.com/scipy/scipy/main/scipy/optimize/_trustregion.py)
+  - Optim.jl's trust-region Newton solver uses the common gradient infinity-norm
+    tolerance of `1e-8`. [Optim.jl
+    options](https://julianlsolvers.github.io/Optim.jl/stable/user/config/#Termination)
+  - MATLAB `fminunc` trust-region uses an absolute gradient infinity-norm
+    tolerance of `1e-6`. Compare that test in isolation. [MATLAB fminunc
+    options](https://www.mathworks.com/help/optim/ug/fminunc.html) [MATLAB
+    tolerance
+    details](https://www.mathworks.com/help/optim/ug/tolerance-details.html)
+
+- [ ] **Set a default stationarity test for `GradientDescent`.** Use the full
+  gradient infinity norm for both curated bounds. Cover fixed steps, line
+  searches, and momentum.
+  - Optim.jl gradient descent uses a gradient infinity-norm tolerance of `1e-8`.
+    [Optim.jl
+    options](https://julianlsolvers.github.io/Optim.jl/stable/user/config/#Termination)
+  - JAXopt gradient descent uses `1e-3` on its Euclidean update residual divided
+    by the solver's reported step size. [JAXopt
+    defaults](https://jaxopt.github.io/stable/_autosummary/jaxopt.GradientDescent.html)
+    [Residual
+    implementation](https://github.com/google/jaxopt/blob/main/jaxopt/_src/proximal_gradient.py)
+  - Ceres's general gradient solver provides a related stationarity reference.
+    For unconstrained Euclidean parameters its gradient infinity-norm tolerance
+    is `1e-10`. Compare that test in isolation. [Ceres gradient solver
+    options](https://ceres-solver.readthedocs.io/latest/gradient_solver.html)
+
+- [ ] **Set a default stationarity test for `ProjectedGradientDescent`.** Use
+  `norm_inf(x - project(x - g))` for both curated bounds. Include interior
+  solutions and bound optima with a nonzero raw gradient.
+  - R BB's spectral projected gradient solver uses `1e-5` for the
+    projected-gradient infinity norm and `1e-10` for absolute objective change.
+    [BB package
+    manual](https://stat.ethz.ch/CRAN/web/packages/BB/BB.pdf#page=20)
+  - JAXopt projected gradient uses `1e-3` on its Euclidean projected update
+    residual divided by the solver's reported step size. [JAXopt
+    defaults](https://jaxopt.github.io/stable/_autosummary/jaxopt.ProjectedGradient.html)
+    [Residual
+    implementation](https://github.com/google/jaxopt/blob/main/jaxopt/_src/proximal_gradient.py)
+  - Ceres's bound-constrained least-squares solver provides a related reference.
+    Its unit-step projected-gradient infinity-norm tolerance is `1e-10`. Compare
+    that test in isolation. [Ceres least-squares
+    options](https://ceres-solver.readthedocs.io/latest/nnls_solving.html)
 
 ### Priority additions
 
@@ -274,11 +380,11 @@ numerical work against analytic cases and reference implementations.
 ### Follow-up candidates
 
 - [ ] **Support structured solves in reflective least squares.** Use Vic3
-  Analyzer's block-arrowhead pricing problem to check that a structured solve
-  can retain reflection. Verify the near-box case and joint toy economy
-  against Vic3's existing Basin fork.
-- [ ] **Evaluate MossA's reflective least-squares optimizations.** Benchmark
-  QR compression for tall Jacobians and the other vendored optimizations
+  Analyzer's block-arrowhead pricing problem to check that a structured
+  solve can retain reflection. Verify the near-box case and joint toy
+  economy against Vic3's existing Basin fork.
+- [ ] **Evaluate MossA's reflective least-squares optimizations.** Benchmark QR
+  compression for tall Jacobians and the other vendored optimizations
   against stock Basin. Use the measured mixture and velocity calibration
   fixtures to check runtime, fit quality, and the direct SVD fallback.
 - [x] **Expand Moré–Thuente trials that round to the starting point.** The line
