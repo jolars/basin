@@ -101,7 +101,8 @@ fn basin_solve(problem: &Workload, n: usize, samples: &mut Samples) -> String {
             .stpmin(f64::EPSILON.sqrt())
             .stpmax(1e10),
     )
-    .with_initial_inverse_hessian_initializer(UnscaledIdentity);
+    .with_initial_inverse_hessian_initializer(UnscaledIdentity)
+    .with_absolute_gradient_infinity_tolerance(None);
     let mut stepper = Executor::new(
         problem,
         solver,

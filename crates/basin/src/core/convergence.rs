@@ -144,6 +144,8 @@ mod sealed {
 /// Implementation detail of the fixed convergence slots.
 #[doc(hidden)]
 pub trait Check<P, S: State>: sealed::Sealed {
+    const OVERRIDES_DEFAULT_GRADIENT: bool = false;
+
     fn reset(&mut self);
     fn invalidate_cache(&mut self) {}
     fn check(
@@ -195,6 +197,8 @@ where
     S: GradientState<Float = F>,
     S::Param: NormSquared<F>,
 {
+    const OVERRIDES_DEFAULT_GRADIENT: bool = true;
+
     fn reset(&mut self) {
         if let Some(c) = &mut self.relative {
             c.initial_norm = None;
@@ -205,6 +209,9 @@ where
         _: &Problem<P>,
         state: &S,
     ) -> Option<Termination<S::Float>> {
+        if self.absolute.is_none() && self.relative.is_none() {
+            return None;
+        }
         let norm = state.gradient()?.norm_l2();
         if !norm.is_finite() {
             return None;
@@ -272,6 +279,60 @@ fn gradient_termination<F: Scalar>(
         ))
     };
     Some(termination)
+}
+
+pub(crate) fn gradient_infinity_termination<F: Scalar>(
+    value: F,
+    bound: F,
+) -> Option<Termination<F>> {
+    (value.is_finite() && value <= bound).then(|| {
+        Termination::upper_bound(
+            ConvergenceTest::AbsoluteGradientInfinity,
+            value,
+            bound,
+            bound,
+            None,
+        )
+    })
+}
+
+/// Fixed gradient infinity-norm setting for BFGS.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct GradientInfinityCheck<F: Scalar = f64> {
+    tolerance: Option<F>,
+}
+
+impl<F: Scalar> From<GradientInfinityCheck<F>> for GradientChecks<F> {
+    fn from(_: GradientInfinityCheck<F>) -> Self {
+        Self::from(())
+    }
+}
+
+impl<F: Scalar> sealed::Sealed for GradientInfinityCheck<F> {}
+
+impl<P, S, F> Check<P, S> for GradientInfinityCheck<F>
+where
+    S: GradientState<Float = F>,
+    S::Param: NormInfinity<F>,
+    F: Scalar,
+{
+    const OVERRIDES_DEFAULT_GRADIENT: bool = true;
+
+    fn reset(&mut self) {}
+
+    fn check(&mut self, _: &Problem<P>, state: &S) -> Option<Termination<F>> {
+        let bound = self.tolerance?;
+        if !state.current_record()?.cost?.is_finite() {
+            return None;
+        }
+        let stop = gradient_infinity_termination(
+            state.gradient()?.norm_infinity(),
+            bound,
+        )?;
+        state.param().norm_infinity().is_finite().then_some(stop)
+    }
 }
 
 /// Fixed projected-gradient setting; bounds come from the current problem.
@@ -824,7 +885,12 @@ where
                 None
             },
             self.simplex.check(problem, state),
-            self.solver.check_convergence(problem, state),
+            if G::OVERRIDES_DEFAULT_GRADIENT {
+                self.solver
+                    .check_convergence_with_gradient_override(problem, state)
+            } else {
+                self.solver.check_convergence(problem, state)
+            },
         ];
         checks.into_iter().flatten().reduce(Termination::merge)
     }

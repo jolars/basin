@@ -32,6 +32,66 @@ impl Gradient for Sphere {
 }
 
 #[test]
+fn bfgs_checks_default_stationarity_at_the_initial_boundary() {
+    let result = Executor::from_start(Sphere, Bfgs::new(), vec![4e-9; 2])
+        .max_iter(2)
+        .run()
+        .unwrap();
+    assert_eq!(result.iter(), 0);
+    assert_eq!(result.report.stage, basin::TerminationStage::Boundary);
+    assert!(result.report.termination.is_converged());
+    assert_eq!(result.counts.cost_evals, 1);
+    assert_eq!(result.counts.gradient_evals, 1);
+}
+
+#[test]
+fn bfgs_gradient_settings_override_the_default() {
+    let start = vec![4e-9; 2];
+    let result = Executor::from_start(
+        Sphere,
+        Bfgs::new()
+            .with_absolute_cost_change_tolerance(0.0)
+            .with_absolute_gradient_infinity_tolerance(0.0),
+        start.clone(),
+    )
+    .max_iter(3)
+    .run()
+    .unwrap();
+    assert_eq!(result.iter(), 1);
+    assert!(result.report.termination.is_converged());
+
+    let result = Executor::from_start(
+        Sphere,
+        Bfgs::new().with_absolute_gradient_infinity_tolerance(None),
+        start.clone(),
+    )
+    .max_iter(3)
+    .run()
+    .unwrap();
+    assert_eq!(result.iter(), 1);
+    assert_eq!(
+        result.report.code(),
+        basin::TerminationCode::NumericalNoProgress
+    );
+
+    let result = Executor::from_start(
+        Sphere,
+        Bfgs::new().with_absolute_gradient_tolerance(1e-8),
+        start,
+    )
+    .max_iter(3)
+    .run()
+    .unwrap();
+    // Both components meet the infinity bound, but their Euclidean norm
+    // requires an iteration under the explicitly configured check.
+    assert_eq!(result.iter(), 1);
+    assert_eq!(
+        result.report.code(),
+        basin::TerminationCode::GradientTolerance
+    );
+}
+
+#[test]
 fn executor_results_expose_checked_incumbents() {
     let run =
         |x| Executor::from_start(Sphere, Bfgs::new(), vec![x]).max_iter(0);

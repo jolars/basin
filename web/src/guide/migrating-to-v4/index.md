@@ -1,5 +1,16 @@
 # Migrating to Basin 4.0
 
+## BFGS default stationarity
+
+`Bfgs` now checks the gradient infinity norm before each line search,
+including at the starting point. The threshold is `1e-8` with `f64` and
+`1e-6` with `f32`.
+
+Use `.with_absolute_gradient_infinity_tolerance(None)` to restore runs
+without a gradient stop, or pass a different threshold. Explicit
+Euclidean gradient tolerances keep their existing meaning and replace
+the default check.
+
 ## Checkpoint and snapshot names
 
   | Use                                                  | Basin 3.x                | Basin 4.0             |

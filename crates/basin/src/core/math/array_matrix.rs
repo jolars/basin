@@ -12,6 +12,10 @@ use std::array::from_fn;
 
 impl<F: Scalar, const N: usize> DenseBackend<F> for [F; N] {
     type Matrix = [[F; N]; N];
+
+    fn dense_norm_infinity(&self) -> Option<F> {
+        Some(super::NormInfinity::norm_infinity(self))
+    }
 }
 
 impl<F: Scalar, const N: usize> SquareMatrixFromFn<F> for [[F; N]; N] {

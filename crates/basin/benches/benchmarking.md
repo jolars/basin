@@ -76,6 +76,69 @@ in `competitor-bench` or an isolated investigation workspace. Profile the actual
 production implementation; avoid a copied kernel that can drift from it, and do
 not expose private internals as new public API solely for a probe.
 
+## BFGS stationarity
+
+The comparison applies the SciPy and Optim.jl gradient thresholds, R's
+objective-change threshold, and the two curated gradient thresholds to
+Basin BFGS on `Vec<f32>` and `Vec<f64>`. It includes the current Basin default
+and the previous behavior with no stationarity check.
+Every run uses the default Wolfe search, analytic gradients, and matching
+starts and budgets. The diagnostic pass verifies that each rule follows the
+baseline trajectory until it stops.
+
+```sh
+cargo test --locked -p competitor-bench --bin verify_bfgs_stopping
+cargo build --locked --release -p competitor-bench --bin verify_bfgs_stopping
+target/release/verify_bfgs_stopping
+target/release/verify_bfgs_stopping --timing
+```
+
+The diagnostic CSV records termination, objective and gradient counts, and
+independent accuracy at the final point. The target allows relative parameter
+error up to `2e-5` in `f32` and `1e-7` in `f64`, with an unscaled objective
+gap up to the square of that limit times the larger of one and the initial
+unscaled gap. Target counts refer to the first published point that meets
+both limits. The timing CSV contains 21 batches per case and rule. Batches
+rotate their order and time fresh executor runs without diagnostics. Batch
+samples are in nanoseconds per solve. Ratios pair batches against Basin for
+the same case and precision with the stationarity check disabled. The
+`f64` epsilon-based absolute rule shares the Optim.jl measurement because
+both use `1e-8`.
+
+The [diagnostic results](../../competitor-bench/results/bfgs_stopping/diagnostics.csv)
+and [timing samples](../../competitor-bench/results/bfgs_stopping/timing.csv)
+use Basin at `8dafe9f` with the BFGS default change, the workspace lockfile,
+and Rust 1.89.0 with the workspace release profile. Timing ran on an Intel
+Core Ultra 7 155U pinned to logical CPU 7.
+
+| Rule | `f32` targets met | `f64` targets met | Converged at exact seed |
+| ---- | ----------------- | ----------------- | ----------------------- |
+| Basin without a stationarity check | 9/9 | 9/9 | No |
+| Basin default | 9/9 | 8/9 | Yes |
+| SciPy | 8/9 | 5/9 | Yes |
+| Optim.jl | 9/9 | 8/9 | Yes |
+| R objective change | 8/9 | 8/9 | No |
+| Epsilon-based absolute | 8/9 | 8/9 | Yes |
+| Absolute or initial-relative | 7/9 | 3/9 | Yes |
+
+The adopted infinity-norm thresholds are `1e-6` in `f32` and `1e-8` in `f64`.
+On Rosenbrock scaled by `2^-10`, the `f32` threshold reached relative parameter
+error `1.65e-5`, within the `2e-5` target. The `f64` threshold stopped one
+objective and one gradient evaluation before the target, at relative
+parameter error `5.69e-7`. The initial-relative rule stopped after one
+iteration on the ill-conditioned quadratic, where the second coordinate
+was still near one in both
+precisions. The added constant on Rosenbrock caused the R rule to stop
+outside the target in both precisions. Without a stationarity check, Basin
+reported numerical no progress in all 18 runs and met all 18 targets.
+
+On the 32-D diagonal quadratic, the new default passed
+both targets. It reduced objective and gradient counts from 67 and 63 to
+44 and 40 in `f32`, and from 161 and 157 to 49 and 45 in `f64`. Its median
+paired time ratios to the previous behavior were 0.31 and 0.23,
+respectively. On unscaled Rosenbrock it saved zero evaluations in `f32`
+and two per kind in `f64`.
+
 ## CMA-ES refresh adoption
 
 The Basin 4.0 default remains one generation. In the initial sweep, the

@@ -229,6 +229,47 @@ cost_setters!([V,I,T,A,F:Scalar,H:HookMode] BasinHopping<I,V,F,T,A,H>, [I: crate
 step_setters!([V,I,T,A,F:Scalar,H:HookMode] BasinHopping<I,V,F,T,A,H>, [I: crate::WarmStart<V>]);
 gradient_setters!([L, V, F: Scalar] GradientDescent<L, V, F>, []);
 gradient_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, [V: crate::DenseBackend<F>]);
+
+impl<V: crate::DenseBackend<F>, F: Scalar, M, L, I> Bfgs<V, F, M, L, I> {
+    /// Set the absolute gradient infinity-norm tolerance. `None` disables the
+    /// check and zero requests exact stationarity.
+    pub fn with_absolute_gradient_infinity_tolerance(
+        self,
+        value: impl Into<Option<F>>,
+    ) -> ConfiguredSolver<Self, GradientInfinityCheck<F>> {
+        ConfiguredSolver::new(self)
+            .with_absolute_gradient_infinity_tolerance(value)
+    }
+}
+
+impl<CG, CX, CC, CT, V: crate::DenseBackend<F>, F: Scalar, M, L, I>
+    ConfiguredSolver<Bfgs<V, F, M, L, I>, CG, CX, CC, CT>
+{
+    /// Replace the gradient settings with an absolute infinity-norm tolerance.
+    /// `None` disables the check and zero requests exact stationarity.
+    #[allow(clippy::type_complexity)] // Preserve the other configured criteria.
+    pub fn with_absolute_gradient_infinity_tolerance(
+        self,
+        value: impl Into<Option<F>>,
+    ) -> ConfiguredSolver<
+        Bfgs<V, F, M, L, I>,
+        GradientInfinityCheck<F>,
+        CX,
+        CC,
+        CT,
+    > {
+        ConfiguredSolver {
+            solver: self.solver,
+            gradient: GradientInfinityCheck {
+                tolerance: optional_tolerance(value),
+            },
+            step: self.step,
+            cost: self.cost,
+            simplex: self.simplex,
+        }
+    }
+}
+
 gradient_setters!([V,L,F:Scalar] Lbfgs<V,F,crate::solver::lbfgs::Unbounded,L>, []);
 gradient_setters!([Sub,F:Scalar,Mode,W] TrustRegion<Sub,F,Mode,W>, []);
 gradient_setters!([F:Scalar] BrentDerivative<F>, []);

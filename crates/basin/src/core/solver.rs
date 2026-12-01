@@ -213,6 +213,19 @@ pub trait Solver<P, S: State> {
         self.terminate(state)
     }
 
+    /// Check native convergence when the caller supplied a gradient rule.
+    ///
+    /// Solvers with a default gradient test can suppress it here while
+    /// retaining their other native tests.
+    #[doc(hidden)]
+    fn check_convergence_with_gradient_override(
+        &mut self,
+        problem: &Problem<P>,
+        state: &S,
+    ) -> Option<Termination<S::Float>> {
+        self.check_convergence(problem, state)
+    }
+
     /// Optional pre-iteration solver-specific termination test.
     ///
     /// Called after [`RunControl`](crate::RunControl) checks but before each [`next_iter`](Self::next_iter) (including

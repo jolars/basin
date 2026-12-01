@@ -352,6 +352,10 @@ impl<F: Scalar> super::DenseMatrixFromFn<F> for Vec<F> {
 
 impl<F: Scalar> super::DenseBackend<F> for Vec<F> {
     type Matrix = super::DenseMatrix<F>;
+
+    fn dense_norm_infinity(&self) -> Option<F> {
+        Some(super::NormInfinity::norm_infinity(self))
+    }
 }
 
 #[cfg(test)]

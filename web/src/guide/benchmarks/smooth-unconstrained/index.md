@@ -53,7 +53,7 @@ an initial trial step of 1, and step bounds $[\sqrt{\epsilon},10^{10}]$, where
 $\epsilon$ is `f64` machine epsilon. Basin caps each search at 20 evaluations;
 argmin exposes no equivalent cap. Both seek $f \le 10^{-10}$ with a
 {{ data.iterations }}-iteration safety cap. Argmin's optional gradient and
-cost-change stops are zeroed; Basin BFGS has no such optional stops.
+cost-change stops are zeroed, and Basin's gradient stop is disabled.
 
 <CompetitorFigure solver="bfgs" problem="rosenbrock" />
 

@@ -202,6 +202,10 @@ where
 
 impl<F: Scalar, const N: usize> super::DenseBackend<F> for SVector<F, N> {
     type Matrix = SMatrix<F, N, N>;
+
+    fn dense_norm_infinity(&self) -> Option<F> {
+        Some(super::NormInfinity::norm_infinity(self))
+    }
 }
 
 impl<F: Scalar, const N: usize> super::SquareMatrixFromFn<F>
@@ -1280,6 +1284,10 @@ impl<F: Scalar, R: Dim, C: Dim, S: StorageMut<F, R, C>>
 
 impl<F: Scalar> super::DenseBackend<F> for nalgebra::DVector<F> {
     type Matrix = nalgebra::DMatrix<F>;
+
+    fn dense_norm_infinity(&self) -> Option<F> {
+        Some(super::NormInfinity::norm_infinity(self))
+    }
 }
 
 impl<V, F> super::MatVecInto<V, F> for nalgebra::DMatrix<F>

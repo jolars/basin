@@ -204,9 +204,10 @@ epsilon:
    `s <= max(a, 1e-6 * s0)`. Include a large initial gradient to check for
    premature convergence.
 
-- [ ] **Set a default stationarity test for `Bfgs`.** Use the gradient infinity
-  norm for both curated bounds. Check stationarity before the line search,
-  including at the initial point.
+- [x] **Set a default stationarity test for `Bfgs`.** The adopted gradient
+  infinity-norm thresholds are `1e-8` in `f64` and `1e-6` in `f32`.
+  See the [benchmark results](crates/basin/benches/benchmarking.md#bfgs-stationarity).
+  The check runs before the line search, including at the initial point.
   - SciPy BFGS uses a gradient infinity-norm tolerance of `1e-5`. [SciPy
     source](https://raw.githubusercontent.com/scipy/scipy/main/scipy/optimize/_optimize.py)
   - Optim.jl BFGS uses a gradient infinity-norm tolerance of `1e-8`. [Optim.jl

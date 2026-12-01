@@ -25,6 +25,13 @@ pub use initial_inverse_hessian::{
 /// which is what guarantees `yᵀs > 0` so each update preserves positive
 /// definiteness).
 ///
+/// Before the first line search and at each subsequent iteration boundary,
+/// BFGS stops when the gradient infinity norm is at most `1e-6` for `f32`
+/// or `1e-8` for `f64`. Use
+/// [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance)
+/// to change or disable this threshold. The explicit Euclidean gradient
+/// tolerance setters also replace the default test.
+///
 /// By default, each fresh solve starts with `H = I`. Immediately before the
 /// first accepted curvature update, we rescale `H ← (sᵀy / yᵀy)·I`
 /// (Nocedal & Wright (6.20)), improving convergence on poorly scaled problems.
@@ -51,6 +58,8 @@ pub use initial_inverse_hessian::{
 /// stays backend-generic. Fixed seeds additionally require `M: Clone +
 /// MatrixIndex<F>`; closure initializers require `M: MatrixIndex<F>`, but
 /// not `Clone`. These optional requirements do not affect the default seed.
+/// Custom vector backends can enable the default stationarity check by
+/// implementing [`DenseBackend::dense_norm_infinity`].
 ///
 /// # Examples
 ///
@@ -263,6 +272,38 @@ where
         + GeneralRankOneUpdate<V, F>,
 {
     type Error = P::Error;
+
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        let (param, cost, gradient) = state.current()?;
+        let value = gradient.dense_norm_infinity()?;
+        let bound =
+            if std::any::TypeId::of::<F>() == std::any::TypeId::of::<f32>() {
+                1e-6
+            } else {
+                1e-8
+            };
+        let bound = F::from_f64(bound).unwrap();
+        if !(cost.is_finite()
+            && value.is_finite()
+            && value <= bound
+            && param.dense_norm_infinity()?.is_finite())
+        {
+            return None;
+        }
+        crate::core::convergence::gradient_infinity_termination(value, bound)
+    }
+
+    fn check_convergence_with_gradient_override(
+        &mut self,
+        _: &Problem<P>,
+        _: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        None
+    }
 
     fn init(
         &mut self,
