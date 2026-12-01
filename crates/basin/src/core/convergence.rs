@@ -7,11 +7,11 @@
 pub mod native;
 use crate::core::constraint::evaluation::BoxProblem;
 pub use native::{NativeConvergenceDiagnostics, NativeConvergenceTest};
+use std::ops::Index;
 
 use super::inner::{InitialState, WarmStart};
 use super::math::{
-    ClampInPlace, NormInfinity, NormSquared, Scalar, ScaledAdd, VectorIndex,
-    VectorLen,
+    NormInfinity, NormSquared, Scalar, ScaledAdd, VectorIndex, VectorLen,
 };
 use super::problem::Problem;
 use super::solver::Solver;
@@ -356,6 +356,38 @@ where
     }
 }
 
+/// Infinity norm of the unit-step projected gradient at a feasible point.
+/// Uses the componentwise calculation from L-BFGS-B's `projgr`.
+pub(crate) fn projected_gradient_norm<V, F>(
+    x: &V,
+    gradient: &V,
+    lower: &V,
+    upper: &V,
+    dimension: usize,
+) -> F
+where
+    V: Index<usize, Output = F> + ?Sized,
+    F: Scalar,
+{
+    let mut norm = F::zero();
+    for i in 0..dimension {
+        let point = x[i];
+        let g = gradient[i];
+        if !point.is_finite() || !g.is_finite() {
+            return F::infinity();
+        }
+        // Clip the gradient to the distance to the bound in the descent
+        // direction. Forming x - g first can round a small gradient away.
+        let component = if g < F::zero() {
+            g.max(point - upper[i])
+        } else {
+            g.min(point - lower[i])
+        };
+        norm = norm.max(component.abs());
+    }
+    norm
+}
+
 /// Fixed projected-gradient setting; bounds come from the current problem.
 #[doc(hidden)]
 #[derive(Clone, Debug)]
@@ -374,7 +406,7 @@ where
     F: Scalar,
     S: GradientState<Float = F>,
     P: BoxProblem<Param = S::Param>,
-    S::Param: Clone + ScaledAdd<F> + ClampInPlace + NormInfinity<F>,
+    S::Param: VectorLen + Index<usize, Output = F>,
 {
     fn reset(&mut self) {}
     fn check(
@@ -384,14 +416,10 @@ where
     ) -> Option<Termination<S::Float>> {
         let tol = self.tolerance?;
         let g = state.gradient()?;
-        if !g.norm_infinity().is_finite() {
-            return None;
-        }
-        let mut probe = state.param().clone();
-        probe.scaled_add(-F::one(), g);
-        probe.clamp_in_place(problem.inner().lower(), problem.inner().upper());
-        probe.scaled_add(-F::one(), state.param());
-        let value = probe.norm_infinity();
+        let x = state.param();
+        let (lower, upper) =
+            problem.inner().box_bounds().expect("validated box bounds");
+        let value = projected_gradient_norm(x, g, lower, upper, x.vec_len());
         (value <= tol).then(|| {
             Termination::upper_bound(
                 ConvergenceTest::ProjectedGradient,

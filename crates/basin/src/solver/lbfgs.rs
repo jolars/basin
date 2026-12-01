@@ -56,6 +56,7 @@ use self::workspace::{History, LbfgsbWork};
 use crate::core::constraint::evaluation::BoxProblem;
 use crate::core::convergence::{
     default_gradient_infinity_tolerance, gradient_infinity_termination,
+    projected_gradient_norm,
 };
 use crate::core::math::{Dot, Scalar, ScaledAdd, VectorLen, norm_infinity};
 use crate::core::problem::{CostFunction, Gradient, Problem};
@@ -559,11 +560,13 @@ where
         }
         // Cost-disabled runs retain the original native gradient stopping path.
         let tolerance = self.tol_cost_reduction?;
+        let x = state.param().as_float_slice();
         let norm = projected_gradient_norm(
-            state.param().as_float_slice(),
+            x,
             gradient.as_float_slice(),
             problem.inner().lower().as_float_slice(),
             problem.inner().upper().as_float_slice(),
+            x.len(),
         );
         if projected_gradient_converged(norm, self.tol_pg) {
             // The native step publishes gradient convergence. Defer to it to
@@ -659,6 +662,7 @@ impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
                 g_v.as_float_slice(),
                 problem.inner().lower().as_float_slice(),
                 problem.inner().upper().as_float_slice(),
+                n,
             );
 
             // Restore values taken from the state before returning.
@@ -1648,37 +1652,6 @@ fn projected_gradient_converged<F: Scalar>(
     tolerance: Option<F>,
 ) -> bool {
     tolerance.is_some_and(|tolerance| norm.is_finite() && norm <= tolerance)
-}
-
-/// Infinity-norm of the projected gradient (Fortran `projgr`,
-/// `lbfgsb.f:2942`).
-fn projected_gradient_norm<F: Scalar>(x: &[F], g: &[F], l: &[F], u: &[F]) -> F {
-    let zero = F::zero();
-    let mut sbgnrm = zero;
-    for i in 0..x.len() {
-        let mut gi = g[i];
-        // NaNs cannot leave the norm at zero, and bounds must not clip an
-        // infinite gradient into a finite stationarity certificate.
-        if !gi.is_finite() {
-            return F::infinity();
-        }
-        let lower_finite = l[i].is_finite();
-        let upper_finite = u[i].is_finite();
-        if lower_finite || upper_finite {
-            if gi < zero {
-                if upper_finite {
-                    gi = (x[i] - u[i]).max(gi);
-                }
-            } else if lower_finite {
-                gi = (x[i] - l[i]).min(gi);
-            }
-        }
-        let abs_gi = gi.abs();
-        if abs_gi > sbgnrm {
-            sbgnrm = abs_gi;
-        }
-    }
-    sbgnrm
 }
 
 /// Largest feasible step `stpmx` along `d` such that `x + stpmx · d`

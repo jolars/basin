@@ -720,6 +720,78 @@ fn projected_check_uses_each_inner_problems_bounds() {
     }
 }
 
+#[test]
+fn projected_check_preserves_small_interior_gradients() {
+    use basin::{
+        BoxBounds, ConstraintDescription, ConstraintSet, Constraints,
+        ProjectedGradientDescent, Scalar,
+    };
+
+    struct BoundedLinear<F> {
+        lower: Vec<F>,
+        upper: Vec<F>,
+        slope: F,
+    }
+
+    impl<F> Constraints for BoundedLinear<F> {
+        type Set = ConstraintSet<BoxBounds<Vec<F>>>;
+        fn constraints(
+            &self,
+        ) -> <Self::Set as ConstraintDescription>::Borrowed<'_> {
+            ConstraintSet::new().with_bounds(BoxBounds::new(
+                Some(&self.lower),
+                Some(&self.upper),
+            ))
+        }
+    }
+
+    impl<F: Scalar> CostFunction for BoundedLinear<F> {
+        type Param = Vec<F>;
+        type Output = F;
+        type Error = std::convert::Infallible;
+
+        fn cost(&self, x: &Vec<F>) -> Result<F, Self::Error> {
+            Ok(self.slope * x[0])
+        }
+    }
+
+    impl<F: Scalar> Gradient for BoundedLinear<F> {
+        type Gradient = Vec<F>;
+
+        fn gradient(&self, _: &Vec<F>) -> Result<Vec<F>, Self::Error> {
+            Ok(vec![self.slope])
+        }
+    }
+
+    fn check<F: Scalar>(x: F, slope: F, cutoff: F) {
+        for slope in [slope, -slope] {
+            assert_eq!(x - slope, x);
+            for (tolerance, expected) in [
+                (cutoff, TerminationCode::MaxIter),
+                (slope.abs(), TerminationCode::ProjectedGradientTolerance),
+            ] {
+                let result = Executor::from_start(
+                    BoundedLinear {
+                        lower: vec![F::zero()],
+                        upper: vec![x + x],
+                        slope,
+                    },
+                    ProjectedGradientDescent::new(F::one())
+                        .with_absolute_projected_gradient_tolerance(tolerance),
+                    vec![x],
+                )
+                .max_iter(1)
+                .run()
+                .unwrap();
+                assert_eq!(result.report.code(), expected, "slope={slope:?}");
+            }
+        }
+    }
+
+    check(1000.0_f32, 1e-5, 1e-6);
+    check(1e9_f64, 4e-8, 1e-8);
+}
+
 #[cfg(feature = "serde")]
 #[test]
 fn serialized_checkpoint_preserves_observed_convergence_history() {
