@@ -72,12 +72,16 @@ box-constrained L-BFGS-B mode, also available through the `Lbfgsb` alias.
 
 ## Practical considerations
 
-### Scale the parameters
+### Choose the gradient tolerance
 
-When parameter units differ greatly, rescaling can make the curvature
-information and gradient tolerance easier to interpret. An absolute tolerance of
-`1e-8` is a choice for the example above; choose your threshold for the units,
-precision, and derivative accuracy of your problem.
+L-BFGS checks the Euclidean gradient norm before each line search, including at
+the starting point. The default threshold is `1e-8` for `f64` and `1e-6` for
+`f32`. The example above sets its own threshold with
+`with_absolute_gradient_tolerance`. Pass `None` to disable the check.
+
+The cutoff is absolute. Choose a tolerance that suits the scale of the
+objective and parameters, the floating-point precision, and the accuracy of
+the gradient.
 
 ### Start with the default history length
 

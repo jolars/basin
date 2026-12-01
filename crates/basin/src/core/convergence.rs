@@ -240,7 +240,7 @@ where
     }
 }
 
-fn gradient_termination<F: Scalar>(
+pub(crate) fn gradient_termination<F: Scalar>(
     test: ConvergenceTest,
     norm: F,
     tolerance: F,

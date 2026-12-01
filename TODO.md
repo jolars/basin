@@ -216,9 +216,10 @@ epsilon:
     `reltol * (abs(f_prev) + reltol)`, with `reltol = sqrt(ε_f64)`. [R objective
     tolerance](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/optim.html)
 
-- [ ] **Set a default stationarity test for unbounded `Lbfgs`.** Use the
-  Euclidean gradient norm for both curated bounds. Check stationarity before
-  the line search and verify the bounded modes retain their defaults.
+- [x] **Set a default stationarity test for unbounded `Lbfgs`.** The adopted
+  Euclidean gradient thresholds are `1e-8` in `f64` and `1e-6` in `f32`.
+  The check runs before the line search, including at the initial point.
+  See the [benchmark results](crates/basin/benches/benchmarking.md#l-bfgs-stationarity).
   - Argmin L-BFGS stops when the Euclidean gradient norm is below `sqrt(ε)` or
     absolute accepted cost change is below `ε`. [Argmin
     source](https://docs.rs/argmin/latest/src/argmin/solver/quasinewton/lbfgs.rs.html)

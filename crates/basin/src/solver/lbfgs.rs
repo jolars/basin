@@ -54,7 +54,8 @@ use core::marker::PhantomData;
 
 use self::workspace::{History, LbfgsbWork};
 use crate::core::constraint::evaluation::BoxProblem;
-use crate::core::math::{Dot, Scalar, ScaledAdd, VectorLen};
+use crate::core::convergence::gradient_termination;
+use crate::core::math::{Dot, Scalar, ScaledAdd, VectorLen, norm_l2};
 use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
 use crate::core::state::{FirstOrderState, State};
@@ -132,9 +133,14 @@ use self::subsm::subsm;
 ///
 /// # Convergence
 ///
-/// The unbounded path has no default optimality check. Configure
-/// `with_absolute_gradient_tolerance` or `with_relative_gradient_tolerance`
-/// on the unbounded solver to use the Euclidean gradient norm.
+/// The unbounded path checks the Euclidean gradient norm before each line
+/// search, including at the starting point. It stops at a norm of at most
+/// `1e-8` for `f64` or `1e-6` for `f32`. The unbounded solver's
+/// [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance)
+/// and [`with_relative_gradient_tolerance`](Self::with_relative_gradient_tolerance)
+/// settings replace this test. Use `with_absolute_gradient_tolerance(None)`
+/// to run with the gradient check disabled.
+///
 /// The bounded path tests the infinity norm of L-BFGS-B's bound-clipped
 /// gradient. Negative components are clipped to `max(g_i, x_i - upper_i)`
 /// when the upper bound is finite; nonnegative components are clipped to
@@ -1329,17 +1335,49 @@ where
 
     fn check_convergence(
         &mut self,
+        problem: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        if let Some(failure) =
+            self.check_convergence_with_gradient_override(problem, state)
+        {
+            return Some(failure);
+        }
+        let (_, _, gradient) = state.current()?;
+        let tolerance =
+            if std::any::TypeId::of::<F>() == std::any::TypeId::of::<f32>() {
+                1e-6
+            } else {
+                1e-8
+            };
+        let tolerance = F::from_f64(tolerance).unwrap();
+        let gradient = gradient.as_float_slice();
+        // A single component above the bound rules out Euclidean convergence.
+        if gradient.iter().any(|g| g.abs() > tolerance) {
+            return None;
+        }
+        let norm = norm_l2(gradient.iter().copied());
+        if norm <= tolerance {
+            gradient_termination(
+                crate::ConvergenceTest::AbsoluteGradientSquared,
+                norm,
+                tolerance,
+                None,
+            )
+        } else {
+            None
+        }
+    }
+
+    fn check_convergence_with_gradient_override(
+        &mut self,
         _problem: &Problem<P>,
         state: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
-        let gradient = crate::GradientState::gradient(state)
+        let (param, cost, gradient) = state
+            .current()
             .expect("L-BFGS requires initialized progress");
-        (!finite_evaluation(
-            state.param(),
-            state.current_record().unwrap().cost.unwrap(),
-            gradient,
-        ))
-        .then(|| {
+        (!finite_evaluation(param, cost, gradient)).then(|| {
             Termination::numerical_failure(
                 "L-BFGS requires a finite point, cost, and gradient.",
             )

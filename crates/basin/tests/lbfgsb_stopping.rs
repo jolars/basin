@@ -1,13 +1,15 @@
-//! Source stopping predicates, finite publication, and convergence history.
+//! L-BFGS and L-BFGS-B stopping predicates and convergence history.
 
 use basin::{
-    Constant, ConvergenceEvidence, ConvergenceTest, CostFunction, Executor,
-    FirstOrderState, Gradient, Lbfgsb, State, Termination, TerminationCode,
+    Constant, ConvergenceCriterion, ConvergenceEvidence, ConvergenceTest,
+    CostFunction, Executor, FirstOrderState, Gradient, Lbfgs, Lbfgsb, State,
+    Termination, TerminationCode, TerminationStage,
+    solver::lbfgs::AsFloatSlice,
 };
 use std::convert::Infallible;
 
 macro_rules! stopping_backend {
-    ($name:ident, $float:ty, $vector:ty, $make:expr) => {
+    ($name:ident, $float:ty, $vector:ty, $make:expr, $tolerance:literal) => {
         mod $name {
             use super::*;
             type Float = $float;
@@ -46,16 +48,105 @@ macro_rules! stopping_backend {
                 type Output = Float;
                 type Error = Infallible;
                 fn cost(&self, x: &Vector) -> Result<Float, Infallible> {
-                    Ok(self.cost.unwrap_or(0.5 * x[0] * x[0]))
+                    Ok(self.cost.unwrap_or_else(|| {
+                        x.as_float_slice().iter().map(|&v| 0.5 * v * v).sum()
+                    }))
                 }
             }
             impl Gradient for Quadratic {
                 type Gradient = Vector;
                 fn gradient(&self, x: &Vector) -> Result<Vector, Infallible> {
-                    Ok(($make)(vec![self.gradient.unwrap_or(x[0])]))
+                    Ok(match self.gradient {
+                        Some(value) => ($make)(vec![value; x.as_float_slice().len()]),
+                        None => x.clone(),
+                    })
                 }
             }
 
+            #[test]
+            fn unbounded_default_checks_the_euclidean_norm_at_the_boundary() {
+                let tolerance: Float = $tolerance;
+                let solve = |start| {
+                    Executor::from_start(
+                        Quadratic::new(),
+                        Lbfgs::new().unbounded(),
+                        ($make)(start),
+                    )
+                    .max_iter(2)
+                    .run()
+                    .unwrap()
+                };
+
+                for gradient in [0., tolerance * 0.5, tolerance] {
+                    let result = solve(vec![gradient, 0.]);
+                    assert_eq!(result.iter(), 0);
+                    assert_eq!(result.report.stage, TerminationStage::Boundary);
+                    assert_eq!(result.cost_evals(), 1);
+                    assert_eq!(result.counts.gradient_evals, 1);
+                    let Termination::Converged(stop) = result.report.termination else {
+                        panic!("expected gradient convergence");
+                    };
+                    assert_eq!(
+                        stop.criteria(),
+                        &[ConvergenceCriterion::upper_bound(
+                            ConvergenceTest::AbsoluteGradientSquared,
+                            gradient * gradient,
+                            tolerance * tolerance,
+                            tolerance,
+                            None,
+                        )],
+                    );
+                }
+
+                // The components pass an infinity-norm test. The Euclidean
+                // norm exceeds the bound, so the solver takes a step.
+                let result = solve(vec![tolerance * 0.75; 2]);
+                assert_eq!(result.iter(), 1);
+                assert_eq!(result.report.code(), TerminationCode::GradientTolerance);
+            }
+
+
+            #[test]
+            fn configured_unbounded_gradient_tolerances_replace_the_default() {
+                let start = ($make)(vec![$tolerance * 0.5]);
+                let result = Executor::from_start(
+                    Quadratic::new(),
+                    Lbfgs::new().unbounded().with_relative_gradient_tolerance(0.0),
+                    start.clone(),
+                )
+                .max_iter(2)
+                .run()
+                .unwrap();
+                assert_eq!(result.iter(), 1);
+                assert_eq!(result.report.code(), TerminationCode::RelativeGradientTolerance);
+
+                let result = Executor::from_start(
+                    Quadratic::new(),
+                    Lbfgs::new().unbounded().with_absolute_gradient_tolerance(None),
+                    start,
+                )
+                .max_iter(2)
+                .run()
+                .unwrap();
+                assert_eq!(result.iter(), 1);
+                assert_eq!(result.report.code(), TerminationCode::SolverFailed);
+            }
+
+            #[test]
+            fn unbounded_gradient_override_retains_the_finite_evaluation_check() {
+                let mut problem = Quadratic::new();
+                problem.cost = Some(Float::NAN);
+                let result = Executor::from_start(
+                    problem,
+                    Lbfgs::new().unbounded().with_absolute_gradient_tolerance(0.0),
+                    ($make)(vec![0.]),
+                )
+                .run()
+                .unwrap();
+                assert_eq!(result.report.code(), TerminationCode::SolverFailed);
+                assert_eq!(result.report.stage, TerminationStage::Boundary);
+                assert_eq!(result.cost_evals(), 1);
+            }
 
             #[test]
             fn nonfinite_initial_cost_or_gradient_cannot_converge_at_fixed_bounds() {
@@ -143,48 +234,56 @@ macro_rules! stopping_backend {
     };
 }
 
-stopping_backend!(vec_f64, f64, Vec<f64>, |v| v);
-stopping_backend!(vec_f32, f32, Vec<f32>, |v| v);
+stopping_backend!(vec_f64, f64, Vec<f64>, |v| v, 1e-8);
+stopping_backend!(vec_f32, f32, Vec<f32>, |v| v, 1e-6);
 #[cfg(feature = "nalgebra_all")]
 stopping_backend!(
     nalgebra_f64,
     f64,
     backend_aliases::nalgebra::DVector<f64>,
-    backend_aliases::nalgebra::DVector::from_vec
+    backend_aliases::nalgebra::DVector::from_vec,
+    1e-8
 );
 #[cfg(feature = "nalgebra_all")]
 stopping_backend!(
     nalgebra_f32,
     f32,
     backend_aliases::nalgebra::DVector<f32>,
-    backend_aliases::nalgebra::DVector::from_vec
+    backend_aliases::nalgebra::DVector::from_vec,
+    1e-6
 );
 #[cfg(feature = "ndarray_all")]
 stopping_backend!(
     ndarray_f64,
     f64,
     backend_aliases::ndarray::Array1<f64>,
-    backend_aliases::ndarray::Array1::from_vec
+    backend_aliases::ndarray::Array1::from_vec,
+    1e-8
 );
 #[cfg(feature = "ndarray_all")]
 stopping_backend!(
     ndarray_f32,
     f32,
     backend_aliases::ndarray::Array1<f32>,
-    backend_aliases::ndarray::Array1::from_vec
+    backend_aliases::ndarray::Array1::from_vec,
+    1e-6
 );
 #[cfg(feature = "faer_all")]
-stopping_backend!(faer_f64, f64, backend_aliases::faer::Col<f64>, |v: Vec<
+stopping_backend!(
+    faer_f64,
     f64,
->| {
-    backend_aliases::faer::Col::from_fn(v.len(), |i| v[i])
-});
+    backend_aliases::faer::Col<f64>,
+    |v: Vec<f64>| { backend_aliases::faer::Col::from_fn(v.len(), |i| v[i]) },
+    1e-8
+);
 #[cfg(feature = "faer_all")]
-stopping_backend!(faer_f32, f32, backend_aliases::faer::Col<f32>, |v: Vec<
+stopping_backend!(
+    faer_f32,
     f32,
->| {
-    backend_aliases::faer::Col::from_fn(v.len(), |i| v[i])
-});
+    backend_aliases::faer::Col<f32>,
+    |v: Vec<f32>| { backend_aliases::faer::Col::from_fn(v.len(), |i| v[i]) },
+    1e-6
+);
 
 #[path = "support/backend_aliases.rs"]
 mod backend_aliases;

@@ -77,7 +77,8 @@ Moré–Thuente line search. NLopt supplies its bundled L-BFGS implementation,
 whose line search is not configurable through the harness's API.
 
 All seek $f \le 10^{-10}$. Basin and argmin have a {{ data.iterations }}-iteration
-safety cap, with argmin's gradient and cost-change tolerances zeroed. NLopt has
+safety cap. Basin disables its gradient check, and argmin sets its gradient
+and cost-change tolerances to zero. NLopt has
 a {{ data.iterations }}-objective-evaluation cap. These limits bound the runs; they
 do not prescribe equal work.
 

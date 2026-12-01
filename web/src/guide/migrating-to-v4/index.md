@@ -11,6 +11,15 @@ without a gradient stop, or pass a different threshold. Explicit
 Euclidean gradient tolerances keep their existing meaning and replace
 the default check.
 
+## L-BFGS default stationarity
+
+`Lbfgs::new().unbounded()` now checks the Euclidean gradient norm before each
+line search, including at the starting point. The threshold is `1e-8` for
+`f64` and `1e-6` for `f32`.
+
+An explicit absolute or relative gradient tolerance replaces the default.
+Use `.with_absolute_gradient_tolerance(None)` to disable the gradient check.
+
 ## Checkpoint and snapshot names
 
   | Use                                                  | Basin 3.x                | Basin 4.0             |

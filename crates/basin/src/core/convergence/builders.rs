@@ -96,36 +96,32 @@ macro_rules! gradient_setters {
         impl<$($generic)*> $solver where $($bound)* {
             /// Stop when the Euclidean gradient norm is at most the tolerance.
             ///
-            /// Disabled by default. `None` disables; zero requests an exact-zero
+            /// `None` disables this check. Zero requests an exact-zero
             /// threshold. Values must be finite and nonnegative. Distinct enabled tests combine with OR.
-            /// Evaluated at initialized iteration boundaries; repeated calls replace
-            /// this setting. Change tests need two observed iterates.
+            /// Evaluated at initialized iteration boundaries. Repeated calls replace this setting.
             pub fn with_absolute_gradient_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, GradientChecks<Q>, (), (), ()>
              { ConfiguredSolver::new(self).set_absolute_gradient_tolerance(value) }
             /// Stop when the Euclidean gradient norm is at most the tolerance times its initial norm.
             ///
-            /// Disabled by default. `None` disables; zero requests an exact-zero
+            /// `None` disables this check. Zero requests an exact-zero
             /// threshold. Values must be finite and nonnegative. Distinct enabled tests combine with OR.
-            /// Evaluated at initialized iteration boundaries; repeated calls replace
-            /// this setting. Change tests need two observed iterates.
+            /// Evaluated at initialized iteration boundaries. Repeated calls replace this setting.
             pub fn with_relative_gradient_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, GradientChecks<Q>, (), (), ()>
              { ConfiguredSolver::new(self).set_relative_gradient_tolerance(value) }
         }
         impl<CG, CX, CC, CT, $($generic)*> ConfiguredSolver<$solver, CG, CX, CC, CT> where $($bound)* {
             /// Stop when the Euclidean gradient norm is at most the tolerance.
             ///
-            /// Disabled by default. `None` disables; zero requests an exact-zero
+            /// `None` disables this check. Zero requests an exact-zero
             /// threshold. Values must be finite and nonnegative. Distinct enabled tests combine with OR.
-            /// Evaluated at initialized iteration boundaries; repeated calls replace
-            /// this setting. Change tests need two observed iterates.
+            /// Evaluated at initialized iteration boundaries. Repeated calls replace this setting.
             pub fn with_absolute_gradient_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, GradientChecks<Q>, CX, CC, CT>
             where CG: Into<GradientChecks<Q>> { self.set_absolute_gradient_tolerance(value) }
             /// Stop when the Euclidean gradient norm is at most the tolerance times its initial norm.
             ///
-            /// Disabled by default. `None` disables; zero requests an exact-zero
+            /// `None` disables this check. Zero requests an exact-zero
             /// threshold. Values must be finite and nonnegative. Distinct enabled tests combine with OR.
-            /// Evaluated at initialized iteration boundaries; repeated calls replace
-            /// this setting. Change tests need two observed iterates.
+            /// Evaluated at initialized iteration boundaries. Repeated calls replace this setting.
             pub fn with_relative_gradient_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, GradientChecks<Q>, CX, CC, CT>
             where CG: Into<GradientChecks<Q>> { self.set_relative_gradient_tolerance(value) }
         }

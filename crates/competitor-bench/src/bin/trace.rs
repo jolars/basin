@@ -678,7 +678,9 @@ fn main() {
                 basin_trace(
                     Executor::new(
                         Rosenbrock::<Vec<f64>>::default(),
-                        Lbfgsb::new().unbounded(),
+                        Lbfgsb::new()
+                            .unbounded()
+                            .with_absolute_gradient_tolerance(None),
                         FirstOrderState::new(start()),
                     ),
                     MAX_ITERS,

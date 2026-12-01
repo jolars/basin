@@ -89,12 +89,13 @@ rescaling so their scaling survives.
 
 ### Configure a stopping test
 
-BFGS has no default optimality check. Use
-`with_absolute_gradient_tolerance` or `with_relative_gradient_tolerance` to
-test the Euclidean gradient norm. Choose the threshold for your parameter units,
-precision, and derivative accuracy; `1e-8` is a choice for the example above.
-Optional step and cost-change checks can also stop a run, but a small observed
-change alone does not establish stationarity.
+BFGS checks the gradient infinity norm before each line search. The default
+threshold is `1e-8` for `f64` and `1e-6` for `f32`. Use
+`with_absolute_gradient_infinity_tolerance` to set the threshold or pass
+`None` to disable the check. The absolute and relative Euclidean gradient
+tolerance setters replace the default. Choose the threshold for your
+parameter units, precision, and derivative accuracy. Optional step and
+cost-change checks can also stop a run.
 
 `with_relative_curvature_tolerance` controls whether the model accepts an
 update. It is an algorithm safeguard, not a convergence tolerance. Keep

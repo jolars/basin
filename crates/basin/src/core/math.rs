@@ -173,7 +173,7 @@ pub trait NormSquared<F = f64> {
     }
 }
 
-fn norm_l2<F: Scalar>(values: impl Iterator<Item = F>) -> F {
+pub(crate) fn norm_l2<F: Scalar>(values: impl Iterator<Item = F>) -> F {
     let mut scale = F::zero();
     let mut sum = F::one();
     let mut infinite = false;

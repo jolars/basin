@@ -139,6 +139,90 @@ paired time ratios to the previous behavior were 0.31 and 0.23,
 respectively. On unscaled Rosenbrock it saved zero evaluations in `f32`
 and two per kind in `f64`.
 
+## L-BFGS stationarity
+
+Every rule runs on Basin's unbounded L-BFGS with its default Moré–Thuente line
+search and ten curvature pairs.
+
+- Argmin 0.11 stops at a Euclidean gradient norm below `sqrt(ε)` or an
+  absolute accepted cost change below `ε`, where `ε` is machine epsilon for
+  the scalar type. [Argmin source](https://docs.rs/argmin/latest/src/argmin/solver/quasinewton/lbfgs.rs.html)
+- libLBFGS stops at `‖g‖₂ / max(1, ‖x‖₂) <= 1e-5`.
+  [libLBFGS source](https://github.com/chokkan/liblbfgs/blob/master/lib/lbfgs.c)
+- Optim.jl uses an absolute gradient infinity-norm cutoff of `1e-8`.
+  [Optim.jl options](https://julianlsolvers.github.io/Optim.jl/stable/user/config/#Termination)
+
+The two curated rules use the Euclidean gradient norm `s` and the bound
+`a = max(1e-8, 32ε)`. The first checks `s <= a`. The second checks
+`s <= max(a, 1e-6 * s_initial)`. The comparison also applies Basin BFGS's
+absolute cutoffs of `1e-6` in `f32` and `1e-8` in `f64` with both norms.
+
+All rules use `Vec<f32>` and `Vec<f64>`, analytic gradients, and budgets of
+1,000 iterations and 10,000 calls per evaluation kind. The 14 starts per
+precision include the nine BFGS fixtures, a near-stationary point with four
+nonzero gradient components, 100-D Rosenbrock, a 1,024-D diagonal quadratic,
+and two more Rosenbrock scales (`2^-12` and `2^-16`). Each rule follows the
+baseline trajectory until it stops. The diagnostic CSV uses the same
+independently checked objective and parameter targets as the BFGS comparison
+and records the first published point that meets both.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_lbfgs_stopping
+target/release/verify_lbfgs_stopping
+taskset -c 7 target/release/verify_lbfgs_stopping --timing
+```
+
+The [diagnostic results](../../competitor-bench/results/lbfgs_stopping/diagnostics.csv)
+and [timing samples](../../competitor-bench/results/lbfgs_stopping/timing.csv)
+use Basin at `7173a4e` with the L-BFGS default change, the workspace lockfile,
+and Rust 1.89.0 with the workspace release profile. The timing run used logical
+CPU 7 of an Intel Core Ultra 7 155U. As in the BFGS comparison, 21 rotated
+batches time fresh solves to termination, including initialization and
+teardown. Ratios pair batches against Basin with its gradient test disabled.
+In `f64`, BFGS's infinity-norm rule shares Optim.jl's timing. Applying the
+BFGS cutoff to the Euclidean norm shares the curated absolute rule's timing.
+
+| Rule | `f32` targets met | `f64` targets met |
+| ---- | ----------------- | ----------------- |
+| Basin without a stationarity test | 14/14 | 14/14 |
+| Basin default, absolute Euclidean | 13/14 | 11/14 |
+| Argmin | 7/14 | 11/14 |
+| libLBFGS | 11/14 | 6/14 |
+| Optim.jl | 14/14 | 11/14 |
+| Curated absolute | 12/14 | 11/14 |
+| Curated absolute or initial-relative | 8/14 | 4/14 |
+| BFGS default, infinity norm | 13/14 | 11/14 |
+| BFGS thresholds, Euclidean norm | 13/14 | 11/14 |
+| Tighter Euclidean thresholds (`1e-7` in `f32`, `1e-9` in `f64`) | 13/14 | 13/14 |
+
+L-BFGS uses the same cutoffs as BFGS, `1e-6` in `f32` and `1e-8` in `f64`.
+L-BFGS measures the Euclidean norm and BFGS measures the infinity norm.
+In `f32`, the `1e-6` cutoff met the target on Rosenbrock scaled by `2^-12`,
+where the curated absolute cutoff (`3.81e-6`) stopped at parameter error
+`5.35e-5`. Tightening to `1e-7` yielded the same target count and used 39
+additional objective and gradient pairs on the 1,024-D quadratic. In `f64`,
+the tighter `1e-9` cutoff recovered the targets on Rosenbrock scaled by
+`2^-10` and `2^-12` for one additional objective and gradient pair per case.
+On the 1,024-D quadratic, it used 26 more pairs than `1e-8`.
+
+The default reports convergence at the exact seed after one objective and
+one gradient call. On the 1,024-D quadratic, it reduced both counts from
+723 to 294 in `f32` and from 1,029 to 368 in `f64`. Median paired solve-time
+ratios were 0.05 and 0.36, respectively. The old behavior reached the
+targets, then kept optimizing until the line search failed or the iteration
+budget ran out. The initial-relative rule stopped after one iteration on the
+ill-conditioned quadratic, with the error in the second coordinate near one
+in both precisions. Argmin's cost-change test stopped outside the target on
+four `f32` cases.
+
+At scale `2^-16`, both precisions missed the accuracy target. The default
+stopped at relative parameter error `3.06e-3` in `f32` and `2.46e-7` in
+`f64`. The absolute gradient norm depends on the objective's scale. On
+unscaled 100-D Rosenbrock in `f32`,
+the line search failed after 636 objective and gradient pairs, at a Euclidean
+gradient norm of `1.74e-4` and parameter error `3.46e-6` inside the accuracy
+target.
+
 ## CMA-ES refresh adoption
 
 The Basin 4.0 default remains one generation. In the initial sweep, the
