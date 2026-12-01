@@ -54,8 +54,10 @@ use core::marker::PhantomData;
 
 use self::workspace::{History, LbfgsbWork};
 use crate::core::constraint::evaluation::BoxProblem;
-use crate::core::convergence::gradient_termination;
-use crate::core::math::{Dot, Scalar, ScaledAdd, VectorLen, norm_l2};
+use crate::core::convergence::{
+    default_gradient_infinity_tolerance, gradient_infinity_termination,
+};
+use crate::core::math::{Dot, Scalar, ScaledAdd, VectorLen, norm_infinity};
 use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
 use crate::core::state::{FirstOrderState, State};
@@ -133,13 +135,14 @@ use self::subsm::subsm;
 ///
 /// # Convergence
 ///
-/// The unbounded path checks the Euclidean gradient norm before each line
-/// search, including at the starting point. It stops at a norm of at most
-/// `1e-8` for `f64` or `1e-6` for `f32`. The unbounded solver's
+/// The unbounded path checks the gradient infinity norm before each line
+/// search, including at the starting point. The default threshold is `1e-8`
+/// for `f64` and `1e-6` for `f32`. Use
+/// [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance)
+/// to change or disable it. Explicit Euclidean tolerances from
 /// [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance)
 /// and [`with_relative_gradient_tolerance`](Self::with_relative_gradient_tolerance)
-/// settings replace this test. Use `with_absolute_gradient_tolerance(None)`
-/// to run with the gradient check disabled.
+/// also replace the default test.
 ///
 /// The bounded path tests the infinity norm of L-BFGS-B's bound-clipped
 /// gradient. Negative components are clipped to `max(g_i, x_i - upper_i)`
@@ -239,9 +242,8 @@ pub struct Lbfgs<V, F: Scalar = f64, Mode = Bounded, S = MoreThuente<F>> {
     /// `1e-9` for `f64` and `1e-10` for `f32`. `None` disables the check;
     /// zero tests exact stationarity.
     /// Stored on the shared struct; the field is unused (and the
-    /// builder unavailable) in [`Unbounded`] mode, where users wire
-    /// [`with_absolute_gradient_tolerance`](Lbfgs::with_absolute_gradient_tolerance)
-    /// instead.
+    /// builder unavailable) in [`Unbounded`] mode, which has its own
+    /// [absolute gradient infinity-norm setting](Lbfgs::with_absolute_gradient_infinity_tolerance).
     tol_pg: Option<F>,
     /// Source L-BFGS-B signed relative-cost reduction, bounded mode only.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -1344,29 +1346,13 @@ where
             return Some(failure);
         }
         let (_, _, gradient) = state.current()?;
-        let tolerance =
-            if std::any::TypeId::of::<F>() == std::any::TypeId::of::<f32>() {
-                1e-6
-            } else {
-                1e-8
-            };
-        let tolerance = F::from_f64(tolerance).unwrap();
         let gradient = gradient.as_float_slice();
-        // A single component above the bound rules out Euclidean convergence.
-        if gradient.iter().any(|g| g.abs() > tolerance) {
+        let bound = default_gradient_infinity_tolerance();
+        if gradient.iter().any(|g| g.abs() > bound) {
             return None;
         }
-        let norm = norm_l2(gradient.iter().copied());
-        if norm <= tolerance {
-            gradient_termination(
-                crate::ConvergenceTest::AbsoluteGradientSquared,
-                norm,
-                tolerance,
-                None,
-            )
-        } else {
-            None
-        }
+        let value = norm_infinity(gradient.iter().copied());
+        gradient_infinity_termination(value, bound)
     }
 
     fn check_convergence_with_gradient_override(

@@ -1,7 +1,8 @@
 use basin::{
-    CgUpdate, CostFunction, Dot, Executor, FirstOrderState, Gradient,
-    NegInPlace, NonlinearCg, NormInfinity, NormSquared, Scalar, ScaledAdd,
-    TerminationCode, VectorIndex, VectorLen,
+    CgUpdate, Constant, ConvergenceCriterion, ConvergenceTest, CostFunction,
+    Dot, Executor, FirstOrderState, Gradient, NegInPlace, NonlinearCg,
+    NormInfinity, NormSquared, Scalar, ScaledAdd, Termination, TerminationCode,
+    VectorIndex, VectorLen,
 };
 use std::convert::Infallible;
 
@@ -102,6 +103,51 @@ where
 {
     let num = |v| F::from_f64(v).unwrap();
     let single = F::epsilon() > num(1e-10);
+    let default_tolerance = if single { num(1e-6) } else { num(1e-8) };
+    // This seed has gradient [tolerance / 2, tolerance].
+    let start = make(&[F::zero(), default_tolerance / num(2.0)]);
+    let result = Executor::from_start(
+        Objective {
+            make,
+            kind: Kind::Quadratic,
+        },
+        NonlinearCg::new(),
+        start.clone(),
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
+    assert_eq!(result.iter(), 0);
+    assert_eq!(result.counts.cost_evals, 1);
+    assert_eq!(result.counts.gradient_evals, 1);
+    let Termination::Converged(stop) = result.report.termination else {
+        panic!("expected gradient convergence");
+    };
+    assert_eq!(
+        stop.criteria(),
+        &[ConvergenceCriterion::upper_bound(
+            ConvergenceTest::AbsoluteGradientInfinity,
+            default_tolerance,
+            default_tolerance,
+            default_tolerance,
+            None,
+        )],
+    );
+
+    let result = Executor::from_start(
+        Objective {
+            make,
+            kind: Kind::Quadratic,
+        },
+        NonlinearCg::with_line_search(Constant(num(0.1)))
+            .with_absolute_gradient_tolerance(default_tolerance),
+        start,
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
+    assert_eq!(result.iter(), 1);
+
     let tolerance = if single { num(1e-3) } else { num(1e-7) };
     for update in [CgUpdate::HagerZhang, CgUpdate::PolakRibierePlus] {
         for (kind, start) in [

@@ -96,11 +96,16 @@ is a choice for the example above.
 
 ### Choose a stopping test
 
-An exactly zero gradient at a finite point with finite cost always terminates
-successfully. Other gradient, step, and cost-change tolerances are disabled by
-default. Configure an absolute or relative tolerance on the solver and put
-iteration or evaluation budgets on the executor. Inspect the termination report
-to distinguish convergence from reaching a budget.
+Nonlinear CG checks the gradient infinity norm before each line search,
+including at the starting point. The default threshold is `1e-8` for `f64`
+and `1e-6` for `f32`. Use `with_absolute_gradient_infinity_tolerance` to
+change the threshold or pass `None` to stop only at an exactly zero gradient.
+An explicit absolute or relative Euclidean gradient tolerance replaces the
+default threshold.
+
+Configure optional step and cost-change tolerances on the solver and put
+iteration or evaluation budgets on the executor. Inspect the termination
+report to distinguish convergence from reaching a budget.
 
 ### Use restarts deliberately
 

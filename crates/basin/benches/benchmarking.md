@@ -185,7 +185,7 @@ BFGS cutoff to the Euclidean norm shares the curated absolute rule's timing.
 | Rule | `f32` targets met | `f64` targets met |
 | ---- | ----------------- | ----------------- |
 | Basin without a stationarity test | 14/14 | 14/14 |
-| Basin default, absolute Euclidean | 13/14 | 11/14 |
+| Absolute Euclidean with Basin cutoffs | 13/14 | 11/14 |
 | Argmin | 7/14 | 11/14 |
 | libLBFGS | 11/14 | 6/14 |
 | Optim.jl | 14/14 | 11/14 |
@@ -195,29 +195,33 @@ BFGS cutoff to the Euclidean norm shares the curated absolute rule's timing.
 | BFGS thresholds, Euclidean norm | 13/14 | 11/14 |
 | Tighter Euclidean thresholds (`1e-7` in `f32`, `1e-9` in `f64`) | 13/14 | 13/14 |
 
-L-BFGS uses the same cutoffs as BFGS, `1e-6` in `f32` and `1e-8` in `f64`.
-L-BFGS measures the Euclidean norm and BFGS measures the infinity norm.
-In `f32`, the `1e-6` cutoff met the target on Rosenbrock scaled by `2^-12`,
-where the curated absolute cutoff (`3.81e-6`) stopped at parameter error
-`5.35e-5`. Tightening to `1e-7` yielded the same target count and used 39
-additional objective and gradient pairs on the 1,024-D quadratic. In `f64`,
+L-BFGS adopts the BFGS infinity-norm rule with cutoffs of `1e-6` in `f32`
+and `1e-8` in `f64`. It matched the Euclidean rule's target counts and
+used fewer evaluations on the 1,024-D quadratic (282 versus 294 in `f32`,
+and 343 versus 368 in `f64`).
+
+With the Euclidean norm, the `f32` cutoff of `1e-6` met the target on
+Rosenbrock scaled by `2^-12`, where the curated absolute cutoff (`3.81e-6`)
+stopped at parameter error `5.35e-5`. Tightening to `1e-7` yielded the same
+target count and used 39 additional objective and gradient pairs on the
+1,024-D quadratic. In `f64`,
 the tighter `1e-9` cutoff recovered the targets on Rosenbrock scaled by
 `2^-10` and `2^-12` for one additional objective and gradient pair per case.
 On the 1,024-D quadratic, it used 26 more pairs than `1e-8`.
 
-The default reports convergence at the exact seed after one objective and
-one gradient call. On the 1,024-D quadratic, it reduced both counts from
-723 to 294 in `f32` and from 1,029 to 368 in `f64`. Median paired solve-time
-ratios were 0.05 and 0.36, respectively. The old behavior reached the
-targets, then kept optimizing until the line search failed or the iteration
+The Euclidean rule with the Basin cutoffs converged at the exact seed after
+one objective and one gradient call. On the 1,024-D quadratic, it reduced
+both counts from 723 to 294 in `f32` and from 1,029 to 368 in `f64`. Median
+paired solve-time ratios were 0.05 and 0.36, respectively. The old behavior
+reached the targets, then kept optimizing until the line search failed or the iteration
 budget ran out. The initial-relative rule stopped after one iteration on the
 ill-conditioned quadratic, with the error in the second coordinate near one
 in both precisions. Argmin's cost-change test stopped outside the target on
 four `f32` cases.
 
-At scale `2^-16`, both precisions missed the accuracy target. The default
-stopped at relative parameter error `3.06e-3` in `f32` and `2.46e-7` in
-`f64`. The absolute gradient norm depends on the objective's scale. On
+At scale `2^-16`, both precisions missed the accuracy target. The Euclidean
+rule with the Basin cutoffs stopped at relative parameter error `3.06e-3` in
+`f32` and `2.46e-7` in `f64`. The absolute gradient norm depends on the objective's scale. On
 unscaled 100-D Rosenbrock in `f32`,
 the line search failed after 636 objective and gradient pairs, at a Euclidean
 gradient norm of `1.74e-4` and parameter error `3.46e-6` inside the accuracy

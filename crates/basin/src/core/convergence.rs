@@ -281,6 +281,16 @@ pub(crate) fn gradient_termination<F: Scalar>(
     Some(termination)
 }
 
+pub(crate) fn default_gradient_infinity_tolerance<F: Scalar>() -> F {
+    let tolerance =
+        if std::any::TypeId::of::<F>() == std::any::TypeId::of::<f32>() {
+            1e-6
+        } else {
+            1e-8
+        };
+    F::from_f64(tolerance).unwrap()
+}
+
 pub(crate) fn gradient_infinity_termination<F: Scalar>(
     value: F,
     bound: F,
@@ -296,7 +306,7 @@ pub(crate) fn gradient_infinity_termination<F: Scalar>(
     })
 }
 
-/// Fixed gradient infinity-norm setting for BFGS.
+/// Absolute gradient infinity-norm setting.
 #[doc(hidden)]
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

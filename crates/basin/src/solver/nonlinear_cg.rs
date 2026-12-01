@@ -1,3 +1,6 @@
+use crate::core::convergence::{
+    default_gradient_infinity_tolerance, gradient_infinity_termination,
+};
 use crate::core::inner::{InitialState, WarmStart};
 use crate::core::math::{
     Dot, NegInPlace, NormInfinity, Scalar, ScaledAdd, VectorLen,
@@ -87,12 +90,15 @@ pub enum CgUpdate {
 ///
 /// # Convergence and lifecycle
 ///
-/// An exactly zero gradient at a finite point with finite cost terminates with
-/// [`GradientTolerance`](crate::TerminationCode::GradientTolerance). Optional
-/// gradient, step, and cost-change tolerances are disabled by default. Configure
-/// them with the `with_absolute_*_tolerance` and `with_relative_*_tolerance`
-/// setters; distinct enabled checks combine with OR. Execution budgets belong
-/// on [`Executor`](crate::Executor).
+/// Before each line search, including at the starting point, the solver checks
+/// the gradient infinity norm against `1e-8` for `f64` or `1e-6` for `f32`.
+/// Use [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance)
+/// to change the threshold. Passing `None` restores exact-zero detection.
+/// Explicit Euclidean gradient tolerances also replace the default threshold.
+/// The built-in exact-zero check reports
+/// [`GradientTolerance`](crate::TerminationCode::GradientTolerance) for finite data.
+/// Step and cost-change tolerances are optional. Distinct enabled checks
+/// combine with OR. Execution budgets belong on [`Executor`](crate::Executor).
 ///
 /// Accepted line-search evaluations are reused. If a search fails along a
 /// conjugate direction, the solver retries once from the same point along the
@@ -521,24 +527,53 @@ where
         Ok(crate::SolverStep::completed())
     }
 
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        gradient_stationarity(state, default_gradient_infinity_tolerance())
+    }
+
+    fn check_convergence_with_gradient_override(
+        &mut self,
+        _: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        <Self as Solver<P, FirstOrderState<V, F>>>::terminate(self, state)
+    }
+
     fn terminate(
         &self,
         state: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
-        let (param, cost, gradient) = state.current()?;
-        (cost.is_finite()
-            && gradient.norm_infinity() == F::zero()
-            && param.norm_infinity().is_finite())
-        .then(|| {
-            Termination::upper_bound(
-                crate::ConvergenceTest::AbsoluteGradientSquared,
-                F::zero(),
-                F::zero(),
-                F::zero(),
-                None,
-            )
-        })
+        gradient_stationarity(state, F::zero())
     }
+}
+
+fn gradient_stationarity<V: NormInfinity<F>, F: Scalar>(
+    state: &FirstOrderState<V, F>,
+    bound: F,
+) -> Option<Termination<F>> {
+    let (param, cost, gradient) = state.current()?;
+    let value = gradient.norm_infinity();
+    if !(cost.is_finite()
+        && value <= bound
+        && param.norm_infinity().is_finite())
+    {
+        return None;
+    }
+    if value == F::zero() {
+        // Preserve the exact-stationarity report even with a custom tolerance.
+        return Some(Termination::upper_bound(
+            crate::ConvergenceTest::AbsoluteGradientSquared,
+            F::zero(),
+            F::zero(),
+            F::zero(),
+            None,
+        ));
+    }
+    gradient_infinity_termination(value, bound)
 }
 
 impl<L, V: Clone, F: Scalar> InitialState<V> for NonlinearCg<L, V, F> {

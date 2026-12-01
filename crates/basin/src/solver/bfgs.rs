@@ -281,12 +281,7 @@ where
         let (param, cost, gradient) = state.current()?;
         let value = gradient.dense_norm_infinity()?;
         let bound =
-            if std::any::TypeId::of::<F>() == std::any::TypeId::of::<f32>() {
-                1e-6
-            } else {
-                1e-8
-            };
-        let bound = F::from_f64(bound).unwrap();
+            crate::core::convergence::default_gradient_infinity_tolerance();
         if !(cost.is_finite()
             && value.is_finite()
             && value <= bound

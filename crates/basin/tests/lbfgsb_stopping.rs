@@ -64,7 +64,7 @@ macro_rules! stopping_backend {
             }
 
             #[test]
-            fn unbounded_default_checks_the_euclidean_norm_at_the_boundary() {
+            fn unbounded_default_checks_the_infinity_norm_at_the_boundary() {
                 let tolerance: Float = $tolerance;
                 let solve = |start| {
                     Executor::from_start(
@@ -77,8 +77,8 @@ macro_rules! stopping_backend {
                     .unwrap()
                 };
 
-                for gradient in [0., tolerance * 0.5, tolerance] {
-                    let result = solve(vec![gradient, 0.]);
+                for gradient in [0., tolerance * 0.75, tolerance] {
+                    let result = solve(vec![gradient; 2]);
                     assert_eq!(result.iter(), 0);
                     assert_eq!(result.report.stage, TerminationStage::Boundary);
                     assert_eq!(result.cost_evals(), 1);
@@ -89,25 +89,35 @@ macro_rules! stopping_backend {
                     assert_eq!(
                         stop.criteria(),
                         &[ConvergenceCriterion::upper_bound(
-                            ConvergenceTest::AbsoluteGradientSquared,
-                            gradient * gradient,
-                            tolerance * tolerance,
+                            ConvergenceTest::AbsoluteGradientInfinity,
+                            gradient,
+                            tolerance,
                             tolerance,
                             None,
                         )],
                     );
                 }
 
-                // The components pass an infinity-norm test. The Euclidean
-                // norm exceeds the bound, so the solver takes a step.
-                let result = solve(vec![tolerance * 0.75; 2]);
+                let result = solve(vec![tolerance * 2.0, 0.]);
                 assert_eq!(result.iter(), 1);
-                assert_eq!(result.report.code(), TerminationCode::GradientTolerance);
+                assert!(result.report.termination.is_converged());
             }
 
 
             #[test]
             fn configured_unbounded_gradient_tolerances_replace_the_default() {
+                let result = Executor::from_start(
+                    Quadratic::new(),
+                    Lbfgs::new()
+                        .unbounded()
+                        .with_absolute_gradient_infinity_tolerance($tolerance * 2.0),
+                    ($make)(vec![$tolerance * 1.5]),
+                )
+                .run()
+                .unwrap();
+                assert_eq!(result.iter(), 0);
+                assert!(result.report.termination.is_converged());
+
                 let start = ($make)(vec![$tolerance * 0.5]);
                 let result = Executor::from_start(
                     Quadratic::new(),
@@ -124,6 +134,17 @@ macro_rules! stopping_backend {
                     Quadratic::new(),
                     Lbfgs::new().unbounded().with_absolute_gradient_tolerance(None),
                     start,
+                )
+                .max_iter(2)
+                .run()
+                .unwrap();
+                assert_eq!(result.iter(), 1);
+                assert_eq!(result.report.code(), TerminationCode::SolverFailed);
+
+                let result = Executor::from_start(
+                    Quadratic::new(),
+                    Lbfgs::new().unbounded().with_absolute_gradient_infinity_tolerance(None),
+                    ($make)(vec![$tolerance * 0.5]),
                 )
                 .max_iter(2)
                 .run()

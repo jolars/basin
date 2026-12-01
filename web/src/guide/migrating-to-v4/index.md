@@ -13,12 +13,25 @@ the default check.
 
 ## L-BFGS default stationarity
 
-`Lbfgs::new().unbounded()` now checks the Euclidean gradient norm before each
+`Lbfgs::new().unbounded()` now checks the gradient infinity norm before each
 line search, including at the starting point. The threshold is `1e-8` for
 `f64` and `1e-6` for `f32`.
 
-An explicit absolute or relative gradient tolerance replaces the default.
-Use `.with_absolute_gradient_tolerance(None)` to disable the gradient check.
+Use `.with_absolute_gradient_infinity_tolerance(None)` to disable the gradient
+check. An explicit absolute or relative Euclidean gradient tolerance also
+replaces the default check. The default check reports
+`ConvergenceTest::AbsoluteGradientInfinity` with the compact code
+`TerminationCode::SolverConverged`.
+
+## Nonlinear CG default stationarity
+
+`NonlinearCg` now checks the gradient infinity norm before each line search,
+including at the starting point. The threshold is `1e-8` for `f64` and
+`1e-6` for `f32`.
+
+Use `.with_absolute_gradient_infinity_tolerance(None)` to restore exact-zero
+detection. An explicit absolute or relative Euclidean gradient tolerance also
+replaces the default threshold.
 
 ## Checkpoint and snapshot names
 

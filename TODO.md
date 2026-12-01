@@ -217,7 +217,7 @@ epsilon:
     tolerance](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/optim.html)
 
 - [x] **Set a default stationarity test for unbounded `Lbfgs`.** The adopted
-  Euclidean gradient thresholds are `1e-8` in `f64` and `1e-6` in `f32`.
+  gradient infinity-norm thresholds are `1e-8` in `f64` and `1e-6` in `f32`.
   The check runs before the line search, including at the initial point.
   See the [benchmark results](crates/basin/benches/benchmarking.md#l-bfgs-stationarity).
   - Argmin L-BFGS stops when the Euclidean gradient norm is below `sqrt(ε)` or
@@ -229,9 +229,10 @@ epsilon:
   - Optim.jl L-BFGS uses a gradient infinity-norm tolerance of `1e-8`. [Optim.jl
     options](https://julianlsolvers.github.io/Optim.jl/stable/user/config/#Termination)
 
-- [ ] **Set a positive default stationarity tolerance for `NonlinearCg`.** Use
-  the gradient infinity norm for both curated bounds. Compare how often the
-  solver reaches its steepest-descent retry near a stationary point.
+- [x] **Set a positive default stationarity tolerance for `NonlinearCg`.**
+  The adopted gradient infinity-norm thresholds are `1e-8` in `f64` and
+  `1e-6` in `f32`. The check runs before the line search, including at the
+  initial point.
   - SciPy CG uses a gradient infinity-norm tolerance of `1e-5`. [SciPy
     source](https://raw.githubusercontent.com/scipy/scipy/main/scipy/optimize/_optimize.py)
   - Optim.jl conjugate gradient uses a gradient infinity-norm tolerance of

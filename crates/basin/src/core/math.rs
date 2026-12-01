@@ -211,7 +211,7 @@ pub trait NormInfinity<F = f64> {
     fn norm_infinity(&self) -> F;
 }
 
-fn norm_infinity<F: Scalar>(values: impl Iterator<Item = F>) -> F {
+pub(crate) fn norm_infinity<F: Scalar>(values: impl Iterator<Item = F>) -> F {
     let mut norm = F::zero();
     for value in values {
         let magnitude = value.abs();

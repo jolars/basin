@@ -677,7 +677,9 @@ fn underflowing_gradient_norm_is_not_reported_as_exact_zero() {
                 initial_gradient: vec![1e-200],
                 invalid_trial: false,
             },
-            NonlinearCg::new().with_update(update),
+            NonlinearCg::new()
+                .with_update(update)
+                .with_absolute_gradient_infinity_tolerance(None),
             vec![1.0],
         )
         .max_iter(2)
