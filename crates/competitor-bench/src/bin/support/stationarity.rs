@@ -33,22 +33,25 @@ pub(super) enum Model {
     Diagonal,
     IllConditioned,
     Rosenbrock,
+    #[allow(dead_code, reason = "Used by the trust-region comparison")]
+    InconsistentLinear,
 }
 
 impl Model {
-    fn curvature<F: Scalar>(self, index: usize) -> F {
+    pub(super) fn curvature<F: Scalar>(self, index: usize) -> F {
         match self {
             Self::Unit => F::one(),
             Self::Diagonal => F::from_usize(index + 1).unwrap(),
             Self::IllConditioned if index == 0 => scalar(1_048_576.0),
             Self::IllConditioned => F::one(),
-            Self::Rosenbrock => unreachable!(),
+            Self::Rosenbrock | Self::InconsistentLinear => unreachable!(),
         }
     }
 
     fn optimum(self) -> f64 {
         match self {
             Self::Rosenbrock => 1.0,
+            Self::InconsistentLinear => 1.0 / 3.0,
             _ => 0.0,
         }
     }
@@ -70,6 +73,13 @@ impl<F: Scalar> Objective<F> {
                     let a = pair[1] - pair[0] * pair[0];
                     let b = F::one() - pair[0];
                     scalar::<F>(100.0) * a * a + b * b
+                })
+                .sum(),
+            Model::InconsistentLinear => x
+                .iter()
+                .map(|&value| {
+                    let error = value - F::one();
+                    error * error + scalar::<F>(2.0) * value * value
                 })
                 .sum(),
             model => x
@@ -121,6 +131,11 @@ impl<F: Scalar> Gradient for Objective<F> {
                     out[i + 1] = self.scale * scalar::<F>(200.0) * a;
                 }
             }
+            Model::InconsistentLinear => out.extend(x.iter().map(|&value| {
+                self.scale
+                    * (scalar::<F>(2.0) * (value - F::one())
+                        + scalar::<F>(4.0) * value)
+            })),
             model => out.extend(
                 x.iter()
                     .enumerate()
@@ -135,6 +150,7 @@ pub(super) struct Case<F> {
     pub(super) name: &'static str,
     pub(super) objective: Objective<F>,
     pub(super) start: Vec<F>,
+    pub(super) extra_evaluation_kinds: &'static [EvaluationKind],
 }
 
 impl<F: Scalar> Case<F> {
@@ -153,6 +169,7 @@ impl<F: Scalar> Case<F> {
                 offset: scalar(offset),
             },
             start: start.into_iter().map(scalar).collect(),
+            extra_evaluation_kinds: &[],
         }
     }
 }
@@ -205,10 +222,18 @@ where
     F: Scalar,
     So: Solver<Objective<F>, Progress<F>, Error = Infallible>,
 {
-    Executor::new(case.objective, solver, Progress::new(case.start.clone()))
-        .max_iter(MAX_ITER)
-        .max_evaluations(EvaluationKind::Cost, MAX_EVALUATIONS)
-        .max_evaluations(EvaluationKind::Gradient, MAX_EVALUATIONS)
+    let mut run = Executor::new(
+        case.objective,
+        solver,
+        Progress::new(case.start.clone()),
+    )
+    .max_iter(MAX_ITER)
+    .max_evaluations(EvaluationKind::Cost, MAX_EVALUATIONS)
+    .max_evaluations(EvaluationKind::Gradient, MAX_EVALUATIONS);
+    for &kind in case.extra_evaluation_kinds {
+        run = run.max_evaluations(kind, MAX_EVALUATIONS);
+    }
+    run
 }
 
 #[derive(Debug, PartialEq)]
@@ -287,6 +312,13 @@ fn quality<F: Scalar>(
             basin::problems::rosenbrock_gradient(&x, &mut gradient);
             (basin::problems::rosenbrock(&x), norm(&gradient))
         }
+        Model::InconsistentLinear => {
+            let errors: Vec<_> = x.iter().map(|v| v - optimum).collect();
+            let gap = errors.iter().map(|error| 3.0 * error * error).sum();
+            let gradient: Vec<_> =
+                errors.iter().map(|error| 6.0 * error).collect();
+            (gap, norm(&gradient))
+        }
         model => (
             Objective {
                 model,
@@ -315,7 +347,7 @@ fn quartiles(mut samples: [f64; SAMPLES]) -> [f64; 3] {
 }
 
 pub(super) fn time_case<F, R: Copy>(
-    precision: &str,
+    prefix: &str,
     case: &Case<F>,
     rules: &[R],
     name: impl Fn(R) -> &'static str,
@@ -349,7 +381,7 @@ pub(super) fn time_case<F, R: Copy>(
         }));
         let samples = timings[index].map(|ns| format!("{ns:.3}")).join(",");
         println!(
-            "{precision},{},{},{},{SAMPLES},{q1:.3},{median:.3},{q3:.3},{ratio_q1:.6},{ratio:.6},{ratio_q3:.6},{samples}",
+            "{prefix},{},{},{},{SAMPLES},{q1:.3},{median:.3},{q3:.3},{ratio_q1:.6},{ratio:.6},{ratio_q3:.6},{samples}",
             case.name,
             name(rule),
             batches[index]
@@ -357,17 +389,17 @@ pub(super) fn time_case<F, R: Copy>(
     }
 }
 
-pub(super) fn timing_header() {
+pub(super) fn timing_header(prefix_columns: &str) {
     let samples = (1..=SAMPLES)
         .map(|i| format!("batch_{i:02}_ns"))
         .collect::<Vec<_>>()
         .join(",");
     println!(
-        "precision,case,rule,solves_per_batch,batches,q1_ns,median_ns,q3_ns,ratio_q1,ratio_median,ratio_q3,{samples}"
+        "{prefix_columns},case,rule,solves_per_batch,batches,q1_ns,median_ns,q3_ns,ratio_q1,ratio_median,ratio_q3,{samples}"
     );
 }
 
-pub(super) fn write_trace<F: Scalar>(
+pub(super) fn diagnostic_fields<F: Scalar>(
     precision: &str,
     q: f64,
     case: &Case<F>,
@@ -375,7 +407,7 @@ pub(super) fn write_trace<F: Scalar>(
     trace: &Trace<F>,
     observed_norm: impl Fn(&Vec<F>) -> F,
     audit_norm: impl Fn(&[f64]) -> f64,
-) {
+) -> Vec<String> {
     let final_point = &trace.final_point;
     let model = case.objective.model;
     let initial_gap = quality(model, &case.start, &audit_norm).gap;
@@ -442,10 +474,10 @@ pub(super) fn write_trace<F: Scalar>(
         }
         _ => [String::new(), String::new()],
     });
-    println!("{}", fields.join(","));
+    fields
 }
 
-pub(super) fn diagnostic_header(norm: &str) {
+pub(super) fn diagnostic_columns(norm: &str) -> String {
     let header = concat!(
         "precision,case,rule,dimension,objective_scale,objective_offset,stop,stage,",
         "iterations,cost_evals,gradient_evals,cost,initial_gradient_NORM,gradient_NORM,",
@@ -454,7 +486,7 @@ pub(super) fn diagnostic_header(norm: &str) {
         "target_cost_evals,target_gradient_evals,cost_evals_after_target,",
         "gradient_evals_after_target,stop_value,stop_bound"
     );
-    println!("{}", header.replace("NORM", norm));
+    header.replace("NORM", norm)
 }
 
 pub(super) fn batch<F, So>(

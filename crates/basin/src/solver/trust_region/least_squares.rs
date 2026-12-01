@@ -2,11 +2,14 @@ use super::{
     GaussNewtonModel, Subproblem, TrialEvaluation, TrustRegion, tr_next_iter,
     zero_gradient,
 };
+use crate::core::convergence::{
+    check_absolute_gradient_infinity, default_gradient_infinity_tolerance,
+};
 use crate::core::least_squares::evaluation::Evaluation;
 use crate::core::least_squares::{ReductionSum, squared_loss_reduction};
 use crate::core::math::{
-    GramMatrix, MatTransposeVec, MatrixFinite, NormSquared, Scalar,
-    ScaleInPlace, ScaledAdd, VectorIndex, VectorLen,
+    GramMatrix, MatTransposeVec, MatrixFinite, NormInfinity, NormSquared,
+    Scalar, ScaleInPlace, ScaledAdd, VectorIndex, VectorLen,
 };
 use crate::{FirstOrderState, Problem, Solver, SolverStep, State, Termination};
 
@@ -242,6 +245,7 @@ impl<P, Sub, V, M, F, E, R, G> Solver<P, FirstOrderState<V, F>>
 where
     F: Scalar,
     V: Clone
+        + NormInfinity<F>
         + NormSquared<F>
         + ScaleInPlace<F>
         + ScaledAdd<F>
@@ -298,6 +302,27 @@ where
                 "The trust region could not initialize a finite cost and gradient.",
             )
         })
+    }
+
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        self.terminate(state).or_else(|| {
+            check_absolute_gradient_infinity(
+                state,
+                default_gradient_infinity_tolerance(),
+            )
+        })
+    }
+
+    fn check_convergence_with_gradient_override(
+        &mut self,
+        _: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        self.terminate(state)
     }
 
     fn next_iter(

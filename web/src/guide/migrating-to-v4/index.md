@@ -33,6 +33,21 @@ Use `.with_absolute_gradient_infinity_tolerance(None)` to restore exact-zero
 detection. An explicit absolute or relative Euclidean gradient tolerance also
 replaces the default threshold.
 
+## Trust-region default stationarity
+
+`TrustRegion` now checks the gradient infinity norm before solving each
+subproblem, including at the starting point. The threshold is `1e-8` in
+`f64` and `1e-6` in `f32`. The check reports
+`ConvergenceTest::AbsoluteGradientInfinity` with the compact code
+`TerminationCode::SolverConverged`.
+
+Use `.with_absolute_gradient_infinity_tolerance(None)` to restore the
+exact-zero fallback. This lets `MoreSorensen` look for negative curvature at
+a stationary point. An explicit absolute or relative Euclidean gradient
+tolerance replaces the default.
+
+Custom parameter vector types now need to implement `NormInfinity<F>`.
+
 ## Checkpoint and snapshot names
 
   | Use                                                  | Basin 3.x                | Basin 4.0             |

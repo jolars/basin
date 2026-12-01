@@ -46,10 +46,13 @@ pub use steihaug::Steihaug;
 use std::marker::PhantomData;
 
 use crate::EvaluationBuffers;
+use crate::core::convergence::{
+    check_absolute_gradient_infinity, default_gradient_infinity_tolerance,
+};
 use crate::core::inner::InitialState;
 use crate::core::math::{
-    Dot, MatVec, NegInPlace, NormSquared, Scalar, ScaleInPlace, ScaledAdd,
-    VectorLen,
+    Dot, MatVec, NegInPlace, NormInfinity, NormSquared, Scalar, ScaleInPlace,
+    ScaledAdd, VectorLen,
 };
 use crate::core::problem::{
     CostFunction, Gradient, Hessian, HessianProduct, Problem,
@@ -289,17 +292,21 @@ where
 ///
 /// The subproblem strategy defaults to [`Steihaug`] (truncated CG); choose
 /// another with [`with_subproblem`](Self::with_subproblem). The radius `Δ`
-/// is solver-internal working state. Configure convergence with
-/// `with_absolute_gradient_tolerance`, `with_relative_gradient_tolerance`,
-/// or the observed step/cost-change setters, all disabled by default. Keep
-/// iteration and evaluation budgets on the executor.
+/// is solver-internal working state. The outer solver stops when the gradient
+/// infinity norm is at most `1e-8` in `f64` or `1e-6` in `f32`. It checks the
+/// starting point and each subsequent iterate before solving a subproblem. Use
+/// [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance)
+/// to change the cutoff or pass `None` to disable the default. Either
+/// [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance)
+/// or [`with_relative_gradient_tolerance`](Self::with_relative_gradient_tolerance)
+/// replaces the default with a Euclidean test. Observed step and cost-change
+/// checks are opt-in. Set iteration and evaluation budgets on the executor.
 ///
-/// A finite, non-positive predicted reduction stops the solver. It reports
-/// [`crate::TerminationCode::SolverConverged`] only if the computed gradient norm
-/// is zero; otherwise it reports [`crate::TerminationCode::NumericalNoProgress`],
-/// which does not establish stationarity. Configured gradient tolerances
-/// are checked before each iteration and can establish approximate
-/// convergence before this safeguard is reached.
+/// A successful infinity-norm check reports
+/// [`crate::ConvergenceTest::AbsoluteGradientInfinity`] with the compact code
+/// [`crate::TerminationCode::SolverConverged`]. If a finite model predicts no
+/// decrease, an exactly zero gradient gives an exact-stationarity report.
+/// A nonzero gradient produces [`crate::TerminationCode::NumericalNoProgress`].
 ///
 /// Progress uses [`FirstOrderState<V, F>`]. Fresh initialization clears
 /// counters and incumbents, restores the configured radius, and reevaluates
@@ -358,10 +365,10 @@ where
 /// [`Self::least_squares_with_gram`]. Both precisions work without optional
 /// features. More–Sorensen uses heap scratch for eigendecomposition.
 ///
-/// The solver itself needs `Clone`, [`VectorLen`], [`ScaledAdd`], and
-/// [`NormSquared`] on the parameter vector, plus a [`Hessian`] impl in the
-/// default [`ExactHessian`] mode. There, the effective backend coverage is
-/// set by the chosen subproblem:
+/// The solver itself needs `Clone`, [`VectorLen`], [`ScaledAdd`],
+/// [`NormInfinity`], and [`NormSquared`] on the parameter vector, plus a
+/// [`Hessian`] impl in the default [`ExactHessian`] mode. The chosen subproblem
+/// determines which operations the Hessian type must support:
 /// [`Steihaug`] and [`CauchyPoint`] need only [`MatVec`] on the Hessian, so
 /// they run on every backend that has a dense matrix type (`Vec<f64>` via
 /// [`DenseMatrix`](crate::core::math::DenseMatrix), nalgebra, faer, and
@@ -847,7 +854,7 @@ where
         }
 
         // Radius collapse or roundoff can erase the predicted reduction
-        // away from stationarity. Configured gradient tolerances are
+        // away from stationarity. Outer gradient tolerances are
         // checked before next_iter; only a zero norm establishes
         // convergence here without adding an implicit tolerance.
         if step.predicted_reduction <= F::zero() {
@@ -974,13 +981,32 @@ where
     P: CostFunction<Param = V, Output = F>
         + Gradient<Gradient = V>
         + Hessian<Hessian = M>,
-    V: Clone + ScaledAdd<F> + NormSquared<F> + VectorLen,
+    V: Clone + ScaledAdd<F> + NormInfinity<F> + NormSquared<F> + VectorLen,
     Sub: Subproblem<V, M, F>,
 {
     type Error = P::Error;
 
     fn should_check_iterate_change(&self) -> bool {
         !self.rejected_step
+    }
+
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        check_absolute_gradient_infinity(
+            state,
+            default_gradient_infinity_tolerance(),
+        )
+    }
+
+    fn check_convergence_with_gradient_override(
+        &mut self,
+        _: &Problem<P>,
+        _: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        None
     }
 
     fn init(
@@ -1032,13 +1058,32 @@ where
     P: CostFunction<Param = V, Output = F>
         + Gradient<Gradient = V>
         + HessianProduct,
-    V: Clone + ScaledAdd<F> + NormSquared<F> + VectorLen,
+    V: Clone + ScaledAdd<F> + NormInfinity<F> + NormSquared<F> + VectorLen,
     Sub: SubproblemHvp<V, F>,
 {
     type Error = P::Error;
 
     fn should_check_iterate_change(&self) -> bool {
         !self.rejected_step
+    }
+
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        check_absolute_gradient_infinity(
+            state,
+            default_gradient_infinity_tolerance(),
+        )
+    }
+
+    fn check_convergence_with_gradient_override(
+        &mut self,
+        _: &Problem<P>,
+        _: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        None
     }
 
     fn init(
@@ -1167,6 +1212,32 @@ mod tests {
                 &[h11, h12, h12, 200.0],
             ))
         }
+    }
+
+    #[test]
+    fn euclidean_tolerance_replaces_the_default_infinity_norm() {
+        let seed = || FirstOrderState::new(vec![7.5e-9, 7.5e-11]);
+        let default = Executor::new(Quadratic, TrustRegion::new(), seed())
+            .max_iter(1)
+            .run()
+            .unwrap();
+        let euclidean = Executor::new(
+            Quadratic,
+            TrustRegion::new().with_absolute_gradient_tolerance(1e-8),
+            seed(),
+        )
+        .max_iter(1)
+        .run()
+        .unwrap();
+
+        assert_eq!(
+            default.report.code(),
+            crate::TerminationCode::SolverConverged
+        );
+        assert_eq!(default.iter(), 0);
+        assert_eq!(default.counts.hessian_evals, 0);
+        assert_eq!(euclidean.iter(), 1);
+        assert_eq!(euclidean.counts.hessian_evals, 1);
     }
 
     #[test]

@@ -227,6 +227,103 @@ the line search failed after 636 objective and gradient pairs, at a Euclidean
 gradient norm of `1.74e-4` and parameter error `3.46e-6` inside the accuracy
 target.
 
+## Trust-region stationarity
+
+The comparison applies the stopping rules to Basin's trust-region solver on
+`Vec<f32>` and `Vec<f64>`, with native dense matrices where the mode needs
+them. The two Newton modes use Steihaug and the Gauss–Newton mode uses Dogleg.
+The benchmark holds the step strategy, radius settings, and acceptance
+threshold fixed within each mode. The baseline uses the previous exact-zero
+fallback. Each rule follows the baseline trajectory until it stops.
+
+- SciPy's trust-region Newton driver uses `‖g‖₂ < 1e-4`.
+  [SciPy source](https://raw.githubusercontent.com/scipy/scipy/main/scipy/optimize/_trustregion.py)
+- Optim.jl uses `‖g‖∞ ≤ 1e-8`.
+  [Optim.jl options](https://julianlsolvers.github.io/Optim.jl/stable/user/config/#Termination)
+- MATLAB's trust-region `fminunc` uses `‖g‖∞ < 1e-6` for its absolute
+  optimality check. [MATLAB options](https://www.mathworks.com/help/optim/ug/fminunc.html)
+  [MATLAB tolerance details](https://www.mathworks.com/help/optim/ug/tolerance-details.html)
+
+The curated rules test `‖g‖₂ ≤ a` or `‖g‖₂ ≤ max(a, 1e-6 * ‖g_initial‖₂)`,
+where `a = max(1e-8, 32ε)` and `ε` is machine epsilon for the scalar type.
+The rows labeled Absolute use the Euclidean norm.
+
+Each mode and precision uses 14 starts, including exact and near-stationary
+seeds, diagonal quadratics, inconsistent linear fits, and Rosenbrock with a
+constant offset or a power-of-two scale. The executor allows 1,000 iterations
+and 10,000 calls per evaluation kind. The diagnostic CSV records termination,
+all callback counts, and independently checked parameter error and unscaled
+objective gap. It uses the same accuracy targets as the BFGS comparison.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_trust_region_stopping
+target/release/verify_trust_region_stopping
+taskset -c 7 target/release/verify_trust_region_stopping --timing
+```
+
+The [diagnostic results](../../competitor-bench/results/trust_region_stopping/diagnostics.csv)
+and [timing samples](../../competitor-bench/results/trust_region_stopping/timing.csv)
+use Basin at `12bea64` with the trust-region default change, the workspace
+lockfile, and Rust 1.89.0 with the workspace release profile. Timing used
+logical CPU 7 of an Intel Core Ultra 7 155U. The harness rotates the order of
+rules across 21 batches and times fresh solves through termination. In
+`f64`, the absolute `1e-8` and two-epsilon floor rules share the curated
+absolute rule's timing because all three use the same test.
+
+| Rule | `f32` targets met | `f64` targets met |
+| ---- | ----------------- | ----------------- |
+| Basin before the default change | 40/42 | 40/42 |
+| Basin default, infinity norm | 36/42 | 38/42 |
+| SciPy | 35/42 | 27/42 |
+| Optim.jl | 38/42 | 38/42 |
+| MATLAB | 36/42 | 32/42 |
+| Curated absolute | 36/42 | 38/42 |
+| Curated absolute or initial-relative | 31/42 | 25/42 |
+| Absolute `1e-5` | 35/42 | 31/42 |
+| Absolute `1e-6` | 36/42 | 32/42 |
+| Absolute `max(1e-8, 2ε)` | 36/42 | 38/42 |
+| Absolute `1e-7` in `f32` and `1e-9` in `f64` | 36/42 | 38/42 |
+| Absolute `1e-8` | 38/42 | 38/42 |
+| Absolute `1e-10` | 40/42 | 40/42 |
+
+Basin uses the gradient infinity norm with an absolute threshold of `1e-6`
+in `f32` and `1e-8` in `f64`, matching the per-coordinate cutoffs for BFGS,
+unbounded L-BFGS, and nonlinear CG. At those cutoffs, both norms reached
+the same number of accuracy targets and took the same steps on every start
+except the four-dimensional near-stationary seed in `f64`. The infinity
+norm stopped at that seed in all three modes. The Euclidean norm took one
+step to the exact solution, and both results met the target.
+
+At `1e-6` in `f32`, both norms stopped the 16-parameter inconsistent fit
+with parameter error below `2e-8` in all three modes. The Euclidean
+two-epsilon rule stalled at essentially the same accuracy. Matrix-free
+Steihaug used 6 Hessian-vector products at `1e-6` and 42 with the
+two-epsilon rule. In `f64`, the absolute `1e-6` Euclidean cutoff stopped
+one iteration sooner on unscaled Rosenbrock in each Newton mode, with
+parameter error `6.1e-7` compared with `2.4e-13` at the default cutoff.
+
+The absolute tests are sensitive to objective scale. On Rosenbrock scaled
+by `2^-16` in `f32`, both Newton modes stopped with 22% parameter error at
+`1e-5`, 3.1% at `1e-6`, and 0.0025% at the two-epsilon cutoff. An absolute
+cutoff of `1e-10` recovered the baseline's accuracy targets at that scale in
+both precisions. The initial-relative rule stopped after one iteration on
+the ill-conditioned quadratic, with one parameter still near its starting
+value of one. Adding 1,024 to Rosenbrock caused the Newton modes to stall
+outside the target even with the baseline rule.
+
+On the 256-dimensional diagonal quadratic, every mode met both accuracy
+targets with the new default. The table shows callbacks with the baseline
+and default, followed by the median paired ratio of default time to baseline
+time. The baseline reached subnormal arithmetic in the Newton modes, so the
+timing gains on this quadratic depend on the machine. On unscaled Rosenbrock,
+the default's time ratios ranged from 0.93 to 1.00.
+
+| Mode and callback | `f32` counts | `f32` time ratio | `f64` counts | `f64` time ratio |
+| ----------------- | ------------ | ---------------- | ------------ | ---------------- |
+| Exact Hessian, Hessian | 21 → 17 | 0.32 | 31 → 18 | 0.11 |
+| Matrix-free, Hessian-vector product | 399 → 166 | 0.023 | 1,985 → 218 | 0.027 |
+| Gauss–Newton, residual | 9 → 7 | 0.66 | 16 → 6 | 0.32 |
+
 ## CMA-ES refresh adoption
 
 The Basin 4.0 default remains one generation. In the initial sweep, the

@@ -217,7 +217,7 @@ fn diagnose<F: Scalar>(precision: &str, q: f64) {
                 assert_eq!(run.final_point, baseline.final_point);
                 assert_eq!(run.report, baseline.report);
             }
-            write_trace(
+            let fields = diagnostic_fields(
                 precision,
                 q,
                 &case,
@@ -226,6 +226,7 @@ fn diagnose<F: Scalar>(precision: &str, q: f64) {
                 NormInfinity::norm_infinity,
                 norm_infinity,
             );
+            println!("{}", fields.join(","));
         }
     }
 }
@@ -251,12 +252,12 @@ fn time<F: Scalar>(precision: &str) {
 fn main() {
     match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [] => {
-            diagnostic_header("inf");
+            println!("{}", diagnostic_columns("inf"));
             diagnose::<f32>("f32", 2e-5);
             diagnose::<f64>("f64", 1e-7);
         }
         [arg] if arg == "--timing" => {
-            timing_header();
+            timing_header("precision");
             time::<f32>("f32");
             time::<f64>("f64");
         }

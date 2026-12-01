@@ -306,6 +306,25 @@ pub(crate) fn gradient_infinity_termination<F: Scalar>(
     })
 }
 
+pub(crate) fn check_absolute_gradient_infinity<S, F>(
+    state: &S,
+    bound: F,
+) -> Option<Termination<F>>
+where
+    F: Scalar,
+    S: GradientState<Float = F>,
+    S::Param: NormInfinity<F>,
+{
+    if !state.current_record()?.cost?.is_finite() {
+        return None;
+    }
+    let stop = gradient_infinity_termination(
+        state.gradient()?.norm_infinity(),
+        bound,
+    )?;
+    state.param().norm_infinity().is_finite().then_some(stop)
+}
+
 /// Absolute gradient infinity-norm setting.
 #[doc(hidden)]
 #[derive(Clone, Debug)]
@@ -333,15 +352,7 @@ where
     fn reset(&mut self) {}
 
     fn check(&mut self, _: &Problem<P>, state: &S) -> Option<Termination<F>> {
-        let bound = self.tolerance?;
-        if !state.current_record()?.cost?.is_finite() {
-            return None;
-        }
-        let stop = gradient_infinity_termination(
-            state.gradient()?.norm_infinity(),
-            bound,
-        )?;
-        state.param().norm_infinity().is_finite().then_some(stop)
+        check_absolute_gradient_infinity(state, self.tolerance?)
     }
 }
 

@@ -1,9 +1,10 @@
 //! A collapsed trust-region model does not establish stationarity.
 
 use basin::{
-    CostFunction, DenseMatrix, Executor, FirstOrderState, Gradient,
-    GradientState, Hessian, HessianProduct, Solver, State, Steihaug,
-    TerminationCode, TrustRegion,
+    ConvergenceEvidence, ConvergenceTest, CostFunction, DenseMatrix, Executor,
+    FirstOrderState, Gradient, GradientState, Hessian, HessianProduct,
+    OptimizationResult, Solver, State, Steihaug, Termination, TerminationCode,
+    TerminationStage, TrustRegion,
 };
 use std::convert::Infallible;
 
@@ -64,6 +65,27 @@ macro_rules! backend_checks {
                 }
             }
 
+            fn run<S>(
+                solver: S,
+                start: $scalar,
+            ) -> OptimizationResult<FirstOrderState<$vector, $scalar>>
+            where
+                S: Solver<
+                        OffsetQuadratic,
+                        FirstOrderState<$vector, $scalar>,
+                        Error = Infallible,
+                    >,
+            {
+                Executor::new(
+                    OffsetQuadratic,
+                    solver,
+                    FirstOrderState::new(($vector_new)(start)),
+                )
+                .max_iter(100)
+                .run()
+                .unwrap()
+            }
+
             fn check_stop<S>(solver: S, start: $scalar, reason: TerminationCode)
             where
                 S: Solver<
@@ -72,15 +94,7 @@ macro_rules! backend_checks {
                         Error = Infallible,
                     >,
             {
-                let result = Executor::new(
-                    OffsetQuadratic,
-                    solver,
-                    FirstOrderState::new(($vector_new)(start)),
-                )
-                .max_iter(100)
-                .run()
-                .unwrap();
-
+                let result = run(solver, start);
                 assert_eq!(result.report.code(), reason);
                 assert_eq!(result.state.param()[0], start);
                 assert_eq!(result.state.gradient().unwrap()[0], start);
@@ -121,28 +135,80 @@ macro_rules! backend_checks {
             }
 
             #[test]
-            fn zero_gradient_still_establishes_convergence() {
-                check_stop(
-                    TrustRegion::with_subproblem(Steihaug::new()),
-                    0.,
-                    TerminationCode::SolverConverged,
-                );
-                check_stop(
-                    TrustRegion::matrix_free_with(Steihaug::new()),
-                    0.,
-                    TerminationCode::SolverConverged,
-                );
+            fn default_stops_before_requesting_curvature() {
+                let tolerance: $scalar = if <$scalar>::EPSILON > 1e-10 {
+                    1e-6
+                } else {
+                    1e-8
+                };
+                for start in [0., tolerance] {
+                    for result in [
+                        run(TrustRegion::with_subproblem(Steihaug::new()), start),
+                        run(
+                            TrustRegion::matrix_free_with(Steihaug::new())
+                                .with_absolute_cost_change_tolerance(0.0),
+                            start,
+                        ),
+                    ] {
+                        assert_eq!(result.report.code(), TerminationCode::SolverConverged);
+                        assert_eq!(result.report.stage, TerminationStage::Boundary);
+                        assert_eq!(result.iter(), 0);
+                        assert_eq!(result.counts.cost_evals, 1);
+                        assert_eq!(result.counts.gradient_evals, 1);
+                        assert_eq!(result.counts.hessian_evals, 0);
+                        assert_eq!(result.counts.hessian_product_evals, 0);
+                        let Termination::Converged(convergence) = result.report.termination
+                        else {
+                            panic!("expected gradient convergence");
+                        };
+                        let criterion = &convergence.criteria()[0];
+                        assert_eq!(criterion.test, ConvergenceTest::AbsoluteGradientInfinity);
+                        assert_eq!(
+                            criterion.evidence,
+                            ConvergenceEvidence::UpperBound {
+                                value: start,
+                                bound: tolerance,
+                                tolerance,
+                                reference: None,
+                            }
+                        );
+                    }
+                }
+            }
+
+            #[test]
+            fn zero_gradient_still_establishes_convergence_with_default_disabled() {
+                for result in [
+                    run(
+                        TrustRegion::with_subproblem(Steihaug::new())
+                            .with_absolute_gradient_infinity_tolerance(None),
+                        0.,
+                    ),
+                    run(
+                        TrustRegion::matrix_free_with(Steihaug::new())
+                            .with_absolute_gradient_infinity_tolerance(None),
+                        0.,
+                    ),
+                ] {
+                    assert_eq!(result.report.code(), TerminationCode::SolverConverged);
+                    assert_eq!(
+                        result.report.stage,
+                        TerminationStage::Step { completed: false },
+                    );
+                }
             }
 
             #[test]
             fn underflowing_squared_gradient_does_not_establish_convergence() {
                 check_stop(
-                    TrustRegion::with_subproblem(Steihaug::new()),
+                    TrustRegion::with_subproblem(Steihaug::new())
+                        .with_absolute_gradient_tolerance(None::<$scalar>),
                     <$scalar>::MIN_POSITIVE,
                     TerminationCode::NumericalNoProgress,
                 );
                 check_stop(
-                    TrustRegion::matrix_free_with(Steihaug::new()),
+                    TrustRegion::matrix_free_with(Steihaug::new())
+                        .with_absolute_gradient_tolerance(None::<$scalar>),
                     <$scalar>::MIN_POSITIVE,
                     TerminationCode::NumericalNoProgress,
                 );
@@ -153,6 +219,7 @@ macro_rules! backend_checks {
                 check_stop(
                     TrustRegion::with_subproblem(Steihaug::new())
                         .with_radius(<$scalar>::MIN_POSITIVE)
+                        .with_absolute_gradient_infinity_tolerance(0.0)
                         .with_absolute_gradient_tolerance(0.1),
                     0.01,
                     TerminationCode::GradientTolerance,
@@ -164,6 +231,13 @@ macro_rules! backend_checks {
                     0.01,
                     TerminationCode::RelativeGradientTolerance,
                 );
+                check_stop(
+                    TrustRegion::matrix_free_with(Steihaug::new())
+                        .with_absolute_gradient_tolerance(0.0)
+                        .with_absolute_gradient_infinity_tolerance(0.1),
+                    0.01,
+                    TerminationCode::SolverConverged,
+                );
             }
 
             #[test]
@@ -171,13 +245,13 @@ macro_rules! backend_checks {
                 check_stop(
                     TrustRegion::with_subproblem(Steihaug::new())
                         .with_absolute_gradient_tolerance(0.),
-                    1.,
+                    1e-9,
                     TerminationCode::NumericalNoProgress,
                 );
                 check_stop(
                     TrustRegion::matrix_free_with(Steihaug::new())
                         .with_relative_gradient_tolerance(0.),
-                    1.,
+                    1e-9,
                     TerminationCode::NumericalNoProgress,
                 );
             }

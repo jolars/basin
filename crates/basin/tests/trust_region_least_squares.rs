@@ -4,9 +4,9 @@ use basin::{
     ArctanLoss, CauchyPoint, DenseMatrix, DenseMatrixFromFn, Dogleg, Dot,
     Executor, GaussNewtonModel, GramMatrix, HuberLoss, Jacobian,
     LinearSolveSpd, LossFunction, MatTransposeVec, MatVec, MatrixFinite,
-    NegInPlace, NormSquared, Residual, RobustLeastSquares, Scalar,
-    ScaleInPlace, ScaledAdd, SquaredLoss, TerminationCode, TerminationStage,
-    TrustRegion, VectorIndex, VectorLen,
+    NegInPlace, NormInfinity, NormSquared, Residual, RobustLeastSquares,
+    Scalar, ScaleInPlace, ScaledAdd, SquaredLoss, TerminationCode,
+    TerminationStage, TrustRegion, VectorIndex, VectorLen,
 };
 use std::cell::Cell;
 use std::convert::Infallible;
@@ -56,6 +56,7 @@ where
     V: Clone
         + VectorIndex<F>
         + VectorLen
+        + NormInfinity<F>
         + NormSquared<F>
         + Dot<F>
         + ScaledAdd<F>
@@ -69,6 +70,20 @@ where
         + LinearSolveSpd<V>,
 {
     let tolerance = num::<F>(128.0) * F::epsilon();
+    let near = [num::<F>(2.0) + num::<F>(2.0) * F::epsilon(), F::one()];
+    let stationary = Executor::from_start(
+        Linear { vector },
+        TrustRegion::least_squares_with(Dogleg),
+        vector(&near),
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
+    assert_eq!(stationary.report.code(), TerminationCode::SolverConverged);
+    assert_eq!(stationary.report.stage, TerminationStage::Boundary);
+    assert_eq!(stationary.counts.residual_evals, 1);
+    assert_eq!(stationary.counts.jacobian_evals, 1);
+
     let full_step = [2.0, 1.0];
     // Midpoint of the second leg, from (10/17, 20/17) to (2, 1).
     let boundary_step = [22.0 / 17.0, 37.0 / 34.0];
@@ -577,14 +592,14 @@ fn builds_the_gram_only_when_a_step_needs_it() {
         Executor::from_start(
             fit(),
             TrustRegion::least_squares_with(CauchyPoint)
-                .with_absolute_gradient_tolerance(0.0)
                 .with_max_inner_attempts(1)
                 .with_radius(10.0),
             vec![x],
         )
     };
-    let stationary = start(1.0).run().unwrap();
-    assert_eq!(stationary.report.code(), TerminationCode::GradientTolerance);
+    let stationary = start(1.0 + 1e-10).run().unwrap();
+    assert_eq!(stationary.report.code(), TerminationCode::SolverConverged);
+    assert_eq!(stationary.report.stage, TerminationStage::Boundary);
     assert_eq!(stationary.report.iteration, 0);
     assert_eq!(stationary.counts.residual_evals, 1);
     assert_eq!(stationary.counts.jacobian_evals, 1);

@@ -245,10 +245,11 @@ epsilon:
     [TAO convergence
     defaults](https://petsc.org/main/src/tao/interface/taosolver.c.html)
 
-- [ ] **Set a positive default stationarity tolerance for `TrustRegion`.** Use
-  the Euclidean gradient norm for both curated bounds. Cover exact-Hessian,
-  matrix-free, and Gauss–Newton modes. Keep the outer gradient check
-  separate from subproblem stopping.
+- [x] **Set a positive default stationarity tolerance for `TrustRegion`.**
+  Exact-Hessian, matrix-free, and Gauss–Newton modes check the gradient
+  infinity norm before solving a subproblem. The threshold is `1e-6` in
+  `f32` and `1e-8` in `f64`. See the [benchmark
+  results](crates/basin/benches/benchmarking.md#trust-region-stationarity).
   - SciPy's trust-region Newton driver uses a Euclidean gradient tolerance of
     `1e-4`. [SciPy
     source](https://raw.githubusercontent.com/scipy/scipy/main/scipy/optimize/_trustregion.py)

@@ -100,12 +100,17 @@ faer with both `f32` and `f64`.
 controls acceptance. Scale parameters so one Euclidean radius is meaningful.
 These settings are algorithm controls, not accuracy tolerances.
 
-Gradient and observed progress checks are disabled by default. Enable
-`with_absolute_gradient_tolerance` or `with_relative_gradient_tolerance` for an
-optimality check. A finite non-positive model prediction reports convergence
-only for an exactly zero computed gradient; otherwise it produces
-`NumericalNoProgress`. A collapsed radius alone does not establish stationarity.
-Keep iteration and evaluation budgets on the executor.
+All three modes check the gradient infinity norm at the starting point and
+before each subsequent subproblem. The default threshold is `1e-8` in `f64`
+and `1e-6` in `f32`. Use `with_absolute_gradient_infinity_tolerance` to change
+the cutoff or pass `None` to disable the default. Use
+`with_absolute_gradient_tolerance` or `with_relative_gradient_tolerance` to
+replace it with a Euclidean gradient test. Steihaug's forcing parameters control
+how accurately it solves the subproblem.
+
+Observed step and cost-change checks are opt-in. If a finite model predicts no
+decrease, an exactly zero gradient reports convergence and a nonzero gradient
+reports `NumericalNoProgress`. Set iteration and evaluation budgets on the executor.
 
 ### Budget Hessian-vector products
 
