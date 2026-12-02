@@ -70,7 +70,8 @@ Nielsen damping, select `with_damping(LmDamping::Nielsen)` and tune `with_tau`
 ### Interpret the stopping test
 
 Only `with_absolute_gradient_tolerance` is enabled by default, testing
-`‖Jᵀr‖∞ ≤ 1e-8`. Choose its threshold for residual and parameter units. Optional
+`‖Jᵀr‖∞` against `1e-8` for `f64` or `1e-6` for `f32`. Choose its threshold
+for residual and parameter units. Optional
 orthogonality, model-reduction, trial-step, and scaled-radius tests combine with
 OR. The radius test applies only to trust-region damping. Small steps or model
 reductions can occur under heavy damping while the gradient remains large,

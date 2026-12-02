@@ -71,8 +71,9 @@ rank deficiency, compare [trust-region reflective](../trust-region-reflective/).
 
 ### Keep damping and stopping choices explicit
 
-The default absolute gradient threshold is `1e-8`. The damping, optional
-progress tests, and numerical no-progress safeguard behave as described in the
+The default absolute gradient threshold is `1e-8` for `f64` and `1e-6` for
+`f32`. The damping, optional progress tests, and numerical no-progress safeguard
+behave as described in the
 [LM guide](../levenberg-marquardt/#practical-considerations). A small damped
 step does not establish stationarity. Put iteration and evaluation budgets on
 the executor, and inspect both termination and fit quality.

@@ -85,7 +85,8 @@ original problem still needs `Gradient` for independent centering checks.
 The defaults are `mu0 = 1.0`, reduction factor `10.0`, and `50` inner iterations
 per segment. `with_absolute_duality_gap_tolerance` tests `m * mu` and defaults
 to `1e-8`. Centering additionally requires a surrogate-gradient infinity norm at
-most `1e-8`, or a reduction to `1e-3` of its initial norm at that weight.
+most `1e-8` for `f64` or `1e-6` for `f32`. A reduction to `1e-3` of its
+initial norm at that weight also satisfies centering.
 
 Configure those guards with `with_absolute_stationarity_tolerance` and
 `with_relative_stationarity_tolerance`. They combine with OR. `None` disables an

@@ -1,4 +1,5 @@
 use crate::core::constraint::evaluation::BoxProblem;
+use crate::core::convergence::default_gradient_infinity_tolerance;
 use crate::core::inner::InitialState;
 use crate::core::least_squares::evaluation::{BoundedEvaluation, NllsStep};
 use crate::core::math::{
@@ -121,7 +122,7 @@ use super::least_squares_diagnostics::{
 /// [`with_absolute_scaled_gradient_tolerance`](Self::with_absolute_scaled_gradient_tolerance)
 /// configures the native first-order test `max_i |g_i| · |v_i| ≤ tolerance`,
 /// where `g = Jᵀr` and `v` is BCL's distance-to-bound scaling. It reports
-/// [`crate::TerminationCode::SolverConverged`] and defaults to `1e-8`.
+/// [`crate::TerminationCode::SolverConverged`] and defaults to `1e-8` for `f64` and `1e-6` for `f32`.
 /// `None` disables the test; zero tests exact stationarity. The scaled metric
 /// vanishes at a KKT point and differs from the unscaled projected gradient.
 /// Observed cost and step checks are opt-in and combine with it using OR.
@@ -242,7 +243,7 @@ impl<V, M, F: Scalar, R, G> BoundedLevenbergMarquardt<V, M, F, R, G> {
     /// Use this when the Jacobian and Gram matrix have different types.
     pub fn new_with_gram() -> Self {
         Self {
-            tol_grad: Some(F::from_f64(1e-8).unwrap()),
+            tol_grad: Some(default_gradient_infinity_tolerance()),
             tau: F::from_f64(1e-3).unwrap(),
             rstep: F::from_f64(1e-10).unwrap(),
             theta: F::from_f64(0.99995).unwrap(),
@@ -264,7 +265,7 @@ impl<V, M, F: Scalar, R, G> BoundedLevenbergMarquardt<V, M, F, R, G> {
 }
 
 impl<V, M, R> BoundedLevenbergMarquardt<V, M, f64, R> {
-    /// `BoundedLevenbergMarquardt` with the canonical defaults: `tol_grad = 1e-8`,
+    /// `BoundedLevenbergMarquardt` with the default scaled gradient tolerance,
     /// `tau = 1e-3`, `rstep = 1e-10`, `theta = 0.99995`,
     /// `max_inner_attempts = 50`.
     pub fn new() -> Self {

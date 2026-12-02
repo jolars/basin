@@ -3,6 +3,7 @@ use super::least_squares_diagnostics::{
     LeastSquaresCheck, LeastSquaresDiagnostics, LeastSquaresObservation, Trace,
 };
 use crate::EvaluationBuffers;
+use crate::core::convergence::default_gradient_infinity_tolerance;
 
 #[cfg(test)]
 mod accounting;
@@ -89,7 +90,8 @@ use step::{Model, interior, number, update_radius};
 ///
 /// The native test is `max |v ⊙ Jᵀr| ≤ tolerance` over free coordinates,
 /// evaluated at the initial point and after accepted steps. The default is
-/// `1e-8`; `None` disables it and zero requests exact stationarity. Optional
+/// `1e-8` for `f64` and `1e-6` for `f32`. Use `None` to disable it or zero
+/// to require exact stationarity. Optional
 /// observed cost and step tests are disabled by default and combine with OR.
 /// Those tests inspect accepted iterates, not rejected inner trials. The
 /// numerical no-progress safeguard operates independently of these tolerances.
@@ -230,10 +232,10 @@ impl<F: Scalar, R, M> Default for TrustRegionReflective<F, R, M> {
 
 impl<F: Scalar> TrustRegionReflective<F> {
     /// Construct the dense reflective solver with automatic initial radius,
-    /// automatic rank cutoff, gradient tolerance `1e-8`, and both limits 50.
+    /// automatic rank cutoff, default scaled gradient tolerance, and both limits 50.
     pub fn new<R, M>() -> TrustRegionReflective<F, R, M> {
         TrustRegionReflective {
-            gradient_tolerance: Some(number(1e-8)),
+            gradient_tolerance: Some(default_gradient_infinity_tolerance()),
             initial_radius: None,
             rank_tolerance: None,
             max_inner_attempts: 50,
@@ -257,7 +259,7 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         self
     }
 
-    /// Set `max |v ⊙ Jᵀr|` tolerance over free coordinates (default `1e-8`).
+    /// Set `max |v ⊙ Jᵀr|` tolerance over free coordinates.
     /// `None` disables the test; zero means exact zero. Values must be finite
     /// and nonnegative. Enabled convergence checks combine with OR.
     pub fn with_absolute_scaled_gradient_tolerance(

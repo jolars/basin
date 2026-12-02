@@ -6,6 +6,7 @@ use crate::core::barrier::{LogBarrier, strict_feasibility};
 use crate::core::constraint::evaluation::{
     LinearInequalityGradient, LinearInequalityProblem, invalid,
 };
+use crate::core::convergence::default_gradient_infinity_tolerance;
 use crate::core::executor::run_loop_with_control;
 use crate::core::inner::{InitialState, WarmStart};
 use crate::core::math::{
@@ -133,8 +134,9 @@ pub struct BarrierInnerDiagnostics<F: Scalar = f64> {
 ///
 /// Outer convergence requires `m · μ ≤ tol` (default `1e-8`) and sufficient
 /// centering of the consumed Phase II subproblem. Centering requires
-/// `‖∇φ_μ‖∞ ≤ 1e-8` or a reduction to `1e-3` times its norm at the starting
-/// point for that weight. Configure the two alternatives with
+/// the gradient infinity norm to meet the absolute threshold (`1e-8` for `f64`
+/// and `1e-6` for `f32`) or fall to `1e-3` times its norm at the start for
+/// that weight. Configure the two alternatives with
 /// [`with_absolute_stationarity_tolerance`](Self::with_absolute_stationarity_tolerance)
 /// and [`with_relative_stationarity_tolerance`](Self::with_relative_stationarity_tolerance).
 /// An unfinished inner solve supplies a partial candidate and retries the same
@@ -311,8 +313,9 @@ impl<So, F: Scalar> BarrierMethod<So, F> {
     /// Build a barrier method around an unconstrained inner solver.
     ///
     /// Defaults: `mu0 = 1.0`, `reduction = 10.0`, `tol = 1e-8`,
-    /// `phase_one_tol = 1e-8`, absolute stationarity tolerance `1e-8`,
-    /// relative stationarity tolerance `1e-3`, and `inner_max_iter = 50`.
+    /// `phase_one_tol = 1e-8`, absolute stationarity tolerance `1e-8` for `f64`
+    /// or `1e-6` for `f32`, relative stationarity tolerance `1e-3`, and
+    /// `inner_max_iter = 50`.
     ///
     /// The inner budget limits each centering segment. An unfinished segment
     /// supplies progress, and the next segment retries the same barrier weight
@@ -326,7 +329,7 @@ impl<So, F: Scalar> BarrierMethod<So, F> {
             mu: F::one(),
             reduction: F::from_f64(10.0).unwrap(),
             tol: Some(F::from_f64(1e-8).unwrap()),
-            stationarity_tol: Some(F::from_f64(1e-8).unwrap()),
+            stationarity_tol: Some(default_gradient_infinity_tolerance()),
             relative_stationarity_tol: Some(F::from_f64(1e-3).unwrap()),
             stationarity_initial_norm: F::infinity(),
             stationarity_norm: F::infinity(),

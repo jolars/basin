@@ -1,6 +1,7 @@
 use super::least_squares_diagnostics::{
     LeastSquaresCheck, LeastSquaresDiagnostics, LeastSquaresObservation, Trace,
 };
+use crate::core::convergence::default_gradient_infinity_tolerance;
 use crate::core::inner::InitialState;
 use crate::core::least_squares::evaluation::{Evaluation, NllsStep};
 use crate::core::math::{
@@ -59,7 +60,8 @@ use crate::{VectorIndex, VectorLen};
 ///
 /// The native first-order test is `‖Jᵀr‖_∞ ≤ tolerance`, configured by
 /// [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance).
-/// Its default is `1e-8`; `None` disables it, and zero tests exact stationarity.
+/// It defaults to `1e-8` for `f64` and `1e-6` for `f32`. Use `None` to disable
+/// it or zero to test exact stationarity.
 /// It reports [`crate::TerminationCode::SolverConverged`] before computing a step.
 /// Optional observed cost and step checks are disabled by default and combine
 /// with this test using OR. Execution budgets belong on the executor.
@@ -147,7 +149,7 @@ impl<V, M, F: Scalar, R, G> GaussNewton<V, M, F, R, G> {
     /// Use this when the Jacobian and Gram matrix have different types.
     pub fn new_with_gram() -> Self {
         Self {
-            tol_grad: Some(F::from_f64(1e-8).unwrap()),
+            tol_grad: Some(default_gradient_infinity_tolerance()),
             r_cache: None,
             j_cache: None,
             jacobian_buffer: None,
@@ -162,7 +164,7 @@ impl<V, M, F: Scalar, R, G> GaussNewton<V, M, F, R, G> {
 
 impl<V, M, R> GaussNewton<V, M, f64, R> {
     /// Pure Gauss-Newton with the default first-order optimality
-    /// tolerance (`tol_grad = 1e-8`).
+    /// tolerance.
     pub fn new() -> Self {
         Self::default()
     }

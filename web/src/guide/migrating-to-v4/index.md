@@ -1,5 +1,20 @@
 # Migrating to Basin 4.0
 
+## Absolute stationarity defaults
+
+Basin 4.0 uses `1e-8` for `f64` and `1e-6` for `f32` when a solver defaults
+to an absolute stationarity check. Each check uses the solver's gradient,
+projected gradient, or scaled gradient infinity norm. To restore a previous
+threshold, configure the affected solver as follows.
+
+| Solver | Setter | Previous threshold |
+| --- | --- | --- |
+| Gauss–Newton, LM, and pivoted-QR LM | `with_absolute_gradient_tolerance` | `1e-8` in `f32` |
+| Bounded LM and TRF | `with_absolute_scaled_gradient_tolerance` | `1e-8` in `f32` |
+| Bounded L-BFGS | `with_absolute_projected_gradient_tolerance` | `1e-9` in `f64`, `1e-10` in `f32` |
+| TNC | `with_absolute_projected_gradient_tolerance` | `1e-6` in `f64` |
+| Barrier method and augmented Lagrangian | `with_absolute_stationarity_tolerance` | `1e-8` in `f32` |
+
 ## Gradient descent default stationarity
 
 `GradientDescent` now checks the gradient infinity norm before each step,

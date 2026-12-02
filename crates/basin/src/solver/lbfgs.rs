@@ -150,8 +150,8 @@ use self::subsm::subsm;
 /// when the upper bound is finite; nonnegative components are clipped to
 /// `min(g_i, x_i - lower_i)` when the lower bound is finite. Configure it with
 /// [`with_absolute_projected_gradient_tolerance`](Self::with_absolute_projected_gradient_tolerance).
-/// It uses the current problem's bounds and defaults to `1e-9` for `f64`
-/// and `1e-10` for `f32`. For `f64`, the bounded path also stops after an
+/// It uses the current problem's bounds and defaults to `1e-8` for `f64`
+/// and `1e-6` for `f32`. For `f64`, the bounded path also stops after an
 /// accepted step when
 /// `f_previous - f_current <= 10 * f64::EPSILON * max(|f_previous|, |f_current|, 1)`.
 /// Configure this signed reduction test with
@@ -175,7 +175,7 @@ use self::subsm::subsm;
 /// [`BoundedFiniteDiff`](crate::BoundedFiniteDiff), account for derivative error
 /// when choosing the gradient threshold. For the `f64` quadratic below, forward
 /// differences produce a gradient infinity norm of about `1.49e-8` at the exact
-/// minimum. The default `1e-9` threshold cannot accept that point, and the
+/// minimum. The default `1e-8` threshold cannot accept that point, and the
 /// subsequent line search fails. An explicit `1e-7` threshold stops there with
 /// the correct convergence report. This value applies to this example; choose
 /// and verify the tolerance for your objective, precision, and stencil.
@@ -240,7 +240,7 @@ pub struct Lbfgs<V, F: Scalar = f64, Mode = Bounded, S = MoreThuente<F>> {
     /// Built-in projected-gradient convergence tolerance. Bounded mode
     /// only; emits [`crate::TerminationCode::ProjectedGradientTolerance`] at the top
     /// of an iteration when `‖projgr(x, g, l, u)‖_∞ ≤ tol_pg`. Defaults to
-    /// `1e-9` for `f64` and `1e-10` for `f32`. `None` disables the check;
+    /// `1e-8` for `f64` and `1e-6` for `f32`. `None` disables the check;
     /// zero tests exact stationarity.
     /// Stored on the shared struct; the field is unused (and the
     /// builder unavailable) in [`Unbounded`] mode, which has its own
@@ -290,9 +290,9 @@ impl<V, F: Scalar> Default for Lbfgs<V, F, Unbounded> {
 
 impl<V, F: Scalar> Lbfgs<V, F> {
     /// L-BFGS-B with Moré–Thuente line search and history capacity 10.
-    /// For `f64`, defaults to projected-gradient tolerance `1e-9` and signed
+    /// For `f64`, defaults to projected-gradient tolerance `1e-8` and signed
     /// cost-reduction tolerance `10 * f64::EPSILON`. For `f32`, defaults to
-    /// projected-gradient tolerance `1e-10` with the cost test disabled.
+    /// projected-gradient tolerance `1e-6` with the cost test disabled.
     /// Use [`Self::unbounded`] for unconstrained L-BFGS.
     pub fn new() -> Self {
         Self::with_line_search(MoreThuente::new())
@@ -313,10 +313,7 @@ impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
         Self {
             line_search,
             epsilon: F::epsilon(),
-            tol_pg: Some(
-                F::from_f64(if double_precision { 1e-9 } else { 1e-10 })
-                    .unwrap(),
-            ),
+            tol_pg: Some(default_gradient_infinity_tolerance()),
             tol_cost_reduction: double_precision
                 .then(|| F::from_f64(10.).unwrap() * F::epsilon()),
             previous_cost: None,

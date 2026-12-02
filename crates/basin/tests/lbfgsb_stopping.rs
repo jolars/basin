@@ -441,7 +441,7 @@ impl<F: basin::Scalar> Gradient for RoundedLinear<F> {
 #[test]
 fn precision_defaults_and_explicit_legacy_configuration_remain_distinct() {
     let double = Executor::new(
-        RoundedLinear::new(1., 1e-9),
+        RoundedLinear::new(1., 1e-8),
         Lbfgsb::with_line_search(Constant::new(0.1)),
         FirstOrderState::new(vec![0.5]),
     )
@@ -454,14 +454,18 @@ fn precision_defaults_and_explicit_legacy_configuration_remain_distinct() {
     );
     assert_eq!(double.state.iter(), 0);
     let single = Executor::new(
-        RoundedLinear::new(1_f32, 1e-9_f32),
+        RoundedLinear::new(1_f32, 1e-6_f32),
         Lbfgsb::with_line_search(Constant::new(0.1_f32)),
         FirstOrderState::new(vec![0.5_f32]),
     )
     .max_iter(2)
     .run()
     .unwrap();
-    assert_eq!(single.report.code(), TerminationCode::MaxIter);
+    assert_eq!(
+        single.report.code(),
+        TerminationCode::ProjectedGradientTolerance
+    );
+    assert_eq!(single.state.iter(), 0);
     let legacy = Executor::new(
         RoundedLinear::new(1., 1e-9),
         Lbfgsb::with_line_search(Constant::new(0.1))

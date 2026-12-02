@@ -194,8 +194,8 @@ checkpoint, including when reset-on-change retention is selected.
 At a constrained minimum, the negative gradient can point out of the feasible
 box. L-BFGS-B tests the infinity norm of its bound-clipped gradient, which
 vanishes at a box-constrained stationary point. Configure it through
-`with_absolute_projected_gradient_tolerance`. The default is `1e-9` for `f64`
-and `1e-10` for `f32`; choose a threshold for your objective's scale, parameter
+`with_absolute_projected_gradient_tolerance`. The default is `1e-8` for `f64`
+and `1e-6` for `f32`. Choose a threshold for your objective's scale, parameter
 units, precision, and derivative accuracy. With numerical gradients, account for
 approximation error rather than assuming the default is attainable.
 

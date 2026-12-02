@@ -6,6 +6,7 @@ use std::marker::PhantomData;
 use crate::core::constraint::evaluation::{
     BoxProblem, invalid, validate_coordinate_box_problem,
 };
+use crate::core::convergence::default_gradient_infinity_tolerance;
 use crate::core::inner::{InitialState, WarmStart};
 use crate::core::math::{Dot, Scalar, ScaledAdd, VectorIndex, VectorLen};
 use crate::core::problem::{CostFunction, Gradient, HessianProduct, Problem};
@@ -86,7 +87,8 @@ pub enum TncCgTermination {
 /// the infinity norm of the gradient with outward bound components removed,
 /// measured in the caller's coordinates (normalized when using
 /// [`ParameterTransform`](crate::ParameterTransform)). The default tolerance
-/// is `1e-6`; `None` disables the test, including exact-zero stopping.
+/// is `1e-8` for `f64` and `1e-6` for `f32`. Use `None` to disable the test,
+/// including exact-zero stopping.
 ///
 /// # Combined cost and gradient callbacks
 ///
@@ -191,7 +193,7 @@ impl<L, V, F: Scalar> Tnc<L, V, F> {
     pub fn with_line_search(line_search: L) -> Self {
         Self {
             line_search,
-            tolerance: Some(F::from_f64(1e-6).unwrap()),
+            tolerance: Some(default_gradient_infinity_tolerance()),
             cg_tolerance: F::from_f64(0.5).unwrap(),
             max_cg_iterations: 50,
             difference_step: F::epsilon().sqrt(),

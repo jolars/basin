@@ -67,8 +67,8 @@ bounds.
 ### Check scaled stationarity and damping failures
 
 `with_absolute_scaled_gradient_tolerance` tests `max_i |g_i| |v_i|`, where
-`g = Jᵀr` and `v` is the distance-to-bound scaling. The default is `1e-8`. This
-differs from an unscaled projected-gradient norm and remains sensitive to
+`g = Jᵀr` and `v` is the distance-to-bound scaling. The threshold defaults to
+`1e-8` for `f64` and `1e-6` for `f32`. The metric remains sensitive to
 residual and parameter units. `None` disables it; zero requests exact
 stationarity. Optional observed step and cost checks combine with OR.
 

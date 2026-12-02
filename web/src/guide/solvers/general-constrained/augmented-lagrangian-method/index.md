@@ -85,7 +85,8 @@ constraint rows and allow enough inner work before increasing it aggressively.
 
 `with_absolute_feasibility_tolerance` tests `||A x - b||_2` and defaults to
 `1e-8`. Outer convergence also requires the surrogate-gradient infinity norm to
-be at most `1e-8`, or at most `1e-3` of its norm at the inner seed. Configure
+meet either the absolute threshold (`1e-8` for `f64` and `1e-6` for `f32`)
+or the relative threshold (`1e-3` times its norm at the inner seed). Configure
 those alternatives with `with_absolute_stationarity_tolerance` and
 `with_relative_stationarity_tolerance`; they combine with OR and use the same
 pre-update multipliers and penalty.

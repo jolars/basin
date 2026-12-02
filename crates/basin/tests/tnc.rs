@@ -608,3 +608,32 @@ fn disabled_stationarity_does_not_stop_at_iteration_zero() {
         basin::Termination::Limit(_)
     ));
 }
+
+#[test]
+fn default_stationarity_uses_scalar_precision() {
+    // At the upper bound the first gradient component is blocked. The
+    // remaining infinity norm is about 4e-7.
+    let double = Executor::from_start(
+        problem::<Vec<f64>, f64>(|s| s.to_vec()),
+        Tnc::new(),
+        vec![1.0, 0.2000001, 0.2],
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
+    assert!(double.counts.gradient_evals > 1);
+
+    let single = Executor::from_start(
+        problem::<Vec<f32>, f32>(|s| s.to_vec()),
+        Tnc::new(),
+        vec![1.0, 0.2000001, 0.2],
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
+    assert!(matches!(
+        single.report.termination,
+        basin::Termination::Converged(_)
+    ));
+    assert_eq!(single.counts.gradient_evals, 1);
+}

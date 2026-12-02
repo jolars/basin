@@ -1,3 +1,4 @@
+use crate::core::convergence::default_gradient_infinity_tolerance;
 use crate::core::convergence::{
     NativeConvergenceDiagnostics, NativeConvergenceTest,
 };
@@ -160,7 +161,7 @@ pub enum LmDamping {
 /// [`crate::TerminationCode::SolverConverged`]:
 ///
 /// - [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance):
-///   `‖Jᵀr‖_∞ ≤ tolerance`, default `1e-8`.
+///   `‖Jᵀr‖_∞ ≤ tolerance`, default `1e-8` for `f64` and `1e-6` for `f32`.
 /// - [`with_gradient_orthogonality_tolerance`](Self::with_gradient_orthogonality_tolerance):
 ///   `max_j |(Jᵀr)_j| / (‖J[:,j]‖ · ‖r‖) ≤ tolerance`, disabled by default.
 ///   This dimensionless cosine test is invariant to residual scaling.
@@ -377,10 +378,10 @@ impl<V, M, F: Scalar, R> Default for LevenbergMarquardt<V, M, F, R> {
 }
 
 impl<V, M, R> LevenbergMarquardt<V, M, f64, R> {
-    /// Levenberg-Marquardt with trust-region damping: absolute gradient
-    /// tolerance `1e-8`, orthogonality and all relative convergence tests
-    /// disabled, initial step-bound factor `100`, `max_inner_attempts = 50`,
-    /// and numerical no-progress handling enabled.
+    /// Levenberg-Marquardt with trust-region damping and an absolute gradient
+    /// tolerance of `1e-8`. Orthogonality and relative convergence checks are
+    /// disabled. The initial step-bound factor is `100`, the inner-attempt limit
+    /// is `50`, and numerical no-progress handling is enabled.
     pub fn new() -> Self {
         Self::new_with_gram()
     }
@@ -392,7 +393,7 @@ impl<V, M, F: Scalar, R, G> LevenbergMarquardt<V, M, F, R, G> {
     /// Use this when the Jacobian and Gram matrix have different types.
     pub fn new_with_gram() -> Self {
         Self {
-            tol_grad: Some(F::from_f64(1e-8).unwrap()),
+            tol_grad: Some(default_gradient_infinity_tolerance()),
             tol_grad_rel: None,
             tol_cost_rel: None,
             tol_step_rel: None,

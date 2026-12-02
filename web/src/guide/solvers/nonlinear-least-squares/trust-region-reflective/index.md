@@ -76,7 +76,8 @@ retains. Storage is `O(mn + n²)` for `m` residuals and `n` parameters; there is
 no sparse or large-scale subspace path.
 
 `with_absolute_scaled_gradient_tolerance` tests `max |v ⊙ Jᵀr|` over free
-coordinates, with default `1e-8`. This metric accounts for bounds but remains
+coordinates, with a default of `1e-8` for `f64` and `1e-6` for `f32`. The bound-scaled
+metric remains
 sensitive to units. Optional observed cost and step checks combine with OR and
 inspect accepted iterates. Small changes alone do not certify stationarity.
 
