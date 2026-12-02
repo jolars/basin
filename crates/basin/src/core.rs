@@ -46,15 +46,13 @@
 //!   [`Stepper`](executor::Stepper)/[`run_loop_with_control`](executor::run_loop_with_control), plus the
 //!   cooperative [`CancellationToken`](executor::CancellationToken). The
 //!   canonical iteration ordering is documented on the [`executor`] module.
-//! - [`inner`]: the composition adapter:
-//!   [`InnerExecutor`](inner::InnerExecutor) wraps `run_loop_with_control` for outer
-//!   solvers that drive an inner solver per outer iteration. See
-//!   `CONTRIBUTING.md` "Solver composition" for the contracts.
-//! - [`math`]: the small shared math layer
-//!   ([`ScaledAdd`](math::ScaledAdd), [`NormSquared`](math::NormSquared),
-//!   …) that backend-generic solvers depend on. Per tenet 5, this stays
-//!   honest: only ops every backend can implement well live here. LA-heavy
-//!   ops will live in a separate tier when the first solver wants them.
+//! - [`inner`]: [`InnerExecutor`](inner::InnerExecutor) wraps
+//!   `run_loop_with_control` for outer solvers that drive an inner solver.
+//!   Its [composition contracts](inner::InnerExecutor#composition-contracts)
+//!   cover evaluation counts, resets, stop routing, and candidate selection.
+//! - [`math`]: shared vector operations such as
+//!   [`ScaledAdd`](math::ScaledAdd) and [`NormSquared`](math::NormSquared),
+//!   plus capability-based linear algebra such as [`MatVec`](math::MatVec).
 
 pub mod augmented_lagrangian;
 pub mod barrier;

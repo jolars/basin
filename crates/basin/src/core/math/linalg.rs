@@ -1,8 +1,7 @@
-//! Dense linear-algebra ops for LA-heavy solvers (Gauss-Newton,
-//! Levenberg-Marquardt, bounded LM). This is the second math tier per
-//! `CONTRIBUTING.md` tenet 5: most of these operations are carried only by
-//! backends that can implement them honestly. All four dense backends provide
-//! pure-Rust Gram, Cholesky, symmetric eigenvalue, and pivoted-QR operations.
+//! Dense linear-algebra operations for solvers such as Gauss-Newton,
+//! Levenberg-Marquardt, and bounded LM. Solvers require only the capabilities
+//! they use. All four dense backends provide pure-Rust Gram, Cholesky,
+//! symmetric eigenvalue, and pivoted-QR operations.
 //! Native arrays provide row-major matrix products, Gram matrices, Cholesky,
 //! pivoted QR, and symmetric eigendecomposition with `f32` and `f64`.
 //! Sparse capabilities are narrower and are documented on each trait.

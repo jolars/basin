@@ -3,9 +3,8 @@
 //!
 //! Three tests: convergence on Rastrigin D=5 (the canonical multimodal
 //! stress test [`De`] is benchmarked against), cost-eval aggregation
-//! across the outer and inner composition boundary
-//! (CONTRIBUTING.md "Solver composition" rule 1), and reproducibility
-//! under a fixed seed. For the L-Bfgs-B inner variant see
+//! across the outer and inner solves, and reproducibility under a fixed seed.
+//! For the L-Bfgs-B inner variant see
 //! `de_inject_lbfgsb_nalgebra.rs`; for the failure-bubbling contract
 //! test (rule 3) see `de_inject_solver_failed_bubbles.rs`.
 
@@ -56,9 +55,8 @@ fn converges_on_ackley_d3_with_nm_inner() {
 }
 
 /// `DeInject` must roll the inner Nelder-Mead `cost_evals` into the
-/// outer state's eval counter (CONTRIBUTING.md "Solver composition"
-/// rule 1). Compare against vanilla `De` on the same seed and outer
-/// budget: every refinement pass adds at least `n + 1` NM-init evals
+/// outer state's eval counter. Compare against vanilla `De` on the same
+/// seed and outer budget: every refinement pass adds at least `n + 1` NM-init evals
 /// plus the post-clip re-evaluation (`+1`), so for `k = 1` over
 /// `outer_iters` generations the memetic variant's `cost_evals` must
 /// exceed vanilla's by ≥ `outer_iters · k · (n + 2)` (loose lower

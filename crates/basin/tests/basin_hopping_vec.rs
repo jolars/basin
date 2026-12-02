@@ -5,10 +5,9 @@
 //! `random_search_vec.rs`): seeded-trajectory reproducibility, global
 //! convergence on a multimodal landscape, a success-rate-over-seeds check
 //! (basin-hopping is stochastic, so one seed proves nothing), and
-//! cost-eval aggregation across the inner/outer composition boundary
-//! (CONTRIBUTING.md "Solver composition" rule 1). Component-level checks
-//! (`RandomDisplacement`, `Metropolis`) live in the solver module's unit
-//! tests.
+//! cost-eval aggregation across the inner and outer solves. Component-level
+//! checks (`RandomDisplacement`, `Metropolis`) live in the solver module's
+//! unit tests.
 
 #![cfg(feature = "problems")]
 
@@ -146,8 +145,8 @@ fn success_rate_over_seeds_on_rastrigin_2d() {
     );
 }
 
-/// The inner local minimizations must count toward the outer eval budget
-/// (same-problem composition, CONTRIBUTING.md "Solver composition" rule 1).
+/// The inner and outer solvers share a problem wrapper, so the local
+/// minimizations count toward the outer evaluation budget.
 /// Each hop runs a fresh Nelder-Mead solve (≥ n+1 simplex-init evals) plus
 /// the one-off initial relaxation in `init`, so over `H` hops the cumulative
 /// `cost_evals` must dwarf the hop count — proof the inner work is folded in

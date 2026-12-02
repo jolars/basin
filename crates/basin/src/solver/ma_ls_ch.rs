@@ -98,8 +98,7 @@ impl<LS, S, F> Default for ChainHistory<LS, S, F> {
 ///    [`ResumableInner::configure_segment`]. New chains initialize once unless
 ///    their seeder supplied an initialized pair. Stored chains skip
 ///    [`Solver::init`] and retain their evolving model across segments.
-/// 6. **Aggregate, route failures, write back.** Per CONTRIBUTING.md
-///    "Solver composition" rules:
+/// 6. **Aggregate, route failures, write back.**
 ///    - The shared problem wrapper counts every inner call in its original
 ///      category; progress preserves all categories.
 ///    - Bubble `SolverFailed` (rule 3: failure routing); other

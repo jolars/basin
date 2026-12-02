@@ -5,7 +5,7 @@
 //! generic termination criteria need to read; richer state shapes extend
 //! it ([`GradientState`] for first-order solvers, [`SimplexState`] for
 //! simplex-based solvers like Nelder-Mead) so termination criteria can
-//! bound on the minimum capability they need (tenet 3 in `CONTRIBUTING.md`).
+//! bound on the minimum capability they need.
 //!
 //! `State::Float` is generic across the trait. Every shared progress shape
 //! takes an `F: Scalar` parameter that defaults to `f64` and supports `f32`.

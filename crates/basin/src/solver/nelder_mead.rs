@@ -77,8 +77,7 @@ use crate::core::state::SimplexProgress;
 /// [`adaptive`](Self::adaptive), or [`with_params`](Self::with_params), then
 /// transition with [`projected`](Self::projected) when the problem carries
 /// box bounds. The projected `Solver` impl requires `P::Set = ConstraintSet<BoxBounds<V>>`
-/// and `V: ClampInPlace`, so handing a non-bounded problem to a projected
-/// `NelderMead` is a compile-time error per CONTRIBUTING.md tenet 4.
+/// and `V: ClampInPlace`.
 ///
 /// # Progress and lifecycle
 ///

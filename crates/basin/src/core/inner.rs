@@ -202,8 +202,8 @@ where
 ///
 /// # Composition contracts
 ///
-/// Four rules outer solvers must follow when consuming the result of
-/// [`run`](Self::run); see also `CONTRIBUTING.md` "Solver composition":
+/// Outer solvers follow these rules when consuming the result of
+/// [`run`](Self::run).
 ///
 /// 1. **Eval aggregation.** The [`Problem`] wrapper bumps
 ///    [`EvalCounts`](crate::core::problem::EvalCounts) on every

@@ -31,9 +31,12 @@ the Worker and assets together; it requires Wrangler authentication or a
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment. Production
 builds must leave `BASIN_BASE_PATH` unset.
 
-The Website workflow deploys only the current stable release, as described in
-[the contributing guide](../../CONTRIBUTING.md#website-deployment). Configure
-these GitHub Actions settings before deploying:
+The [Website workflow](../../.github/workflows/web.yml) deploys only a stable
+`vMAJOR.MINOR.PATCH` release marked Latest on GitHub. It uploads the checked
+site from the build job, then rechecks Latest before deploying the Worker and
+assets in the `cloudflare-workers` environment.
+
+Configure these GitHub Actions settings before deploying.
 
 - Secret `CLOUDFLARE_API_TOKEN`: Workers Scripts Edit for the hosting account,
   plus Workers Routes Edit and Zone Read for the `basin.rs` zone.
@@ -47,12 +50,13 @@ explains domain setup and existing DNS conflicts.
 
 The site moved from GitHub Pages to Workers on October 5, 2026, using the
 v1.15.1 site sources. Both custom domains point to `basin-web`. Keep the hosting
-configuration and workflow synchronized between `main` and `v1`.
+configuration and workflow synchronized across `main`, `v1`, and `v3`.
 
-To republish a release that predates this workflow, dispatch Website on `main`
-or `v1` with `release_tag` set to the current stable tag. The workflow builds
-that tag's site, generates its Markdown pages with the selected branch's tools,
-and deploys the assets and Worker together.
+To redeploy, dispatch Website on a release branch with `release_tag` set to the
+current stable tag. The workflow builds the tagged site's sources with the
+selected branch's hosting tools. Leave the input empty to build and check the
+selected branch without deploying. You can also dispatch directly from tags
+that include the Workers workflow.
 
 Check HTML, Markdown, redirects, and missing pages:
 

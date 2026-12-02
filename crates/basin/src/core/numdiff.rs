@@ -19,9 +19,8 @@
 //! [`HessianProduct`] as a one-liner (2 gradient evaluations per product)
 //! without stacking finite differences.
 //!
-//! The wrapper forwards all problem-side constraint traits: adding derivatives must not silently un-constrain a problem
-//! (tenet 4 in `CONTRIBUTING.md`: an adapter that *adds* a capability preserves
-//! the rest).
+//! The wrapper forwards the problem's [constraint declaration](crate::Constraints)
+//! and constraint evaluation traits.
 //!
 //! # Step sizes (paper-anchored)
 //!

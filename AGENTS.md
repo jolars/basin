@@ -1,14 +1,16 @@
 # AGENTS.md
 
-This file is the operational repository guide for AI agents. Detailed design
-rationale lives in `CONTRIBUTING.md`; read the relevant sections there before
-changing architecture, public APIs, dependencies, or platform support. For state
-or lifecycle changes, read its [state and lifecycle
-contracts](CONTRIBUTING.md#state-and-lifecycle-contracts) and preserve the
-stated ownership and lifecycle contracts.
+This file is the operational repository guide for AI agents. For changes to
+state or execution, read the rustdoc for [shared progress
+states](crates/basin/src/core/state/progress.rs),
+[`Solver`](crates/basin/src/core/solver.rs), and
+[`Executor`](crates/basin/src/core/executor.rs). Read the [composition
+contracts](crates/basin/src/core/inner.rs) for changes to inner solves.
 
-For backports and releases, follow the [maintenance and release
-procedures](CONTRIBUTING.md#maintenance-and-releases).
+Follow the [compatibility rules](CONTRIBUTING.md#compatibility) when changing
+public APIs, dependencies, or platform support, and the [maintenance and
+release procedures](CONTRIBUTING.md#maintenance-and-releases) for backports
+and releases.
 
 ## Project priorities
 
@@ -108,7 +110,8 @@ belong in the core crate.
    explicit `with_absolute_*_tolerance` / `with_relative_*_tolerance` names
    where applicable; `None` disables optional checks and zero means exact-zero.
    Keep algorithm controls distinct, and preserve deprecated behavior within a
-   major release.
+   major release. Follow the [solver-owned convergence policy](CONTRIBUTING.md#convergence)
+   for default stationarity thresholds and relative checks.
 4. Constraints optionally describe problems: keep them problem-side, never on
    state or as executor configuration. Evaluation traits stand alone. Constrained
    solvers require a complete typed declaration and reject unsupported blocks;

@@ -1,6 +1,5 @@
 //! [`DeInject`] must bubble `SolverFailed` from the inner solver out
-//! through the outer's mid-iter `Option<TerminationCode>` return
-//! (CONTRIBUTING.md "Solver composition" rule 3).
+//! through the outer stopping report, retaining the nested failure.
 //!
 //! Mirror of `cma_inject_solver_failed_bubbles.rs`: same
 //! `AlwaysFails` fixture wrapped in [`ClosureInner`] for the seeder.

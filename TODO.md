@@ -1061,11 +1061,10 @@ and callback-domain contract; `RelaxedInner` does not provide that contract.
 ### State API prototype
 
 - [x] **Prototype shared progress states with solver-owned machinery.** Follow
-  the [state and lifecycle
-  contracts](CONTRIBUTING.md#state-and-lifecycle-contracts). Exercise BFGS
-  and L-BFGS for ownership and backend inference, Nelder-Mead for
-  observation, and simulated annealing for continuation. Preserve Basin 1.x
-  public APIs and behavior while evaluating compatible additions.
+  the [shared progress state contracts](crates/basin/src/core/state/progress.rs).
+  Exercise BFGS and L-BFGS for ownership and backend inference, Nelder-Mead for
+  observation, and simulated annealing for continuation. Preserve Basin 1.x public
+  APIs and behavior while evaluating compatible additions.
 
 #### Acceptance checks
 

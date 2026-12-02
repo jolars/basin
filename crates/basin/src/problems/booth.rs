@@ -144,9 +144,8 @@ impl Gradient for Booth<Vec<f64>> {
 /// Booth function with explicit element-wise box bounds, suitable for
 /// constrained solvers ([`ProjectedGradientDescent`](crate::solver::ProjectedGradientDescent)).
 ///
-/// Carries the bounds as data on the problem (tenet 4 in `CONTRIBUTING.md`)
-/// and routes cost and gradient through the same raw [`booth`] /
-/// [`booth_gradient`] free fns as the unconstrained [`Booth`]. The
+/// Stores the bounds on the problem and uses the same [`booth`] and
+/// [`booth_gradient`] functions as the unconstrained [`Booth`]. The
 /// global minimum `(1, 3)` of unconstrained Booth is on the interior
 /// of `[-10, 10]²` but lies *outside* tighter boxes such as
 /// `[-1, 1]²`, where the constrained optimum is the box corner

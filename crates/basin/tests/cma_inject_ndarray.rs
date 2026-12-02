@@ -41,9 +41,8 @@ fn converges_on_rosenbrock_2d() {
     );
 }
 
-/// Inner Nelder-Mead `cost_evals` roll into the outer state's counter
-/// (CONTRIBUTING.md "Solver composition" rule 1); same lower bound as
-/// the nalgebra mirror.
+/// Inner Nelder-Mead `cost_evals` count toward the outer state's counter.
+/// Uses the same lower bound as the nalgebra test.
 #[test]
 fn aggregates_inner_cost_evals_into_outer() {
     let m0 = Array1::from_elem(5, 1.0);

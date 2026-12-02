@@ -96,8 +96,7 @@ pub use buffers::EvaluationBuffers;
 pub trait CostFunction {
     /// The parameter type the objective is defined over.
     type Param;
-    /// Scalar cost type. In practice `f64` (see `CONTRIBUTING.md`'s
-    /// provisional choices).
+    /// Scalar cost type, such as `f32` or `f64`.
     type Output;
     /// User-chosen hard-abort error. Pick
     /// [`std::convert::Infallible`] when the cost cannot fail: its
@@ -575,9 +574,7 @@ pub trait Residual {
 ///   as `DenseMatrix` (no `ndarray-linalg`/BLAS, so the wasm-default tenet
 ///   holds).
 ///
-/// Per tenet 5 in `CONTRIBUTING.md`, a backend that lacks the matrix ops a
-/// least-squares solver needs is a compile-time error rather than a runtime
-/// surprise.
+/// A least-squares solver's trait bounds require the matrix operations it uses.
 ///
 /// # Examples
 ///
@@ -737,9 +734,8 @@ pub trait Jacobian: Residual {
 ///   the `faer` feature).
 ///
 /// `Vec<f64>` and `ndarray::Array1<f64>` deliberately have no `Hessian`
-/// impl: there's no honest dense matrix type to pair with them. Per
-/// tenet 5 in `CONTRIBUTING.md`, missing backend coverage is a compile-time
-/// error rather than a runtime surprise.
+/// impl. A solver's trait bounds check that the Hessian type provides
+/// the matrix operations it uses.
 ///
 /// # Examples
 ///

@@ -225,10 +225,8 @@ impl CostFunction for Rastrigin<Col<f64>> {
 
 /// Rastrigin function with explicit element-wise box bounds, suitable
 /// for solvers that require [`BoxBounds`](crate::BoxBounds) (e.g. CMA-ES variants
-/// like MA-LSCh-CMA). Carries the bounds as data on the problem (tenet
-/// 4 in `crate::core` and `CONTRIBUTING.md`) and routes the cost through the
-/// same raw [`rastrigin`] free function as the unconstrained
-/// [`Rastrigin`].
+/// like MA-LSCh-CMA). Stores the bounds on the problem and uses the same
+/// [`rastrigin`] function as the unconstrained [`Rastrigin`].
 ///
 /// The standard search domain `[−5.12, 5.12]ⁿ` from Mühlenbein et al.
 /// (1991) is the common case; build it with

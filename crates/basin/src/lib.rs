@@ -12,10 +12,6 @@
 //! Start at [`Executor`] for optimization runs, [`root`] for scalar equations,
 //! or [`core`] for the trait taxonomy and the iteration-loop contract.
 //!
-//! See `CONTRIBUTING.md` at the repo root for the design tenets that shape
-//! these APIs (notably tenet 3 on solver-owned convergence, tenet 4
-//! on first-class constraints, and tenet 5 on backend tiering).
-//!
 //! # Example
 //!
 //! Implement [`CostFunction`] (and [`Gradient`] when the solver needs

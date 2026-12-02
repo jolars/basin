@@ -75,9 +75,7 @@ use super::cma_es::{
 ///
 /// - **Caller must:** implement
 ///   [`CostFunction<Param = V, Output = F>`] **and**
-///   [`BoxBounds`](crate::BoxBounds) on the same problem type. The bounds live on
-///   the problem (tenet 4 in `CONTRIBUTING.md`); handing this solver a
-///   problem without `BoxBounds` is a compile-time error.
+///   [`BoxBounds`](crate::BoxBounds) on the same problem type.
 /// - **Caller must:** ensure `lower[i] ≤ upper[i]` for every component
 ///   ([`f64::clamp`] panics otherwise) and `sigma > 0`.
 /// - **Caller must:** supply the mean through [`PopulationProgress::from_point`]

@@ -3,11 +3,8 @@
 # `levenberg-marquardt` crate for NLLS, `argmin` and `gomez` for the
 # gradient-based and derivative-free solvers, and `nlopt` (a C-linked
 # wrapper around NLopt 2.9.1) on the derivative-free/L-BFGS cases.
-# These external frameworks (and criterion) have no business in basin
-# proper—so per CONTRIBUTING.md ("a new member should pull in heavy
-# deps that have no business in the core crate") they live here,
-# isolated from basin's own dependency graph, MSRV gate, and the wasm
-# build (CI scopes those to `-p basin`).
+# This crate keeps the competitor libraries separate from Basin's library
+# dependencies, MSRV checks, and WASM build.
 #
 # Backend-vs-backend (axis 1) and solver-vs-solver (axis 2) benchmarks
 # are basin-internal and live in `crates/basin/benches/` instead.

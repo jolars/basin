@@ -1,6 +1,5 @@
 //! [`CmaInject`] must bubble `SolverFailed` from the inner solver out
-//! through the outer stopping report, retaining the nested failure
-//! (CONTRIBUTING.md "Solver composition" rule 3).
+//! through the outer stopping report, retaining the nested failure.
 //!
 //! Uses the `AlwaysFails` harness (sibling of the one in
 //! `tests/inner_executor.rs`) wrapped in [`ClosureInner`] for the

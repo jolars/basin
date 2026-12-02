@@ -171,8 +171,8 @@ pub trait Solver<P, S: State> {
     ///   [`Problem::counts_mut`]. When the inner shares the outer's
     ///   wrapper (same problem type, passed via `&mut`), counts flow
     ///   through automatically and no roll-up is needed. See
-    ///   `CONTRIBUTING.md` "Solver composition" for the failure-routing and
-    ///   history-reset contracts that still apply uniformly.
+    ///   [the composition contracts](crate::core::inner::InnerExecutor#composition-contracts)
+    ///   for stop routing and history resets.
     fn next_iter(
         &mut self,
         problem: &mut Problem<P>,

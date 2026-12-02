@@ -52,9 +52,7 @@ use crate::solver::de::De;
 ///      seeder consults `σ` (as the initial simplex edge); LM and
 ///      L-BFGS-B ignore it. See "Open questions" below.
 ///    - Drive the inner via [`InnerExecutor::run`] against the outer's
-///      shared [`Problem`] wrapper. Eval aggregation happens
-///      transparently (same-problem composition; see CONTRIBUTING.md
-///      "Solver composition" rule 1).
+///      shared [`Problem`] wrapper, which counts evaluations from both solvers.
 ///    - Saturating-clip the refined point to the box. *Not*
 ///      reinit-per-coord, which is a diversity-preserving repair for
 ///      donor vectors; for a post-LS polish it would throw away the
