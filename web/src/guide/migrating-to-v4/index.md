@@ -12,6 +12,13 @@ check. Explicit absolute or relative Euclidean gradient tolerances also
 replace the default check. Custom parameter types now need to implement
 `NormInfinity<F>`.
 
+## Projected gradient descent default stationarity
+
+`ProjectedGradientDescent` checks the unit-step projected gradient infinity
+norm before each step, including at the projected starting point. The cutoff is
+`1e-8` for `f64` and `1e-6` for `f32`. Use
+`.with_absolute_projected_gradient_tolerance(None)` to disable the check.
+
 ## BFGS default stationarity
 
 `Bfgs` now checks the gradient infinity norm before each line search,
@@ -272,8 +279,7 @@ Projected Armijo starts at a unit step, projects every trial, and tests
 sufficient decrease using the projected displacement. Configure it with
 `with_sufficient_decrease_coefficient`, `with_contraction_factor`, and
 `max_iter`. Use `ProjectedGradientDescent::new(alpha)` for a fixed projected
-step. Enable `with_absolute_projected_gradient_tolerance` to stop on projected
-stationarity. Exhaustion reports a numerical failure after counting attempted
+step. Exhaustion reports a numerical failure after counting attempted
 evaluations and retaining the current iterate.
 
 ## Nelder–Mead stopping

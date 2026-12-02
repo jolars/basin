@@ -766,16 +766,37 @@ fn projected_check_preserves_small_interior_gradients() {
     fn check<F: Scalar>(x: F, slope: F, cutoff: F) {
         for slope in [slope, -slope] {
             assert_eq!(x - slope, x);
-            for (tolerance, expected) in [
-                (cutoff, TerminationCode::MaxIter),
-                (slope.abs(), TerminationCode::ProjectedGradientTolerance),
+            let objective = |slope| BoundedLinear {
+                lower: vec![F::zero()],
+                upper: vec![x + x],
+                slope,
+            };
+            for (slope, expected) in [
+                (slope, TerminationCode::MaxIter),
+                (cutoff, TerminationCode::ProjectedGradientTolerance),
+                (F::zero(), TerminationCode::ProjectedGradientTolerance),
             ] {
                 let result = Executor::from_start(
-                    BoundedLinear {
-                        lower: vec![F::zero()],
-                        upper: vec![x + x],
-                        slope,
-                    },
+                    objective(slope),
+                    ProjectedGradientDescent::new(F::one()),
+                    vec![x],
+                )
+                .max_iter(1)
+                .run()
+                .unwrap();
+                assert_eq!(result.report.code(), expected, "slope={slope:?}");
+            }
+            for (slope, tolerance, expected) in [
+                (cutoff, None, TerminationCode::MaxIter),
+                (cutoff, Some(F::zero()), TerminationCode::MaxIter),
+                (
+                    slope,
+                    Some(slope.abs()),
+                    TerminationCode::ProjectedGradientTolerance,
+                ),
+            ] {
+                let result = Executor::from_start(
+                    objective(slope),
                     ProjectedGradientDescent::new(F::one())
                         .with_absolute_projected_gradient_tolerance(tolerance),
                     vec![x],
@@ -783,7 +804,11 @@ fn projected_check_preserves_small_interior_gradients() {
                 .max_iter(1)
                 .run()
                 .unwrap();
-                assert_eq!(result.report.code(), expected, "slope={slope:?}");
+                assert_eq!(
+                    result.report.code(),
+                    expected,
+                    "tolerance={tolerance:?}"
+                );
             }
         }
     }

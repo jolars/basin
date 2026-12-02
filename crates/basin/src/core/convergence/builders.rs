@@ -130,22 +130,18 @@ macro_rules! gradient_setters {
 macro_rules! projected_setters {
     ([$($generic:tt)*] $solver:ty, [$($bound:tt)*]) => {
         impl<$($generic)*> $solver where $($bound)* {
-            /// Stop when the infinity norm of `x - project(x - gradient)` is at most the tolerance; use the current problem bounds.
+            /// Set the infinity-norm cutoff for `x - project(x - gradient)` using the current problem bounds.
             ///
-            /// Disabled by default. `None` disables; zero requests an exact-zero
-            /// threshold. Values must be finite and nonnegative. Distinct enabled tests combine with OR.
-            /// Evaluated at initialized iteration boundaries; repeated calls replace
-            /// this setting. Change tests need two observed iterates.
+            /// Defaults to `1e-8` for `f64` and `1e-6` for `f32`. Pass `None` to
+            /// disable the check or zero to require exact stationarity.
+            /// Values must be finite and nonnegative.
             pub fn with_absolute_projected_gradient_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, ProjectedGradientCheck<Q>, (), (), ()>
              { ConfiguredSolver::new(self).set_absolute_projected_gradient_tolerance(value) }
         }
         impl<CG, CX, CC, CT, $($generic)*> ConfiguredSolver<$solver, CG, CX, CC, CT> where $($bound)* {
-            /// Stop when the infinity norm of `x - project(x - gradient)` is at most the tolerance; use the current problem bounds.
-            ///
-            /// Disabled by default. `None` disables; zero requests an exact-zero
-            /// threshold. Values must be finite and nonnegative. Distinct enabled tests combine with OR.
-            /// Evaluated at initialized iteration boundaries; repeated calls replace
-            /// this setting. Change tests need two observed iterates.
+            /// Replace the projected-gradient infinity-norm cutoff. Pass `None`
+            /// to disable the check or zero to require exact stationarity.
+            /// Values must be finite and nonnegative.
             pub fn with_absolute_projected_gradient_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, ProjectedGradientCheck<Q>, CX, CC, CT>
             where CG: Into<ProjectedGradientCheck<Q>> { self.set_absolute_projected_gradient_tolerance(value) }
         }

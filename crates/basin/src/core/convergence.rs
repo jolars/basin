@@ -388,6 +388,36 @@ where
     norm
 }
 
+pub(crate) fn check_absolute_projected_gradient<P, S, F>(
+    problem: &Problem<P>,
+    state: &S,
+    tolerance: F,
+) -> Option<Termination<F>>
+where
+    F: Scalar,
+    S: GradientState<Float = F>,
+    P: BoxProblem<Param = S::Param>,
+    S::Param: VectorLen + Index<usize, Output = F>,
+{
+    if !state.current_record()?.cost?.is_finite() {
+        return None;
+    }
+    let gradient = state.gradient()?;
+    let x = state.param();
+    let (lower, upper) =
+        problem.inner().box_bounds().expect("validated box bounds");
+    let value = projected_gradient_norm(x, gradient, lower, upper, x.vec_len());
+    (value <= tolerance).then(|| {
+        Termination::upper_bound(
+            ConvergenceTest::ProjectedGradient,
+            value,
+            tolerance,
+            tolerance,
+            None,
+        )
+    })
+}
+
 /// Fixed projected-gradient setting; bounds come from the current problem.
 #[doc(hidden)]
 #[derive(Clone, Debug)]
@@ -408,27 +438,15 @@ where
     P: BoxProblem<Param = S::Param>,
     S::Param: VectorLen + Index<usize, Output = F>,
 {
+    const OVERRIDES_DEFAULT_GRADIENT: bool = true;
+
     fn reset(&mut self) {}
     fn check(
         &mut self,
         problem: &Problem<P>,
         state: &S,
     ) -> Option<Termination<S::Float>> {
-        let tol = self.tolerance?;
-        let g = state.gradient()?;
-        let x = state.param();
-        let (lower, upper) =
-            problem.inner().box_bounds().expect("validated box bounds");
-        let value = projected_gradient_norm(x, g, lower, upper, x.vec_len());
-        (value <= tol).then(|| {
-            Termination::upper_bound(
-                ConvergenceTest::ProjectedGradient,
-                value,
-                tol,
-                tol,
-                None,
-            )
-        })
+        check_absolute_projected_gradient(problem, state, self.tolerance?)
     }
 }
 

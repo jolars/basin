@@ -1,5 +1,8 @@
 use crate::VectorIndex;
 use crate::core::constraint::evaluation::BoxProblem;
+use crate::core::convergence::{
+    check_absolute_projected_gradient, default_gradient_infinity_tolerance,
+};
 use crate::core::inner::InitialState;
 use crate::core::math::{
     ClampInPlace, NegInPlace, Scalar, ScaledAdd, VectorLen,
@@ -27,12 +30,13 @@ use crate::line_search::{Constant, LineSearchResult, ProjectedArmijo};
 ///
 /// # Convergence
 ///
-/// Configure [`with_absolute_projected_gradient_tolerance`](Self::with_absolute_projected_gradient_tolerance)
-/// for the infinity norm of `x - projection(x - gradient)`, using the current
-/// problem's bounds. This optional test is disabled by default; `None`
-/// disables it, and zero tests exact stationarity. Observed step and cost
-/// checks are also opt-in and combine using OR. Execution budgets belong on
-/// the executor.
+/// Before each step, including at the projected starting point, the solver
+/// checks the infinity norm of `x - projection(x - gradient)` against `1e-8`
+/// for `f64` or `1e-6` for `f32`.
+/// Use [`with_absolute_projected_gradient_tolerance`](Self::with_absolute_projected_gradient_tolerance)
+/// to change the threshold. `None` disables the check and zero tests exact
+/// stationarity. Optional step and cost checks combine with this test using OR.
+/// Execution budgets belong on the executor.
 ///
 /// Progress uses [`FirstOrderState<V, F>`]. Fresh initialization clears
 /// counters and incumbents and reevaluates the projected seed. An exhausted
@@ -174,6 +178,26 @@ where
         state: &mut FirstOrderState<V, F>,
     ) -> Result<crate::SolverStep<F>, Self::Error> {
         Ok(self.line_search.advance(problem, state)?)
+    }
+
+    fn check_convergence(
+        &mut self,
+        problem: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        check_absolute_projected_gradient(
+            problem,
+            state,
+            default_gradient_infinity_tolerance(),
+        )
+    }
+
+    fn check_convergence_with_gradient_override(
+        &mut self,
+        _: &Problem<P>,
+        _: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        None
     }
 }
 

@@ -84,11 +84,11 @@ example's curvature; it is not a general default.
 
 ### Use a projected stationarity test
 
-Configure `with_absolute_projected_gradient_tolerance` for the infinity norm of
-`x - projection(x - gradient)`. The check is disabled by default; zero tests
-exact stationarity. Choose the tolerance for your parameter units and derivative
-accuracy. Optional step and cost-change checks can also stop a run, but a small
-observed change alone does not establish stationarity.
+Basin stops when the infinity norm of `x - projection(x - gradient)` is at most
+`1e-8` for `f64` or `1e-6` for `f32`. The check starts at the projected seed.
+Use `with_absolute_projected_gradient_tolerance` to change the cutoff, pass
+`None` to disable it, or use zero to test exact stationarity. Optional step and
+cost-change checks can also stop a run.
 
 ### Keep budgets on the executor
 

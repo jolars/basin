@@ -252,20 +252,21 @@ fn feasible_trial_propagates_typed_gradient_error() {
 }
 
 #[test]
-fn configured_stationarity_check_runs_before_projected_trials() {
+fn default_stationarity_check_runs_before_projected_trials() {
     let (problem, _) = fixture::<_, f64>(|v| v);
     let result = Executor::from_start(
         problem,
-        ProjectedGradientDescent::with_line_search(search())
-            .with_absolute_projected_gradient_tolerance(0.0),
-        vec![1.0, 0.5],
+        ProjectedGradientDescent::with_line_search(search()),
+        vec![2.0, 0.5],
     )
     .run()
     .unwrap();
-    assert!(matches!(
-        result.report.termination,
-        Termination::Converged(_)
-    ));
+    assert_eq!(
+        result.report.code(),
+        TerminationCode::ProjectedGradientTolerance
+    );
+    assert_eq!(result.param(), &[1.0, 0.5]);
+    assert_eq!(result.state.gradient().unwrap(), &[-8.0, 0.0]);
     assert_eq!(result.iter(), 0);
     assert_eq!(result.cost_evals(), 1);
     assert_eq!(result.state.gradient_evals(), 1);

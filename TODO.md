@@ -281,9 +281,9 @@ epsilon:
     is `1e-10`. Compare that test in isolation. [Ceres gradient solver
     options](https://ceres-solver.readthedocs.io/latest/gradient_solver.html)
 
-- [ ] **Set a default stationarity test for `ProjectedGradientDescent`.** Use
-  `norm_inf(x - project(x - g))` for both curated bounds. Include interior
-  solutions and bound optima with a nonzero raw gradient.
+- [x] **Set a default stationarity test for `ProjectedGradientDescent`.** Check
+  `norm_inf(x - project(x - g))` before each step, including at the projected
+  starting point. The threshold is `1e-8` in `f64` and `1e-6` in `f32`.
   - R BB's spectral projected gradient solver uses `1e-5` for the
     projected-gradient infinity norm and `1e-10` for absolute objective change.
     [BB package
