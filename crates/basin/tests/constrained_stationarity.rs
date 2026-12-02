@@ -244,7 +244,8 @@ fn relative_scaling<F: Scalar>() {
             problem.scale = scale;
             let problem = with_eq(problem);
             let solver = AugmentedLagrangianMethod::with_inner_solver(
-                GradientDescent::new(step),
+                GradientDescent::new(step)
+                    .with_absolute_gradient_infinity_tolerance(None),
             )
             .with_inner_max_iter(1)
             .with_absolute_stationarity_tolerance(None);

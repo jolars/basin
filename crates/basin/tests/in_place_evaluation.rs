@@ -349,6 +349,7 @@ where
         + basin::NegInPlace
         + basin::ScaleInPlace<F>
         + basin::Dot<F>
+        + basin::NormInfinity<F>
         + basin::NormSquared<F>,
     <V as DenseMatrixFromFn<F>>::Matrix: MatrixIndex<F>,
     <V as basin::DenseBackend<F>>::Matrix: basin::MatVec<V>

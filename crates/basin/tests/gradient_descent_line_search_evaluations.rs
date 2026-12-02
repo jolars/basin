@@ -2,10 +2,10 @@ use std::cell::{Cell, RefCell};
 use std::fmt::Debug;
 
 use basin::{
-    CostFunction, Dot, Executor, FirstOrderState, Gradient, GradientDescent,
-    GradientState, LineSearch, LineSearchContext, LineSearchResult,
-    MoreThuente, NegInPlace, NormSquared, Scalar, ScaleInPlace, ScaledAdd,
-    TerminationCode,
+    ConvergenceCriterion, ConvergenceTest, CostFunction, Dot, Executor,
+    FirstOrderState, Gradient, GradientDescent, GradientState, LineSearch,
+    LineSearchContext, LineSearchResult, MoreThuente, NegInPlace, NormInfinity,
+    NormSquared, Scalar, ScaleInPlace, ScaledAdd, Termination, TerminationCode,
 };
 
 #[derive(Debug, PartialEq)]
@@ -114,6 +114,7 @@ where
     V: Clone
         + Debug
         + PartialEq
+        + NormInfinity<F>
         + NormSquared<F>
         + Dot<F>
         + ScaledAdd<F>
@@ -248,6 +249,59 @@ fn sphere_target_interrupt_uses_five_cost_and_four_gradient_calls() {
 }
 
 #[test]
+fn fixed_steps_check_the_infinity_norm_in_both_precisions() {
+    fn check<F: Scalar>(tolerance: F) {
+        let half = F::from_f64(0.5).unwrap();
+        for (start, iterations) in [(tolerance * half, 0), (tolerance, 1)] {
+            let calls = Calls::default();
+            let result = Executor::from_start(
+                Sphere::new(&calls),
+                GradientDescent::new(half * half),
+                [start, -start],
+            )
+            .max_iter(2)
+            .run()
+            .unwrap();
+
+            assert_eq!(result.iter(), iterations);
+            assert_eq!(result.cost_evals(), iterations + 1);
+            assert_eq!(result.counts.gradient_evals, iterations + 1);
+            let Termination::Converged(stop) = result.report.termination else {
+                panic!("expected gradient convergence");
+            };
+            assert_eq!(
+                stop.criteria(),
+                &[ConvergenceCriterion::upper_bound(
+                    ConvergenceTest::AbsoluteGradientInfinity,
+                    tolerance,
+                    tolerance,
+                    tolerance,
+                    None,
+                )],
+            );
+        }
+    }
+
+    check(1e-8_f64);
+    check(1e-6_f32);
+}
+
+#[test]
+fn explicit_euclidean_tolerance_replaces_the_default() {
+    let calls = Calls::default();
+    let result = Executor::from_start(
+        Sphere::new(&calls),
+        GradientDescent::new(0.25).with_absolute_gradient_tolerance(1e-8),
+        vec![5e-9, -5e-9],
+    )
+    .max_iter(2)
+    .run()
+    .unwrap();
+    assert_eq!(result.iter(), 1);
+    assert_eq!(result.report.code(), TerminationCode::GradientTolerance);
+}
+
+#[test]
 fn momentum_evaluates_the_actual_point() {
     let calls = Calls::default();
     let result = Executor::new(
@@ -256,11 +310,13 @@ fn momentum_evaluates_the_actual_point() {
             .with_momentum(0.5),
         FirstOrderState::new(vec![1.0, 2.0]),
     )
-    .max_iter(2)
+    .max_iter(3)
     .run()
     .unwrap();
 
     // The second search accepts x0/4, but accumulated velocity lands at zero.
+    assert_eq!(result.iter(), 2);
+    assert_eq!(result.report.code(), TerminationCode::SolverConverged);
     assert_eq!(result.param(), &[0.0, 0.0]);
     assert_eq!(result.current_record().unwrap().cost.unwrap(), 0.0);
     assert_eq!(result.state.gradient().unwrap(), &[0.0, 0.0]);
@@ -271,11 +327,33 @@ fn momentum_evaluates_the_actual_point() {
 }
 
 #[test]
+fn stationary_start_skips_line_search() {
+    for start in [vec![0.0, 0.0], vec![5e-9, -5e-9]] {
+        let calls = Calls::default();
+        let result = Executor::from_start(
+            Sphere::new(&calls),
+            GradientDescent::with_line_search(FailedSearch),
+            start.clone(),
+        )
+        .max_iter(1)
+        .run()
+        .unwrap();
+
+        assert_eq!(result.iter(), 0);
+        assert_eq!(result.report.code(), TerminationCode::SolverConverged);
+        assert_eq!(result.param(), &start);
+        assert_eq!(result.cost_evals(), 1);
+        assert_eq!(result.counts.gradient_evals, 1);
+    }
+}
+
+#[test]
 fn zero_step_without_an_evaluation_keeps_a_complete_state() {
     let calls = Calls::default();
     let result = Executor::new(
         Sphere::new(&calls),
-        GradientDescent::with_line_search(MoreThuente::new()),
+        GradientDescent::with_line_search(MoreThuente::new())
+            .with_absolute_gradient_infinity_tolerance(None),
         FirstOrderState::new(vec![0.0, 0.0]),
     )
     .max_iter(1)

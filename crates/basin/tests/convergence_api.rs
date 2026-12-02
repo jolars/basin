@@ -66,6 +66,7 @@ fn exact_step_checks_allow_overflowing_parameter_norms() {
         (None, Some(0.0), TerminationCode::RelativeParamTolerance),
     ] {
         let solver = GradientDescent::new(0.1)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_absolute_step_tolerance(absolute)
             .with_relative_step_tolerance(relative);
         let result = Executor::from_start(ConstantCost, solver, vec![1e200])
@@ -505,7 +506,7 @@ fn native_zero_is_exact_and_none_disables() {
 #[test]
 fn nonfinite_gradient_is_not_convergence() {
     use basin::{InitialState, Problem, Solver};
-    struct Nonfinite;
+    struct Nonfinite(f64);
 
     impl basin::Constraints for Nonfinite {
         type Set = basin::NoConstraints;
@@ -526,19 +527,22 @@ fn nonfinite_gradient_is_not_convergence() {
     impl Gradient for Nonfinite {
         type Gradient = Vec<f64>;
         fn gradient(&self, _: &Vec<f64>) -> Result<Vec<f64>, Self::Error> {
-            Ok(vec![f64::INFINITY])
+            Ok(vec![self.0])
         }
     }
-    let mut solver =
-        GradientDescent::new(0.1).with_relative_gradient_tolerance(1.0);
-    let mut problem = Problem::new(Nonfinite);
-    let state = solver.init(&mut problem, solver.seed(&vec![0.0])).unwrap();
-    assert_eq!(solver.check_convergence(&problem, &state), None);
+    for gradient in [f64::INFINITY, f64::NAN] {
+        let mut solver = GradientDescent::new(0.1);
+        let mut problem = Problem::new(Nonfinite(gradient));
+        let state = solver.init(&mut problem, solver.seed(&vec![0.0])).unwrap();
+        assert_eq!(solver.check_convergence(&problem, &state), None);
+        let mut configured = solver.with_relative_gradient_tolerance(1.0);
+        assert_eq!(configured.check_convergence(&problem, &state), None);
+    }
 }
 
 #[test]
 fn cost_check_does_not_require_vector_norms() {
-    use basin::{NegInPlace, ScaleInPlace, ScaledAdd};
+    use basin::{MiniBatchGradient, ScaleInPlace, ScaledAdd, Sgd};
     #[derive(Clone)]
     struct Minimal(f64);
     impl ScaledAdd for Minimal {
@@ -546,19 +550,9 @@ fn cost_check_does_not_require_vector_norms() {
             self.0 += scale * other.0;
         }
     }
-    impl basin::VectorLen for Minimal {
-        fn vec_len(&self) -> usize {
-            1
-        }
-    }
     impl ScaleInPlace for Minimal {
         fn scale_in_place(&mut self, scale: f64) {
             self.0 *= scale;
-        }
-    }
-    impl NegInPlace for Minimal {
-        fn neg_in_place(&mut self) {
-            self.0 = -self.0;
         }
     }
     struct MinimalSphere;
@@ -579,14 +573,20 @@ fn cost_check_does_not_require_vector_norms() {
             Ok(x.0 * x.0)
         }
     }
-    impl Gradient for MinimalSphere {
+    impl MiniBatchGradient for MinimalSphere {
         type Gradient = Minimal;
-        fn gradient(&self, x: &Minimal) -> Result<Minimal, Self::Error> {
+        fn n_samples(&self) -> usize {
+            1
+        }
+        fn batch_gradient(
+            &self,
+            x: &Minimal,
+            _: &[usize],
+        ) -> Result<Minimal, Self::Error> {
             Ok(Minimal(2.0 * x.0))
         }
     }
-    let solver =
-        GradientDescent::new(0.1).with_absolute_cost_change_tolerance(1e-6);
+    let solver = Sgd::new(0.1, 1, 42).with_absolute_cost_change_tolerance(1e-6);
     let result = Executor::from_start(MinimalSphere, solver, Minimal(1.0))
         .run()
         .unwrap();

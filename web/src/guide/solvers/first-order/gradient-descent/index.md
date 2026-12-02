@@ -58,6 +58,12 @@ adds that velocity to the parameters, starting from zero velocity. This is the
 method of [Polyak (1964)](#ref-polyak-1964) when the step length is fixed. The
 default momentum coefficient is zero, which gives plain gradient descent.
 
+Before each step, including at the starting point, Basin checks whether the
+gradient infinity norm is at most `1e-8` for `f64` or `1e-6` for `f32`.
+Use `with_absolute_gradient_infinity_tolerance` to change the threshold or
+pass `None` to disable the check. Rescaling the objective rescales the gradient
+by the same factor.
+
 ## Example
 
 This quadratic has its minimum at `[1.0, -2.0]`. The example supplies an

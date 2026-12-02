@@ -1,6 +1,9 @@
+use crate::core::convergence::{
+    check_absolute_gradient_infinity, default_gradient_infinity_tolerance,
+};
 use crate::core::inner::{InitialState, WarmStart};
 use crate::core::math::{
-    NegInPlace, Scalar, ScaleInPlace, ScaledAdd, VectorLen,
+    NegInPlace, NormInfinity, Scalar, ScaleInPlace, ScaledAdd, VectorLen,
 };
 use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
@@ -45,12 +48,20 @@ use crate::line_search::{
 /// Momentum starts from rest on each fresh run, including after a dimension
 /// change. Exact checkpoints retain velocity and line-search history.
 ///
+/// # Convergence
+///
+/// Before each step, including at the starting point, the solver checks the
+/// gradient infinity norm against `1e-8` for `f64` or `1e-6` for `f32`.
+/// Use [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance)
+/// to change the threshold or pass `None` to disable the check. Explicit
+/// Euclidean gradient tolerances replace the default check.
+///
 /// # Backends
 ///
 /// Backend-generic; works with any `V` implementing
 /// [`ScaledAdd<F>`](crate::core::math::ScaledAdd) +
-/// [`NegInPlace`] + [`ScaleInPlace<F>`] + [`VectorLen`] + `Clone`. Supports
-/// `[F; N]`, `Vec<F>`, `nalgebra::DVector<F>` (feature `nalgebra`),
+/// [`NegInPlace`] + [`ScaleInPlace<F>`] + [`NormInfinity<F>`] + [`VectorLen`] +
+/// `Clone`. Supports `[F; N]`, `Vec<F>`, `nalgebra::DVector<F>` (feature `nalgebra`),
 /// `ndarray::Array1<F>` (feature `ndarray`), and `faer::Col<F>` (feature
 /// `faer`) for both `f32` and `f64`.
 ///
@@ -66,7 +77,7 @@ use crate::line_search::{
 /// Minimize the 2-D sphere `f(x) = x₀² + x₁²` from `(1, 1)`:
 ///
 /// ```
-/// use basin::{FirstOrderState, CostFunction, Executor, Gradient, GradientDescent};
+/// use basin::{CostFunction, Executor, Gradient, GradientDescent};
 ///
 /// struct Sphere;
 /// impl CostFunction for Sphere {
@@ -84,7 +95,7 @@ use crate::line_search::{
 ///     }
 /// }
 ///
-/// let result = Executor::new(Sphere, (GradientDescent::new(0.1)).with_absolute_gradient_tolerance(1e-8), FirstOrderState::new(vec![1.0, 1.0]))
+/// let result = Executor::from_start(Sphere, GradientDescent::new(0.1), vec![1.0, 1.0])
 ///     .max_iter(1_000)
 ///
 ///     .run()
@@ -142,7 +153,12 @@ impl<P, V, F, L> Solver<P, FirstOrderState<V, F>> for GradientDescent<L, V, F>
 where
     F: Scalar,
     P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
-    V: ScaledAdd<F> + NegInPlace + ScaleInPlace<F> + Clone + VectorLen,
+    V: ScaledAdd<F>
+        + NegInPlace
+        + ScaleInPlace<F>
+        + NormInfinity<F>
+        + Clone
+        + VectorLen,
     L: LineSearch<P, V, F, Error = P::Error>,
 {
     type Error = P::Error;
@@ -157,9 +173,7 @@ where
         // Start momentum from rest, even if this solver instance is reused
         // across runs (composition): velocity must not leak between runs.
         self.velocity = None;
-        // Seed cost and gradient at the initial param so iter-0 termination
-        // checks (e.g. `GradientTolerance` on a near-optimal start) see a
-        // complete state. Same work we'd do on iter 1, hoisted.
+        // Evaluate the seed so the first convergence check has both values.
         let (cost, grad) =
             problem.cost_and_gradient_reusing(state.param(), None)?;
         state
@@ -247,6 +261,25 @@ where
             .set_evaluation(cost, grad)
             .expect("gradient dimension differs from parameter");
         Ok(crate::SolverStep::completed())
+    }
+
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        state: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        check_absolute_gradient_infinity(
+            state,
+            default_gradient_infinity_tolerance(),
+        )
+    }
+
+    fn check_convergence_with_gradient_override(
+        &mut self,
+        _: &Problem<P>,
+        _: &FirstOrderState<V, F>,
+    ) -> Option<Termination<F>> {
+        None
     }
 }
 

@@ -224,7 +224,9 @@ fn explicit_max_iter_replaces_default() {
 fn param_tolerance_fires_when_steps_become_small() {
     let result = Executor::new(
         Quadratic,
-        GradientDescent::new(0.5).with_absolute_step_tolerance(1e-8),
+        GradientDescent::new(0.5)
+            .with_absolute_step_tolerance(1e-8)
+            .with_absolute_gradient_infinity_tolerance(None),
         FirstOrderState::new(vec![1.0, 1.0]),
     )
     .max_iter(1_000)
@@ -458,7 +460,7 @@ fn max_time_eventually_fires() {
     // Use a tiny budget so the test is fast but deterministic.
     let result = Executor::new(
         Quadratic,
-        GradientDescent::new(0.001),
+        GradientDescent::new(0.0),
         FirstOrderState::new(vec![1e6, 1e6, 1e6]),
     )
     .max_iter(u64::MAX)
@@ -583,7 +585,7 @@ fn cost_evals_exceeds_iter_with_backtracking() {
     let result = Executor::new(
         Quadratic,
         GradientDescent::with_line_search(
-            Backtracking::new().alpha_init(8.0).rho(0.5),
+            Backtracking::new().alpha_init(7.0).rho(0.5),
         ),
         FirstOrderState::new(vec![1.0, 1.0]),
     )

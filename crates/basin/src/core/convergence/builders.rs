@@ -264,6 +264,7 @@ macro_rules! gradient_infinity_setters {
 }
 
 gradient_infinity_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, [V: crate::DenseBackend<F>]);
+gradient_infinity_setters!([L, V, F: Scalar] GradientDescent<L, V, F>, []);
 gradient_infinity_setters!([V,L,F:Scalar] Lbfgs<V,F,crate::solver::lbfgs::Unbounded,L>, []);
 gradient_infinity_setters!([L, V, F: Scalar] NonlinearCg<L, V, F>, []);
 gradient_infinity_setters!([Sub,F:Scalar,Mode,W] TrustRegion<Sub,F,Mode,W>, []);

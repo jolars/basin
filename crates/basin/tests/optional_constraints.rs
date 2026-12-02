@@ -4,7 +4,7 @@ use basin::{
     BoxBounds, Cobyla, Constrained, ConstraintDescription, ConstraintSet,
     ConstraintSolveError, Constraints, CostFunction, DenseMatrix, Executor,
     FiniteDiff, Gradient, GradientDescent, Jacobian, LevenbergMarquardt,
-    NegInPlace, NonlinearInequalityValues, NormSquared,
+    NegInPlace, NonlinearInequalityValues, NormInfinity, NormSquared,
     ProjectedGradientDescent, Residual, RobustLeastSquares, Scalar,
     ScaleInPlace, ScaledAdd, Slsqp, SquaredLoss, VectorLen,
 };
@@ -51,6 +51,7 @@ where
         + ScaledAdd<F>
         + NegInPlace
         + ScaleInPlace<F>
+        + NormInfinity<F>
         + NormSquared<F>,
     F: Scalar,
 {

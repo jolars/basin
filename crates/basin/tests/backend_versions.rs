@@ -579,9 +579,13 @@ impl Quadratic  {
         assert!(descent.current_record().unwrap().cost.unwrap() < 128.0 * F::EPSILON);
         let hopping = Executor::from_start(
             problem(),
-            basin::BasinHopping::new(basin::GradientDescent::new(0.25), 73)
-                .with_inner_max_iter(25)
-                .with_adaptive_interval(2),
+            basin::BasinHopping::new(
+                basin::GradientDescent::new(0.25)
+                    .with_absolute_gradient_infinity_tolerance(None),
+                73,
+            )
+            .with_inner_max_iter(25)
+            .with_adaptive_interval(2),
             x.clone(),
         )
         .require_evaluated_state()

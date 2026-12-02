@@ -606,8 +606,8 @@ impl Run {
         let p = Problem2D(problem);
         let initial = vec![x0, y0];
         let initial_cost = p.cost(&initial).unwrap();
-        // The only termination beyond `max_iter` is the suboptimality stop
-        // applied in `step_many_inner`; solvers themselves run unbounded.
+        // The stepper enforces iteration limits and checks solver convergence.
+        // The visualizer's objective target is checked in `step_many_inner`.
         let inner = match solver {
             SolverKind::GradientDescent => {
                 if opts.gd_line_search == "backtracking" {
@@ -924,18 +924,18 @@ mod tests {
             1.0,
             1.0,
             RunOptions {
-                gd_alpha: 0.5,
+                gd_alpha: 0.25,
                 ..RunOptions::default()
             },
             5,
-            f64::NAN, // early stop disabled; exercise the max_iter path purely
+            f64::NAN,
         );
         let r = run.step_many_inner(100);
         assert!(r.done);
         assert_eq!(r.reason, Some("max_iter"));
         assert!(run.done());
         assert_eq!(run.reason(), "max_iter");
-        assert!(run.iter() <= 5);
+        assert_eq!(run.iter(), 5);
     }
 
     #[test]

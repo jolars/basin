@@ -1,5 +1,17 @@
 # Migrating to Basin 4.0
 
+## Gradient descent default stationarity
+
+`GradientDescent` now checks the gradient infinity norm before each step,
+including at the starting point. The threshold is `1e-8` for `f64` and `1e-6`
+for `f32`. The check reports `ConvergenceTest::AbsoluteGradientInfinity` with
+the compact code `TerminationCode::SolverConverged`.
+
+Use `.with_absolute_gradient_infinity_tolerance(None)` to disable the gradient
+check. Explicit absolute or relative Euclidean gradient tolerances also
+replace the default check. Custom parameter types now need to implement
+`NormInfinity<F>`.
+
 ## BFGS default stationarity
 
 `Bfgs` now checks the gradient infinity norm before each line search,

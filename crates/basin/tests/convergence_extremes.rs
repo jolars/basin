@@ -2,8 +2,8 @@ use std::convert::Infallible;
 
 use basin::{
     ConvergenceEvidence, CostFunction, Dot, Executor, Gradient,
-    GradientDescent, NegInPlace, NormSquared, Scalar, ScaleInPlace, ScaledAdd,
-    Termination, TerminationCode, VectorLen,
+    GradientDescent, NegInPlace, NormInfinity, NormSquared, Scalar,
+    ScaleInPlace, ScaledAdd, Termination, TerminationCode, VectorLen,
 };
 
 struct Linear<V, F> {
@@ -71,6 +71,7 @@ where
         + NegInPlace
         + ScaleInPlace<F>
         + VectorLen
+        + NormInfinity<F>
         + NormSquared<F>,
 {
     let two = F::from_f64(2.).unwrap();
