@@ -4,7 +4,10 @@ use diagnostics::{Bracket, SearchExit, SearchTrial, Trace, TracedMoreThuente};
 
 use crate::core::math::{Dot, Scalar, ScaledAdd, ScaledAddOutcome};
 use crate::core::problem::{CostFunction, Gradient};
-use crate::line_search::{LineSearch, LineSearchContext, LineSearchResult};
+use crate::line_search::{
+    EvaluatedTrial, LineSearch, LineSearchContext, LineSearchResult,
+    TrialWorkspace, trial_can_move,
+};
 
 /// Moré–Thuente line search: port of MINPACK-2's `dcsrch` + `dcstep`.
 ///
@@ -38,6 +41,11 @@ use crate::line_search::{LineSearch, LineSearchContext, LineSearchResult};
 /// `gtol = 0.9`, `xtol = 0.1`, `stpmin = 0`, `stpmax = 1e10`) rather
 /// than the looser MINPACK-2 standalone defaults. This is the
 /// load-bearing choice for L-BFGS-B parity.
+///
+/// At the evaluation cap, the search accepts a usable evaluated step that
+/// gives sufficient decrease. It reports [`LineSearchResult::Failed`] if no
+/// such step is available. Native warnings can still select a positive
+/// evaluated step under the original warning rules.
 ///
 /// **Reference.** `references/lbfgsb-v3.0/lbfgsb.f` lines 3347–3948
 /// (`dcsrch` and `dcstep`). MINPACK-1 1983, MINPACK-2 1993; J. J. Moré
@@ -215,9 +223,11 @@ impl<F: Scalar> MoreThuente<F> {
         let cost = context.cost;
         let gradient = context.gradient;
         let direction = context.direction;
-        trace.trials.clear();
-        trace.exit = None;
-        trace.selected = None;
+        trace.reset();
+        if self.maxfev == 0 {
+            trace.record_exit(SearchExit::Exhausted, None);
+            return Ok(LineSearchResult::Failed);
+        }
         let zero = F::zero();
         let p5 = F::from_f64(0.5).unwrap();
         let p66 = F::from_f64(0.66).unwrap();
@@ -236,11 +246,6 @@ impl<F: Scalar> MoreThuente<F> {
         }
         if !(self.alpha_init >= self.stpmin && self.alpha_init <= self.stpmax) {
             trace.record_exit(SearchExit::InvalidInitial, Some(zero));
-            return Ok(LineSearchResult::Step(zero));
-        }
-
-        if self.maxfev == 0 {
-            trace.record_exit(SearchExit::Exhausted, Some(zero));
             return Ok(LineSearchResult::Step(zero));
         }
 
@@ -267,8 +272,8 @@ impl<F: Scalar> MoreThuente<F> {
                 ScaledAddOutcome::Changed | ScaledAddOutcome::Unknown => break,
             };
             if next <= unchanged || non_finite == Some(next) {
-                trace.record_exit(SearchExit::Warning, Some(zero));
-                return Ok(LineSearchResult::Step(zero));
+                trace.record_exit(SearchExit::Warning, None);
+                return Ok(LineSearchResult::Failed);
             }
             stp = next;
             trial.clone_from(param);
@@ -290,13 +295,15 @@ impl<F: Scalar> MoreThuente<F> {
         let mut stmin = zero;
         let mut stmax = stp + xtrapu * stp;
 
-        let mut gradient_buffer = None;
-        for iteration in 0..self.maxfev {
+        let mut work = TrialWorkspace::new();
+        let mut first_trial = Some(trial);
+        let mut endpoint_usable = false;
+        let mut other_fallback = None;
+        for _ in 0..self.maxfev {
             // Evaluate f(stp), g(stp): Fortran `task = 'FG'` callback.
-            if iteration > 0 {
-                trial.clone_from(param);
-                trial.scaled_add(stp, direction);
-            }
+            let trial = first_trial
+                .take()
+                .unwrap_or_else(|| work.trial_param(param, stp, direction));
             if !context.allows_trial(stp, &trial) {
                 trace.record_exit(SearchExit::InvalidBounds, None);
                 return Ok(LineSearchResult::Failed);
@@ -304,7 +311,7 @@ impl<F: Scalar> MoreThuente<F> {
             let counts_before = *context.counts();
             let result = context
                 .problem
-                .cost_and_gradient_reusing(&trial, gradient_buffer.take());
+                .cost_and_gradient_reusing(&trial, work.gradient.take());
             let slope = result.as_ref().ok().map(|(_, g)| g.dot(direction));
             if trace.enabled {
                 trace.trials.push(SearchTrial {
@@ -377,8 +384,13 @@ impl<F: Scalar> MoreThuente<F> {
                 ]);
             }
             if warn_no_resolution && f > ftest {
-                trace.record_exit(SearchExit::Warning, Some(stx));
-                return Ok(LineSearchResult::Step(stx));
+                let result = if stx.is_finite() && stx > zero {
+                    work.accept_fallback()
+                } else {
+                    LineSearchResult::Failed
+                };
+                trace.record_exit(SearchExit::Warning, result.step());
+                return Ok(result);
             }
 
             if warn_rounding
@@ -388,20 +400,28 @@ impl<F: Scalar> MoreThuente<F> {
                 || warn_stpmin
                 || converged
             {
+                let result = if stp.is_finite() && stp > zero {
+                    LineSearchResult::with_evaluation(stp, trial, f, g_full)
+                } else {
+                    LineSearchResult::Failed
+                };
                 trace.record_exit(
                     if converged {
                         SearchExit::Wolfe
                     } else {
                         SearchExit::Warning
                     },
-                    Some(stp),
+                    result.step(),
                 );
-                return Ok(LineSearchResult::with_evaluation(
-                    stp, trial, f, g_full,
-                ));
+                return Ok(result);
             }
 
-            gradient_buffer = Some(g_full);
+            let evaluated = EvaluatedTrial {
+                step: stp,
+                param: trial,
+                cost: f,
+                gradient: g_full,
+            };
 
             // Step update via `dcstep`, with optional modified-function
             // path in stage 1 (Fortran lines 3600–3630).
@@ -503,12 +523,42 @@ impl<F: Scalar> MoreThuente<F> {
                     stp,
                 ));
             }
+            let is_endpoint = evaluated.step == stx;
+            let usable = (is_endpoint
+                || (!endpoint_usable && other_fallback.is_none()))
+                && evaluated.step.is_finite()
+                && evaluated.step > zero
+                && f.is_finite()
+                && g.is_finite()
+                && f <= ftest
+                && f <= finit
+                && (f < finit
+                    || trial_can_move(param, evaluated.step, direction));
+            if is_endpoint {
+                // Native warnings select stx even if the latest update lost
+                // sufficient decrease. Retain a separate fallback in that case.
+                if usable {
+                    other_fallback = None;
+                } else if endpoint_usable {
+                    other_fallback = work.fallback.take();
+                }
+                endpoint_usable = usable;
+                work.record(evaluated, true);
+            } else if usable {
+                other_fallback = Some(evaluated);
+            } else {
+                work.record(evaluated, false);
+            }
         }
 
-        // maxfev exhausted: return current best step (Armijo holds
-        // at stx by invariant of dcstep, so this is a usable step).
-        trace.record_exit(SearchExit::Exhausted, Some(stx));
-        Ok(LineSearchResult::Step(stx))
+        let result = if endpoint_usable {
+            work.accept_fallback()
+        } else {
+            other_fallback
+                .map_or(LineSearchResult::Failed, EvaluatedTrial::accept)
+        };
+        trace.record_exit(SearchExit::Exhausted, result.step());
+        Ok(result)
     }
 }
 

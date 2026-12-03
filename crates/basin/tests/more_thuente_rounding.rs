@@ -76,7 +76,7 @@ fn more_thuente_skips_evaluation_if_all_changed_trials_overflow() {
         .search(&mut LineSearchContext::new(&mut problem, &x, f, &g, &d))
         .unwrap();
 
-    assert_eq!(result, LineSearchResult::Step(0.0));
+    assert_eq!(result, LineSearchResult::Failed);
     assert_eq!(problem.counts().cost_evals, 0);
     assert_eq!(problem.counts().gradient_evals, 0);
 }

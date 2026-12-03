@@ -104,7 +104,7 @@ impl<F: Scalar> TracedMoreThuente<F> {
     pub fn search_exit(&self) -> Option<SearchExit> {
         self.trace.exit
     }
-    /// Selected native step, absent on callback errors and bounded failures.
+    /// Selected native step, if the search returned one.
     pub fn selected_step(&self) -> Option<F> {
         self.trace.selected
     }

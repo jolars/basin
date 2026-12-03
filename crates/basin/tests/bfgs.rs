@@ -202,13 +202,11 @@ fn bfgs_on_5d_quadratic_converges_quickly() {
     );
 }
 
-/// Confirms the line-search-bail safety net: if a user picks a gradient
-/// tolerance below machine precision, Bfgs still terminates (via
-/// `NumericalNoProgress`) instead of spinning forever doing wasted line-search
-/// work. The fast convergence makes |g| machine-epsilon-small after ~12
-/// iterations on this problem.
+/// A gradient tolerance below machine precision can leave Wolfe without a
+/// usable trial. BFGS reports the failed search and retains its near-optimal
+/// iterate.
 #[test]
-fn bfgs_reports_numerical_stall_at_machine_precision() {
+fn bfgs_reports_line_search_failure_at_machine_precision() {
     let problem = Quadratic {
         diag: vec![1.0, 2.0, 3.0, 4.0, 5.0],
     };
@@ -223,7 +221,7 @@ fn bfgs_reports_numerical_stall_at_machine_precision() {
     .run()
     .unwrap();
 
-    assert_eq!(result.report.code(), TerminationCode::NumericalNoProgress);
+    assert_eq!(result.report.code(), TerminationCode::SolverFailed);
     assert!(!result.report.termination.is_converged());
     let expected_cost = -0.5 * (1.0 + 0.5 + 1.0 / 3.0 + 0.25 + 0.2);
     assert!(

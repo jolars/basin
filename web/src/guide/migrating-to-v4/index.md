@@ -292,13 +292,21 @@ Ok(trial.accept(cost, None))
 
 `LineSearchResult::Accepted` carries the trial point and cost with an optional
 gradient. To reuse a fused evaluation, call `trial.cost_and_gradient()?` and
-pass `Some(gradient)` to `trial.accept`. Use `LineSearchResult::Step(step)` when
-the solver should evaluate the point, and `LineSearchResult::Failed` when the
-search exhausts its trials. The `step()` accessor returns the selected step for
-either successful variant. Callback errors retain their original type and
-counted requests. To reuse parameter storage between probes, call
-`context.trial_reusing(step, &mut buffer)` with an `Option<V>`. Recover a
-rejected trial's buffer with `trial.into_param()`.
+pass `Some(gradient)` to `trial.accept`. Use `LineSearchResult::Step(step)` for
+an unevaluated proposal such as a fixed step. On exhaustion, return an
+evaluated fallback if available or `LineSearchResult::Failed`. The `step()`
+accessor returns the selected step for either successful variant. Callback
+errors retain their original type and counted requests. To reuse parameter
+storage between probes, call `context.trial_reusing(step, &mut buffer)` with an
+`Option<V>`. Recover a rejected trial's buffer with `trial.into_param()`.
+
+Wolfe, fused Wolfe, and Moré–Thuente can return a cached trial with sufficient
+decrease when they exhaust their trial limits without satisfying curvature.
+They return `Failed` if they have no usable fallback. Moré–Thuente can also
+select a positive evaluated step on a native warning, as in L-BFGS-B.
+With a gradient tolerance below machine precision, BFGS can stop with
+`SolverFailed` when Wolfe exhausts its trials. The result retains the last
+evaluated iterate.
 
 For projected gradient descent, switch
 `ProjectedGradientDescent::with_line_search(Backtracking::new())` or another ray

@@ -3,9 +3,11 @@ use basin::line_search::more_thuente::diagnostics::SearchExit;
 use basin::solver::nelder_mead::diagnostics::TrialKind;
 use basin::{
     CostFunction, Gradient, LineSearch, LineSearchBounds, LineSearchContext,
-    MoreThuente, NelderMead, Problem, Scalar, SimplexProgress, Solver,
+    LineSearchResult, MoreThuente, NelderMead, Problem, Scalar,
+    SimplexProgress, Solver,
 };
 use std::cell::Cell;
+use std::convert::Infallible;
 
 struct Script<F> {
     costs: Vec<F>,
@@ -250,6 +252,10 @@ fn search<F: Scalar>() {
                 Some([true, true])
             );
         }
+        if exit == SearchExit::Exhausted {
+            assert!(matches!(r, Ok(LineSearchResult::Failed)));
+            assert_eq!(s.selected_step(), None);
+        }
         if alpha == 10. {
             assert!(s.trial_observations()[0].update.is_some());
         }
@@ -259,6 +265,135 @@ fn search<F: Scalar>() {
         }
     }
 }
+
+struct LiftedLinear {
+    height: f64,
+}
+
+impl CostFunction for LiftedLinear {
+    type Param = Vec<f64>;
+    type Output = f64;
+    type Error = Infallible;
+
+    fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
+        let t = 2.0 * (x[0] - 0.125).max(0.0);
+        Ok(1.0 - x[0] + x[0] * x[1] + self.height * t * t * (3.0 - 2.0 * t))
+    }
+}
+
+impl Gradient for LiftedLinear {
+    type Gradient = Vec<f64>;
+
+    fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
+        let t = 2.0 * (x[0] - 0.125).max(0.0);
+        Ok(vec![-1.0 + x[1] + 12.0 * self.height * t * (1.0 - t), x[0]])
+    }
+}
+
+#[test]
+fn more_thuente_reuses_the_best_endpoints_evaluation() {
+    for (height, maxfev, exit) in [
+        (0.5, 1, SearchExit::Exhausted),
+        (0.625, 2, SearchExit::Exhausted),
+        (0.5, 2, SearchExit::Warning),
+    ] {
+        let mut p = Problem::new(LiftedLinear { height });
+        let mut search = MoreThuente::new()
+            .alpha_init(0.125)
+            .with_sufficient_decrease_coefficient(0.5)
+            .maxfev(maxfev)
+            .with_trial_diagnostics(true);
+        let result = search
+            .search(&mut LineSearchContext::new(
+                &mut p,
+                &vec![0.0, 0.0],
+                1.0,
+                &vec![-1.0, 0.0],
+                &vec![1.0, 0.0],
+            ))
+            .unwrap();
+
+        // The second trial has the same directional derivative but a
+        // different gradient. The selected endpoint is the first trial.
+        assert_eq!(
+            result,
+            LineSearchResult::with_evaluation(
+                0.125,
+                vec![0.125, 0.0],
+                0.875,
+                vec![-1.0, 0.125],
+            ),
+        );
+        assert_eq!(search.search_exit(), Some(exit));
+        assert_eq!(search.selected_step(), Some(0.125));
+        assert_eq!(p.counts().cost_evals, u64::from(maxfev));
+        assert_eq!(p.counts().gradient_evals, u64::from(maxfev));
+    }
+}
+struct RoundedModifiedObjective;
+
+impl CostFunction for RoundedModifiedObjective {
+    type Param = Vec<f64>;
+    type Output = f64;
+    type Error = Infallible;
+
+    fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
+        let smoothstep = |t: f64| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let x = x[0];
+        Ok(1.0 - x + 0.2 * smoothstep(x - 0.25) + 0.05 * smoothstep(4.0 * x))
+    }
+}
+
+impl Gradient for RoundedModifiedObjective {
+    type Gradient = Vec<f64>;
+
+    fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
+        let derivative = |t: f64| {
+            let t = t.clamp(0.0, 1.0);
+            6.0 * t * (1.0 - t)
+        };
+        let x = x[0];
+        Ok(vec![
+            -1.0 + 0.2 * derivative(x - 0.25) + 0.2 * derivative(4.0 * x),
+        ])
+    }
+}
+
+#[test]
+fn more_thuente_retains_an_armijo_trial_after_a_modified_objective_tie() {
+    let mut problem = Problem::new(RoundedModifiedObjective);
+    let mut search = MoreThuente::new()
+        .alpha_init(0.25)
+        .with_sufficient_decrease_coefficient(0.8)
+        .maxfev(2)
+        .with_trial_diagnostics(true);
+    let result = search
+        .search(&mut LineSearchContext::new(
+            &mut problem,
+            &vec![0.0],
+            1.0,
+            &vec![-1.0],
+            &vec![1.0],
+        ))
+        .unwrap();
+
+    let trials = search.trial_observations();
+    assert!(trials[0].wolfe.unwrap()[0]);
+    assert!(!trials[1].wolfe.unwrap()[0]);
+    assert_eq!(trials[1].update.as_ref().unwrap().0.best[0], 1.25);
+    assert_eq!(
+        result,
+        LineSearchResult::with_evaluation(0.25, vec![0.25], 0.8, vec![-1.0])
+    );
+    assert_eq!(search.search_exit(), Some(SearchExit::Exhausted));
+    assert_eq!(search.selected_step(), Some(0.25));
+    assert_eq!(problem.counts().cost_evals, 2);
+    assert_eq!(problem.counts().gradient_evals, 2);
+}
+
 #[test]
 fn simplex_f32() {
     simplex::<f32>();

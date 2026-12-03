@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::convert::Infallible;
 use std::fmt::Debug;
 
 use basin::{
@@ -6,6 +7,7 @@ use basin::{
     FirstOrderState, Gradient, GradientDescent, GradientState, LineSearch,
     LineSearchContext, LineSearchResult, MoreThuente, NegInPlace, NormInfinity,
     NormSquared, Scalar, ScaleInPlace, ScaledAdd, Termination, TerminationCode,
+    Wolfe,
 };
 
 #[derive(Debug, PartialEq)]
@@ -345,6 +347,117 @@ fn stationary_start_skips_line_search() {
         assert_eq!(result.cost_evals(), 1);
         assert_eq!(result.counts.gradient_evals, 1);
     }
+}
+
+struct PenalizedQuadratic;
+
+impl CostFunction for PenalizedQuadratic {
+    type Param = Vec<f64>;
+    type Output = f64;
+    type Error = Infallible;
+
+    fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
+        Ok(0.5 * x[0] * x[0] + 1000.0 * x[0].min(0.0).powi(4))
+    }
+}
+
+impl Gradient for PenalizedQuadratic {
+    type Gradient = Vec<f64>;
+
+    fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
+        Ok(vec![x[0] + 4000.0 * x[0].min(0.0).powi(3)])
+    }
+}
+
+#[test]
+fn wolfe_exhaustion_uses_the_decreasing_trial() {
+    let search = Wolfe::new()
+        .alpha_init(0.75)
+        .with_curvature_coefficient(0.1)
+        .max_iter(1);
+    let result = Executor::from_start(
+        PenalizedQuadratic,
+        GradientDescent::with_line_search(search),
+        vec![1.0],
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
+
+    assert_eq!(result.iter(), 1);
+    assert_eq!(result.param(), &[0.25]);
+    assert_eq!(result.current_record().unwrap().cost, Some(0.03125));
+    assert_eq!(result.state.gradient().unwrap(), &[0.25]);
+    assert_eq!(result.cost_evals(), 2);
+    assert_eq!(result.counts.gradient_evals, 2);
+}
+
+#[test]
+fn more_thuente_exhaustion_stops_without_an_iteration() {
+    let calls = Calls::default();
+    let result = Executor::from_start(
+        Sphere::new(&calls),
+        GradientDescent::with_line_search(MoreThuente::new().maxfev(0)),
+        vec![1.0],
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
+
+    assert_eq!(result.iter(), 0);
+    assert_eq!(result.report.code(), TerminationCode::SolverFailed);
+    assert_eq!(result.param(), &[1.0]);
+    assert_eq!(result.current_record().unwrap().cost, Some(1.0));
+    assert_eq!(result.state.gradient().unwrap(), &[2.0]);
+    assert_eq!(result.cost_evals(), 1);
+    assert_eq!(result.counts.gradient_evals, 1);
+}
+
+struct ShiftedQuadratic;
+
+impl CostFunction for ShiftedQuadratic {
+    type Param = Vec<f64>;
+    type Output = f64;
+    type Error = Infallible;
+
+    fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
+        Ok(1.0 + 0.5 * x[0].powi(2))
+    }
+}
+
+impl Gradient for ShiftedQuadratic {
+    type Gradient = Vec<f64>;
+
+    fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
+        Ok(x.clone())
+    }
+}
+
+#[test]
+fn equal_cost_fallback_can_reach_stationarity() {
+    fn check<L: LineSearch<ShiftedQuadratic, Vec<f64>, Error = Infallible>>(
+        search: L,
+    ) {
+        let start = 1.04e-8;
+        let result = Executor::from_start(
+            ShiftedQuadratic,
+            GradientDescent::with_line_search(search),
+            vec![start],
+        )
+        .max_iter(2)
+        .run()
+        .unwrap();
+
+        assert_eq!(result.iter(), 1);
+        assert!(result.report.termination.is_converged());
+        assert_eq!(result.param(), &[start - 0.05 * start]);
+        assert_eq!(result.current_record().unwrap().cost, Some(1.0));
+        assert_eq!(result.cost_evals(), 2);
+        assert_eq!(result.counts.gradient_evals, 2);
+    }
+
+    check(Wolfe::new().alpha_max(0.05));
+    check(MoreThuente::new().alpha_init(0.05).maxfev(1));
 }
 
 #[test]

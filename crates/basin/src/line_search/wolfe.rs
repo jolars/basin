@@ -1,6 +1,9 @@
 use crate::core::math::{Dot, Scalar, ScaledAdd};
 use crate::core::problem::{CostFunction, Gradient};
-use crate::line_search::{LineSearch, LineSearchContext, LineSearchResult};
+use crate::line_search::{
+    EvaluatedTrial, LineSearch, LineSearchContext, LineSearchResult,
+    TrialWorkspace, trial_can_move,
+};
 
 /// Strong Wolfe with fused cost-and-gradient evaluation at every trial.
 ///
@@ -54,7 +57,7 @@ where
 
 /// Strong Wolfe line search via bracketing + bisection-based zoom.
 ///
-/// Returns an `α > 0` along the caller-supplied descent direction `d`
+/// Searches for an `α > 0` along the caller-supplied descent direction `d`
 /// satisfying both
 ///
 /// * Armijo (sufficient decrease): `f(x + α d) ≤ f(x) + c1 · α · ∇f(x)ᵀd`
@@ -68,10 +71,13 @@ where
 /// zoom phase uses bisection (always-progress, no interpolation pitfalls);
 /// cubic-interpolation in zoom is a possible future perf improvement.
 ///
-/// Accepted trials carry the objective and gradient for reuse. By default, rejected
-/// Armijo trials request only the objective. [`Self::with_fused_evaluations`]
-/// instead evaluates cost and gradient together at every trial. Exhaustion may return a step without
-/// an evaluation; callers must evaluate that point themselves.
+/// Accepted trials carry the objective and gradient for reuse. By default,
+/// trials that fail Armijo request only the objective.
+/// [`Self::with_fused_evaluations`] evaluates cost and gradient together at
+/// every trial. If bracketing or zoom exhausts its iterations, the search may
+/// accept an evaluated trial with sufficient decrease even if curvature is
+/// unsatisfied. It reports [`LineSearchResult::Failed`] when it has no usable
+/// trial.
 ///
 /// # Configuration
 ///
@@ -223,6 +229,9 @@ impl<F: Scalar> Wolfe<F> {
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
         V: ScaledAdd<F> + Dot<F> + Clone,
     {
+        if self.max_iter == 0 {
+            return Ok(LineSearchResult::Failed);
+        }
         let param = context.param;
         let cost = context.cost;
         let gradient = context.gradient;
@@ -242,21 +251,16 @@ impl<F: Scalar> Wolfe<F> {
         let mut phi_prev = phi0;
         let mut alpha = self.alpha_init.min(self.alpha_max);
 
-        let mut gradient_buffer = None;
-        let mut trial = param.clone();
+        let mut work = TrialWorkspace::new();
         for i in 0..self.max_iter {
-            if i > 0 {
-                trial.clone_from(param);
-            }
-            trial.scaled_add(alpha, direction);
+            let trial = work.trial_param(param, alpha, direction);
             if !context.allows_trial(alpha, &trial) {
                 return Ok(LineSearchResult::Failed);
             }
             let (phi, fused_gradient) = if fused {
-                let (phi, g) = context.problem.cost_and_gradient_reusing(
-                    &trial,
-                    gradient_buffer.take(),
-                )?;
+                let (phi, g) = context
+                    .problem
+                    .cost_and_gradient_reusing(&trial, work.gradient.take())?;
                 (phi, Some(g))
             } else {
                 (context.problem.cost(&trial)?, None)
@@ -264,21 +268,19 @@ impl<F: Scalar> Wolfe<F> {
 
             // Armijo failed OR φ stopped decreasing → minimum is in
             // (alpha_prev, alpha). Hand to zoom.
-            if phi > phi0 + self.c1 * alpha * phi0_prime
+            if !(phi.is_finite() && phi <= phi0 + self.c1 * alpha * phi0_prime)
                 || (i > 0 && phi >= phi_prev)
             {
+                work.param = Some(trial);
                 if fused_gradient.is_some() {
-                    gradient_buffer = fused_gradient;
+                    work.gradient = fused_gradient;
                 }
                 return self.zoom(
                     context,
-                    phi0,
                     phi0_prime,
-                    alpha_prev,
-                    phi_prev,
+                    (alpha_prev, phi_prev),
                     alpha,
-                    &mut gradient_buffer,
-                    trial,
+                    work,
                     fused,
                 );
             }
@@ -288,7 +290,7 @@ impl<F: Scalar> Wolfe<F> {
             } else {
                 context
                     .problem
-                    .gradient_reusing(&trial, gradient_buffer.take())?
+                    .gradient_reusing(&trial, work.gradient.take())?
             };
             let phi_prime = g_trial.dot(direction);
 
@@ -299,63 +301,59 @@ impl<F: Scalar> Wolfe<F> {
                 ));
             }
 
+            let usable = alpha.is_finite()
+                && alpha > F::zero()
+                && phi_prime.is_finite()
+                && (phi < phi0
+                    || (phi == phi0
+                        && trial_can_move(param, alpha, direction)));
+            work.record(
+                EvaluatedTrial {
+                    step: alpha,
+                    param: trial,
+                    cost: phi,
+                    gradient: g_trial,
+                },
+                usable,
+            );
+
             // Slope flipped sign → minimum is in (alpha, alpha_prev). Note
             // the swapped argument order so `alpha_lo < alpha_hi` is *not*
             // assumed inside zoom (matches N&W).
             if phi_prime >= F::zero() {
-                gradient_buffer = Some(g_trial);
                 return self.zoom(
                     context,
-                    phi0,
                     phi0_prime,
-                    alpha,
-                    phi,
+                    (alpha, phi),
                     alpha_prev,
-                    &mut gradient_buffer,
-                    trial,
+                    work,
                     fused,
                 );
             }
 
             alpha_prev = alpha;
             phi_prev = phi;
-            // Expansion: double, capped at alpha_max. Once we're at the
-            // cap, the next iteration's φ check will end up in zoom anyway.
+            // Expansion: double, capped at alpha_max.
             let next_alpha = (alpha * two).min(self.alpha_max);
             if next_alpha == alpha {
-                // Cannot expand further. Best we can do is return the current
-                // α: Armijo is satisfied here even if curvature isn't.
-                return Ok(LineSearchResult::with_evaluation(
-                    alpha, trial, phi, g_trial,
-                ));
+                break;
             }
-            gradient_buffer = Some(g_trial);
             alpha = next_alpha;
         }
 
-        // Bracketing exhausted without locating a Wolfe step; return the
-        // last α (Armijo held there). Caller (BFGS) treats this like any
-        // other α: the curvature condition guard will detect the failure
-        // and skip the H update if needed.
-        // Expansion may have advanced alpha past the last evaluated trial.
-        // Do not attach that trial's values to the returned step.
-        Ok(LineSearchResult::Step(alpha))
+        Ok(work.accept_fallback())
     }
 
     /// Zoom on bracket `(alpha_lo, alpha_hi)` with `φ(alpha_lo) = phi_lo`.
     /// `alpha_hi` may be either side of `alpha_lo`; the algorithm only
     /// requires that the bracket contains a Wolfe-satisfying step.
-    #[allow(clippy::too_many_arguments)]
     fn zoom<P, V>(
         &self,
         context: &mut LineSearchContext<'_, P, V, F>,
-        phi0: F,
         phi0_prime: F,
-        mut alpha_lo: F,
-        mut phi_lo: F,
+        (mut alpha_lo, mut phi_lo): (F, F),
         mut alpha_hi: F,
-        gradient_buffer: &mut Option<V>,
-        mut trial: V,
+        mut work: TrialWorkspace<V, F>,
         fused: bool,
     ) -> Result<LineSearchResult<V, F>, P::Error>
     where
@@ -364,32 +362,34 @@ impl<F: Scalar> Wolfe<F> {
     {
         let param = context.param;
         let direction = context.direction;
+        let phi0 = context.cost;
         let half = F::from_f64(0.5).unwrap();
         for _ in 0..self.max_iter {
             // Bisection. Cubic-safeguarded interpolation would converge
             // faster but is brittle; bisection always halves the bracket.
             let alpha_j = half * (alpha_lo + alpha_hi);
 
-            trial.clone_from(param);
-            trial.scaled_add(alpha_j, direction);
+            let trial = work.trial_param(param, alpha_j, direction);
             if !context.allows_trial(alpha_j, &trial) {
                 return Ok(LineSearchResult::Failed);
             }
             let (phi_j, fused_gradient) = if fused {
-                let (phi, g) = context.problem.cost_and_gradient_reusing(
-                    &trial,
-                    gradient_buffer.take(),
-                )?;
+                let (phi, g) = context
+                    .problem
+                    .cost_and_gradient_reusing(&trial, work.gradient.take())?;
                 (phi, Some(g))
             } else {
                 (context.problem.cost(&trial)?, None)
             };
 
-            if phi_j > phi0 + self.c1 * alpha_j * phi0_prime || phi_j >= phi_lo
+            if !(phi_j.is_finite()
+                && phi_j <= phi0 + self.c1 * alpha_j * phi0_prime)
+                || phi_j >= phi_lo
             {
                 alpha_hi = alpha_j;
+                work.param = Some(trial);
                 if fused_gradient.is_some() {
-                    *gradient_buffer = fused_gradient;
+                    work.gradient = fused_gradient;
                 }
             } else {
                 let g_j = if let Some(g) = fused_gradient {
@@ -397,7 +397,7 @@ impl<F: Scalar> Wolfe<F> {
                 } else {
                     context
                         .problem
-                        .gradient_reusing(&trial, gradient_buffer.take())?
+                        .gradient_reusing(&trial, work.gradient.take())?
                 };
                 let phi_j_prime = g_j.dot(direction);
 
@@ -406,7 +406,20 @@ impl<F: Scalar> Wolfe<F> {
                         alpha_j, trial, phi_j, g_j,
                     ));
                 }
-                *gradient_buffer = Some(g_j);
+                let usable = alpha_j.is_finite()
+                    && alpha_j > F::zero()
+                    && phi_j_prime.is_finite()
+                    && (phi_j < phi0
+                        || trial_can_move(param, alpha_j, direction));
+                work.record(
+                    EvaluatedTrial {
+                        step: alpha_j,
+                        param: trial,
+                        cost: phi_j,
+                        gradient: g_j,
+                    },
+                    usable,
+                );
 
                 if phi_j_prime * (alpha_hi - alpha_lo) >= F::zero() {
                     alpha_hi = alpha_lo;
@@ -423,9 +436,7 @@ impl<F: Scalar> Wolfe<F> {
             }
         }
 
-        // alpha_lo may be an earlier trial whose gradient buffer was reused,
-        // or the unevaluated starting point. Preserve the step-only fallback.
-        Ok(LineSearchResult::Step(alpha_lo))
+        Ok(work.accept_fallback())
     }
 }
 

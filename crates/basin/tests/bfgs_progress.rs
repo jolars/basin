@@ -399,9 +399,9 @@ fn more_thuente_rounded_trials_respect_step_and_evaluation_limits() {
     let g = ScaledQuadratic.gradient(&x).unwrap();
     let d = vec![-g[0]];
     for (cap, maxfev, evaluations, exit, step) in [
-        (1024.0, 1, 1, SearchExit::Warning, 1024.0),
-        (512.0, 1, 0, SearchExit::Warning, 0.0),
-        (1024.0, 0, 0, SearchExit::Exhausted, 0.0),
+        (1024.0, 1, 1, SearchExit::Warning, Some(1024.0)),
+        (512.0, 1, 0, SearchExit::Warning, None),
+        (1024.0, 0, 0, SearchExit::Exhausted, None),
     ] {
         for configured_cap in [false, true] {
             let mut p = basin::Problem::new(ScaledQuadratic);
@@ -419,9 +419,9 @@ fn more_thuente_rounded_trials_respect_step_and_evaluation_limits() {
                 )
                 .unwrap();
 
-            assert_eq!(result.step(), Some(step));
+            assert_eq!(result.step(), step);
             assert_eq!(search.search_exit(), Some(exit));
-            assert_eq!(search.selected_step(), Some(step));
+            assert_eq!(search.selected_step(), step);
             assert_eq!(p.counts().cost_evals, evaluations);
             assert_eq!(p.counts().gradient_evals, evaluations);
             assert_eq!(search.trial_observations().len() as u64, evaluations);
@@ -430,6 +430,7 @@ fn more_thuente_rounded_trials_respect_step_and_evaluation_limits() {
                 assert_ne!(param, x);
                 assert_eq!(search.trial_observations()[0].step, cap);
             } else {
+                assert_eq!(result, LineSearchResult::Failed);
                 assert_eq!(evaluations, 0);
             }
         }

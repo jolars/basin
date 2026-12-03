@@ -179,21 +179,11 @@ whether to adopt the conditional changes below.
 
 ### Fix before tagging
 
-- [ ] **Return a usable line-search result on exhaustion.** On
-  `f(x) = 0.5x² + 1000 min(x, 0)^4` from `x = 1`, Wolfe with
-  `alpha_init(0.75)`, curvature coefficient `0.1`, and `max_iter(1)`
-  evaluates cost `0.03125` at step `0.75`, then returns the untested step
-  `1.5`. Gradient descent accepts it and raises the cost from `0.5` to
-  `62.625`. Moré–Thuente with `maxfev(0)` can return `Step(0)`, which
-  gradient descent counts as a completed iteration at the same point.
-  Reserve `Step` for deliberate unevaluated proposals. Return an evaluated,
-  usable fallback or `Failed` on exhaustion, and preserve the positive-step
-  warning behavior needed for L-BFGS-B reference parity. Update the existing
-  Wolfe exhaustion test and cover both exits through gradient descent. See
-  [Wolfe](crates/basin/src/line_search/wolfe.rs),
-  [Moré–Thuente](crates/basin/src/line_search/more_thuente.rs), and [the
-  line-search
-  migration](web/src/guide/migrating-to-v4/index.md#line-searches).
+- [x] **Return a usable line-search result on exhaustion.** Wolfe and
+  Moré–Thuente return an evaluated fallback with sufficient decrease or report
+  `Failed`. Moré–Thuente can select positive evaluated steps on native warnings.
+  See the [gradient descent regressions](crates/basin/tests/gradient_descent_line_search_evaluations.rs)
+  and [line-search migration](web/src/guide/migrating-to-v4/index.md#line-searches).
 - [ ] **Preserve Moré–Sorensen's default curvature search.** From `[0, 0]` on
   `x⁴ - 2x² + y²`, the new trust-region gradient check stops at cost `0`
   with zero Hessian requests. Disabling the check with

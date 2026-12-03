@@ -226,27 +226,67 @@ fn faer_scalars() {
 }
 
 #[test]
-fn exhaustion_does_not_attach_another_trials_evaluation() {
-    // Expansion exhausts after evaluating alpha=.01, but returns alpha=.02.
-    // Zoom exhausts after rejecting alpha=2 and returns the starting point.
-    // A tight curvature tolerance can also exhaust zoom at a positive low
-    // endpoint, after reusing the earlier trial's gradient buffer.
-    for (initial, expected) in [(0.01, 0.02), (4.0, 0.0), (0.75, 0.375)] {
-        let mut p = Problem::new(Sphere::<Vec<f64>>::default());
-        let result = Wolfe::new()
-            .with_curvature_coefficient(0.01)
-            .alpha_init(initial)
-            .max_iter(1)
-            .search(&mut LineSearchContext::new(
-                &mut p,
-                &vec![1.0],
-                1.0,
-                &vec![2.0],
-                &vec![-2.0],
-            ))
+fn exhaustion_returns_a_matching_evaluation_or_fails() {
+    for (initial, max_iter, expected, costs, gradients) in [
+        (1.0, 0, None, 0, 0),
+        (0.01, 1, Some(0.01), 1, 1),
+        (4.0, 1, None, 2, 0),
+        (0.75, 1, Some(0.375), 2, 2),
+        // Zoom rejects its last probe and selects the earlier evaluation.
+        (0.625, 1, Some(0.625), 2, 1),
+        (0.3125, 2, Some(0.46875), 4, 3),
+    ] {
+        for fused in [false, true] {
+            let mut p = Problem::new(Sphere::<Vec<f64>>::default());
+            let mut search = Wolfe::new()
+                .with_curvature_coefficient(0.01)
+                .alpha_init(initial)
+                .max_iter(max_iter);
+            let (x, g, d) = (vec![1.0], vec![2.0], vec![-2.0]);
+            let mut context = LineSearchContext::new(&mut p, &x, 1.0, &g, &d);
+            let result = if fused {
+                search.with_fused_evaluations().search(&mut context)
+            } else {
+                search.search(&mut context)
+            }
             .unwrap();
-        assert!(matches!(result, LineSearchResult::Step(a) if a == expected));
+
+            let expected = expected.map_or(LineSearchResult::Failed, |step| {
+                let x = 1.0 - 2.0 * step;
+                LineSearchResult::with_evaluation(
+                    step,
+                    vec![x],
+                    x * x,
+                    vec![2.0 * x],
+                )
+            });
+            assert_eq!(result, expected);
+            assert_eq!(p.counts().cost_evals, costs);
+            assert_eq!(
+                p.counts().gradient_evals,
+                if fused { costs } else { gradients }
+            );
+        }
     }
+}
+
+#[test]
+fn exhaustion_rejects_a_trial_rounded_to_the_origin() {
+    let mut p = Problem::new(Sphere::<Vec<f64>>::default());
+    let result = Wolfe::new()
+        .max_iter(1)
+        .search(&mut LineSearchContext::new(
+            &mut p,
+            &vec![1.0],
+            1.0,
+            &vec![2.0],
+            &vec![-f64::EPSILON / 8.0],
+        ))
+        .unwrap();
+
+    assert_eq!(result, LineSearchResult::Failed);
+    assert_eq!(p.counts().cost_evals, 1);
+    assert_eq!(p.counts().gradient_evals, 1);
 }
 
 #[test]

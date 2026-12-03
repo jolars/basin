@@ -50,8 +50,8 @@ use crate::core::problem::{CostFunction, EvalCounts, Gradient, Problem};
 pub enum LineSearchResult<V, F: Scalar = f64> {
     /// Select a step for the caller to evaluate.
     ///
-    /// Fixed-step strategies and fallbacks can use this variant. A zero
-    /// step carries no convergence information.
+    /// Use this variant for a deliberate unevaluated proposal, such as a
+    /// fixed step. A zero step carries no convergence information.
     Step(F),
     /// A selected trial with its actual parameter and objective value.
     ///
@@ -101,6 +101,89 @@ impl<V, F: Scalar> LineSearchResult<V, F> {
             cost,
             gradient: Some(gradient),
         }
+    }
+}
+
+struct EvaluatedTrial<V, F> {
+    step: F,
+    param: V,
+    cost: F,
+    gradient: V,
+}
+
+impl<V, F: Scalar> EvaluatedTrial<V, F> {
+    fn accept(self) -> LineSearchResult<V, F> {
+        LineSearchResult::with_evaluation(
+            self.step,
+            self.param,
+            self.cost,
+            self.gradient,
+        )
+    }
+}
+
+// Only equal-cost fallbacks need a separate check for rounded-away movement.
+fn trial_can_move<V: ScaledAdd<F> + Clone, F: Scalar>(
+    param: &V,
+    step: F,
+    direction: &V,
+) -> bool {
+    use crate::core::math::ScaledAddOutcome::{Changed, Unknown};
+
+    matches!(
+        param.clone().scaled_add_trial(step, direction),
+        Changed | Unknown
+    )
+}
+
+// Keep one evaluated fallback and recycle the remaining storage for probes.
+struct TrialWorkspace<V, F> {
+    param: Option<V>,
+    gradient: Option<V>,
+    fallback: Option<EvaluatedTrial<V, F>>,
+}
+
+impl<V, F: Scalar> TrialWorkspace<V, F> {
+    fn new() -> Self {
+        Self {
+            param: None,
+            gradient: None,
+            fallback: None,
+        }
+    }
+
+    fn trial_param(&mut self, param: &V, step: F, direction: &V) -> V
+    where
+        V: ScaledAdd<F> + Clone,
+    {
+        match self.param.take() {
+            Some(mut trial) => {
+                trial.assign_scaled_add(param, step, direction);
+                trial
+            }
+            None => {
+                let mut trial = param.clone();
+                trial.scaled_add(step, direction);
+                trial
+            }
+        }
+    }
+
+    fn record(&mut self, trial: EvaluatedTrial<V, F>, retain: bool) {
+        let reusable = if retain {
+            self.fallback.replace(trial)
+        } else {
+            Some(trial)
+        };
+        if let Some(trial) = reusable {
+            self.param = Some(trial.param);
+            self.gradient = Some(trial.gradient);
+        }
+    }
+
+    fn accept_fallback(self) -> LineSearchResult<V, F> {
+        self.fallback
+            .map_or(LineSearchResult::Failed, EvaluatedTrial::accept)
     }
 }
 
@@ -429,8 +512,8 @@ where
 /// when curvature cannot be satisfied there.
 ///
 /// Evaluation requests are counted on [`Problem`], including failed
-/// callbacks. Pass the original callback error through as `Err` and use
-/// [`LineSearchResult::Failed`] for an exhausted search.
+/// callbacks. Pass the original callback error through as `Err`. On
+/// exhaustion, return a usable evaluated trial or [`LineSearchResult::Failed`].
 pub trait LineSearch<P, V, F: Scalar = f64> {
     /// Hard-abort error type, normally the problem's error.
     type Error;
