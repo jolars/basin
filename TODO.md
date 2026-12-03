@@ -569,7 +569,8 @@ epsilon:
     `xGESDD` call under the existing `nalgebra-lapack` feature.
   - [ ] **ndarray.** Evaluate an opt-in LAPACK SVD alongside the portable path
     used by `ndarray` and `ndarray-blas`.
-  - [ ] **faer.** Benchmark `Mat::thin_svd` on the augmented Jacobian.
+  - [x] **faer.** Benchmarked `Mat::thin_svd` and enabled it for augmented
+    models with at least four free coordinates.
 - [ ] **Evaluate MossA's reflective least-squares optimizations.** Benchmark QR
   compression for tall Jacobians and the other vendored optimizations
   against stock Basin. Use the measured mixture and velocity calibration

@@ -492,6 +492,16 @@ pub trait SquareMatrixFromFn<F: super::Scalar = f64>: Sized {
 pub trait MatrixIndex<F = f64>: MatrixShape {
     /// Read entry `(row, col)`.
     fn matrix_entry(&self, row: usize, col: usize) -> F;
+
+    // Built-in backends can accelerate the SVD of TRF's packed model.
+    // The default keeps the portable factorization available to any matrix.
+    #[doc(hidden)]
+    fn thin_svd_kernel() -> Option<super::dense_svd::ThinSvdKernel<F>>
+    where
+        Self: Sized,
+    {
+        None
+    }
 }
 
 /// Multiply each matrix row by the corresponding entry in `factors`.

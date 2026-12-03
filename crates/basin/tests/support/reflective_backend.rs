@@ -35,12 +35,12 @@ impl<V, F: Scalar> CostFunction for Fit<V, F> {
         panic!("residual-only solver")
     }
 }
-impl<V: VectorIndex<F>, F: Scalar> Residual for Fit<V, F> {
+impl<V: VectorIndex<F> + VectorLen, F: Scalar> Residual for Fit<V, F> {
     type Param = V;
     type Output = V;
     type Error = Infallible;
     fn residual(&self, x: &V) -> Result<V, Infallible> {
-        for i in 0..3 {
+        for i in 0..self.lower.vec_len() {
             assert!(
                 x.get_scalar(i) >= self.lower.get_scalar(i)
                     && x.get_scalar(i) <= self.upper.get_scalar(i)
@@ -54,25 +54,27 @@ impl<V: VectorIndex<F>, F: Scalar> Residual for Fit<V, F> {
                 x.get_scalar(0) - F::one(),
                 x.get_scalar(1) - num(3.0),
                 x.get_scalar(2) + num(2.0),
+                x.get_scalar(3),
+                x.get_scalar(4),
             ]
         };
         Ok((self.make)(&r))
     }
 }
-impl<V: VectorIndex<F> + DenseMatrixFromFn<F>, F: Scalar> Jacobian
+impl<V: VectorIndex<F> + VectorLen + DenseMatrixFromFn<F>, F: Scalar> Jacobian
     for Fit<V, F>
 {
     type Jacobian = V::Matrix;
     fn jacobian(&self, _: &V) -> Result<V::Matrix, Infallible> {
         Ok(V::dense_from_fn(
-            if self.deficient { 2 } else { 3 },
-            3,
+            if self.deficient { 2 } else { 5 },
+            5,
             |i, j| {
                 if self.deficient {
-                    if j == 0 {
-                        F::zero()
-                    } else {
+                    if j == 1 || j == 2 {
                         F::from_usize(i + 1).unwrap()
+                    } else {
+                        F::zero()
                     }
                 } else if i == j {
                     F::one()
@@ -95,10 +97,23 @@ where
     V::Matrix: MatrixIndex<F>,
 {
     for deficient in [false, true] {
+        // Four free coordinates exercise faer's native SVD when enabled.
         let problem = Fit {
             make,
-            lower: make(&[num(0.5), num(-10.0), F::neg_infinity()]),
-            upper: make(&[num(0.5), F::one(), F::infinity()]),
+            lower: make(&[
+                num(0.5),
+                num(-10.0),
+                F::neg_infinity(),
+                F::neg_infinity(),
+                F::neg_infinity(),
+            ]),
+            upper: make(&[
+                num(0.5),
+                F::one(),
+                F::infinity(),
+                F::infinity(),
+                F::infinity(),
+            ]),
             deficient,
         };
         let tol: F = if F::epsilon() > num(1e-10) {
@@ -110,7 +125,7 @@ where
             problem,
             TrustRegionReflective::<F>::new()
                 .with_absolute_scaled_gradient_tolerance(tol),
-            make(&[F::zero(); 3]),
+            make(&[F::zero(); 5]),
         )
         .max_iter(200)
         .run_with_solver()

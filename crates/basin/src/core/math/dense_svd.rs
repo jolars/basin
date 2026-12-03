@@ -1,6 +1,6 @@
-//! Portable one-sided cyclic Jacobi SVD for small dense least-squares models.
+//! Thin SVD for dense least-squares models, with a portable Jacobi kernel.
 //!
-//! Orthogonalize columns directly instead of squaring their condition number.
+//! The Jacobi kernel orthogonalizes columns directly to preserve conditioning.
 //! See Drmač, "Implementation of Jacobi rotations for accurate singular value
 //! computation in floating point arithmetic", SIAM J. Sci. Comput. 18 (1997),
 //! 1200–1222, <https://doi.org/10.1137/S1064827594265095>, and LAPACK's DGESVJ.
@@ -12,8 +12,11 @@ pub(crate) fn norm<F: Scalar>(values: &[F]) -> F {
     values.iter().fold(F::zero(), |s, &x| s.hypot(x))
 }
 
+// Backends receive a finite, globally scaled matrix in row-major order.
+pub type ThinSvdKernel<F> = fn(usize, usize, &[F]) -> Option<DenseSvd<F>>;
+
 #[derive(Clone, Debug)]
-pub(crate) struct DenseSvd<F> {
+pub struct DenseSvd<F> {
     pub(crate) singular: Vec<F>,
     u: Vec<F>,
     v: Vec<F>,
@@ -21,12 +24,12 @@ pub(crate) struct DenseSvd<F> {
 }
 
 impl<F: Scalar> DenseSvd<F> {
-    /// Input and factors use row-major storage; zero singular vectors in U
-    /// remain zero because least-squares solves never use their coefficients.
+    /// Input and factors use row-major storage.
     pub(crate) fn factor(
         rows: usize,
         cols: usize,
         mut a: Vec<F>,
+        native: Option<ThinSvdKernel<F>>,
     ) -> Option<Self> {
         assert!(rows >= cols && cols > 0);
         assert_eq!(a.len(), rows * cols);
@@ -34,11 +37,25 @@ impl<F: Scalar> DenseSvd<F> {
             return None;
         }
         let scale = a.iter().fold(F::zero(), |s, x| s.max(x.abs()));
-        if scale > F::zero() {
+        let factored = if scale > F::zero() {
             for x in &mut a {
                 *x = *x / scale;
             }
+            native.and_then(|factor| factor(rows, cols, &a))
+        } else {
+            None
+        };
+        let mut svd = factored.or_else(|| Self::jacobi(rows, cols, a))?;
+        for value in &mut svd.singular {
+            *value = *value * scale;
+            if !value.is_finite() {
+                return None;
+            }
         }
+        Some(svd)
+    }
+
+    fn jacobi(rows: usize, cols: usize, mut a: Vec<F>) -> Option<Self> {
         let mut v = vec![F::zero(); cols * cols];
         for i in 0..cols {
             v[i * cols + i] = F::one();
@@ -114,17 +131,30 @@ impl<F: Scalar> DenseSvd<F> {
                     a[i * cols + j] = a[i * cols + j] / length;
                 }
             }
-            singular[j] = length * scale;
+            singular[j] = length;
         }
-        if singular.iter().any(|x| !x.is_finite()) {
-            return None;
-        }
-        Some(Self {
-            singular,
-            u: a,
-            v,
-            rows,
-        })
+        Self::from_factors(rows, singular, a, v)
+    }
+
+    pub(crate) fn from_factors(
+        rows: usize,
+        singular: Vec<F>,
+        u: Vec<F>,
+        v: Vec<F>,
+    ) -> Option<Self> {
+        debug_assert_eq!(u.len(), rows * singular.len());
+        debug_assert_eq!(v.len(), singular.len() * singular.len());
+        singular
+            .iter()
+            .chain(&u)
+            .chain(&v)
+            .all(|x| x.is_finite())
+            .then_some(Self {
+                singular,
+                u,
+                v,
+                rows,
+            })
     }
 
     /// Minimum-norm interior step or a boundary step from a safeguarded
@@ -250,6 +280,10 @@ impl<F: Scalar> DenseSvd<F> {
 mod tests {
     use super::*;
 
+    fn factor(rows: usize, cols: usize, a: Vec<f64>) -> Option<DenseSvd<f64>> {
+        DenseSvd::factor(rows, cols, a, None)
+    }
+
     #[test]
     fn larger_deficient_models_reconstruct_and_solve() {
         for n in 2..12 {
@@ -262,7 +296,7 @@ mod tests {
                     })
                 })
                 .collect();
-            let svd = DenseSvd::factor(m, n, a.clone())
+            let svd = factor(m, n, a.clone())
                 .expect("rank-deficient SVD must converge");
             let rhs: Vec<f64> =
                 a.chunks(n).map(|row| -row.iter().sum::<f64>()).collect();
@@ -292,7 +326,7 @@ mod tests {
             vec![1.0, 1.0, 0.0, 1e-10, 0.0, 0.0],
             vec![1e150, 1e150, 0.0, 1e140, 0.0, 0.0],
         ] {
-            let svd = DenseSvd::factor(3, 2, a.clone()).unwrap();
+            let svd = factor(3, 2, a.clone()).unwrap();
             let scale = a[0];
             for i in 0..3 {
                 for j in 0..2 {
@@ -325,15 +359,13 @@ mod tests {
 
     #[test]
     fn rank_deficient_minimum_norm_and_boundary_kkt() {
-        let svd =
-            DenseSvd::<f64>::factor(2, 2, vec![1.0, 1.0, 2.0, 2.0]).unwrap();
+        let svd = factor(2, 2, vec![1.0, 1.0, 2.0, 2.0]).unwrap();
         let p = svd.trust_step(&[-1.0, -2.0], 10.0, None, 50).unwrap();
         assert!((p[0] - 0.5).abs() < 1e-14 && (p[1] - 0.5).abs() < 1e-14);
         let p = svd.trust_step(&[-1.0, -2.0], 0.1, None, 50).unwrap();
         assert!((norm(&p) - 0.1).abs() < 1e-14);
         assert!((p[0] - p[1]).abs() < 1e-14);
-        let svd =
-            DenseSvd::<f64>::factor(2, 2, vec![1.0, 0.0, 0.0, 3.0]).unwrap();
+        let svd = factor(2, 2, vec![1.0, 0.0, 0.0, 3.0]).unwrap();
         let p = svd.trust_step(&[1.0, 1.0], 0.2, None, 50).unwrap();
         let alpha = (-1.0 - p[0]) / p[0];
         assert!(alpha > 0.0);
@@ -345,7 +377,7 @@ mod tests {
         for small in [1e-4_f64, 1e-8, 1e-10, 1e-14] {
             for deficient in [false, true] {
                 let last = if deficient { 0.0 } else { 1.0 };
-                let svd = DenseSvd::factor(
+                let svd = factor(
                     3,
                     3,
                     vec![1.0, 0.0, 0.0, 0.0, small, 0.0, 0.0, 0.0, last],
@@ -369,7 +401,7 @@ mod tests {
 
     #[test]
     fn large_secular_roots_reach_the_boundary() {
-        let svd = DenseSvd::factor(1, 1, vec![1.0_f64]).unwrap();
+        let svd = factor(1, 1, vec![1.0]).unwrap();
         for (rhs, radius) in [(-1e100, 1.0), (-1.0, 1e-100)] {
             let p = svd.trust_step(&[rhs], radius, None, 50).unwrap();
             assert!((p[0] / radius - 1.0).abs() < 1e-14);
@@ -378,13 +410,13 @@ mod tests {
 
     #[test]
     fn zero_nonfinite_and_exhaustion() {
-        let svd = DenseSvd::factor(2, 2, vec![0.0; 4]).unwrap();
+        let svd = factor(2, 2, vec![0.0; 4]).unwrap();
         assert_eq!(
             svd.trust_step(&[1.0, 1.0], 1.0, None, 50).unwrap(),
             vec![0.0; 2]
         );
-        assert!(DenseSvd::factor(1, 1, vec![f64::NAN]).is_none());
-        let svd = DenseSvd::factor(2, 2, vec![1.0, 0.0, 0.0, 3.0]).unwrap();
+        assert!(factor(1, 1, vec![f64::NAN]).is_none());
+        let svd = factor(2, 2, vec![1.0, 0.0, 0.0, 3.0]).unwrap();
         assert!(svd.trust_step(&[1.0, 1.0], 0.001, None, 1).is_none());
     }
 }

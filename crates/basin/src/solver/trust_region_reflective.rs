@@ -45,8 +45,11 @@ use step::{Model, interior, number, update_radius};
 /// `min_h g_hᵀh + ½‖J diag(d) h‖² + ½∑ c[i] h[i]²`, `‖h‖ ≤ radius`,
 /// where `g_h = d ⊙ g` and the original step is `d ⊙ h`.
 ///
-/// A pure-Rust one-sided Jacobi SVD factors `[J diag(d); diag(sqrt(c))]`
-/// directly. Singular directions below the relative rank cutoff are omitted.
+/// A thin SVD factors `[J diag(d); diag(sqrt(c))]` directly. Faer matrices
+/// with at least four free coordinates use faer's thin SVD. The portable
+/// one-sided Jacobi SVD handles other models and retries failed faer
+/// factorizations, with a limit of 100 sweeps. Singular directions below the
+/// relative rank cutoff are omitted.
 /// The minimum-norm Gauss–Newton step is used when it fits; otherwise a
 /// safeguarded secular solve places the step on the trust-region boundary
 /// (relative radius accuracy `0.01`). The factorization is reused on rejection.
@@ -77,7 +80,7 @@ use step::{Model, interior, number, update_radius};
 /// non-finite initial parameters, and invalid settings panic.
 ///
 /// Non-finite trial residuals cause rejection and radius contraction. Invalid
-/// initial evaluations or derivatives, failed factorizations (100 Jacobi sweeps),
+/// initial evaluations or derivatives, failed factorizations,
 /// exhausted inner attempts, or other numerical breakdowns report
 /// [`crate::TerminationCode::SolverFailed`]. After a finite equal-cost rejection,
 /// a contracted trial that changes no parameter in floating-point arithmetic
@@ -132,8 +135,9 @@ use step::{Model, interior, number, update_radius};
 ///
 /// `Vec<F>`/`DenseMatrix<F>`, nalgebra `DVector<F>`/`DMatrix<F>`, ndarray
 /// `Array1<F>`/`Array2<F>`, and faer `Col<F>`/`Mat<F>`, for `f32` and `f64`.
-/// All share the pure-Rust dense kernel through [`MatrixIndex`]; BLAS/LAPACK
-/// and optional backend features are unnecessary for the default `Vec` path.
+/// All use [`MatrixIndex`] to read the Jacobian. Faer's thin SVD is available
+/// under each supported faer version feature. The default `Vec` path uses
+/// the portable Jacobi SVD without optional features.
 /// Sparse Jacobians are not supported. Custom dense types can implement
 /// `MatrixIndex`, `VectorIndex`, and `VectorLen`.
 /// Robust objectives additionally require [`ScaleRowsInPlace`] on custom
@@ -778,7 +782,9 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         for i in 0..n {
             augmented[(m + i) * n + i] = model.c[i].sqrt();
         }
-        let Some(svd) = DenseSvd::factor(m + n, n, augmented) else {
+        let Some(svd) =
+            DenseSvd::factor(m + n, n, augmented, M::thin_svd_kernel())
+        else {
             if let Some(trace) = &mut self.trace {
                 let index = trace.event(
                     state.current_record().unwrap().cost.unwrap(),

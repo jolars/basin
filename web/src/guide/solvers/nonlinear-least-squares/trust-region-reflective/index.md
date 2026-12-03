@@ -34,11 +34,11 @@ not ensure a global minimum.
 ## How it works
 
 The solver scales free coordinates by their distance to the relevant bound and
-adds a nonnegative curvature correction to the linear residual model. A
-pure-Rust one-sided Jacobi SVD factors the augmented model directly, without
-forming normal equations. Singular directions below the rank cutoff are omitted.
-The minimum-norm Gauss–Newton step is used when it fits inside the radius;
-otherwise a safeguarded secular solve limits its length.
+adds a nonnegative curvature correction to the linear residual model. It
+factors the augmented model directly with a thin SVD and omits singular
+directions below the rank cutoff. The minimum-norm Gauss–Newton step is used
+when it fits inside the radius. Otherwise, a safeguarded secular solve limits
+its length.
 
 When a proposed step meets a bound, the solver compares a truncated step, a
 first-boundary reflection, and a scaled-gradient step. It accepts finite
