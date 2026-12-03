@@ -285,16 +285,10 @@ whether to adopt the conditional changes below.
   matrix association. Test that a custom vector near stationarity stops at
   iteration zero. See [BFGS](crates/basin/src/solver/bfgs.rs) and
   [DenseBackend](crates/basin/src/core/math/linalg.rs).
-- [ ] **Make borrowing a problem straightforward.** EGObox, Sojourn, Stochastic
-  RS, and Basin's benchmark crate implement problem traits directly for
-  references to reuse a problem. Calling
-  `Executor::from_start(&problem, ...)` fails if only the owned type
-  implements the traits. Choose blanket reference forwarding in 4.0 or an
-  additive borrowing adapter. Blanket impls can overlap downstream impls for
-  the owned type and its reference. Preserve fused, in-place, and constraint
-  callbacks through whichever route is selected. See the [EGObox reference
-  impls](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L197-L235)
-  and [Basin benchmark](crates/competitor-bench/src/lbfgsb.rs).
+- [x] **Make borrowing a problem straightforward.** Shared references forward
+  problem traits, including fused and in-place callbacks and typed constraints.
+  See the [migration guide](web/src/guide/migrating-to-v4/index.md#borrowing-a-problem)
+  for overlapping downstream implementations.
 - [ ] **Support scoped hooks and solver-aware borrowed stops.** Even
   `LocalHooks` requires `'static`, so collecting a built-in history after a
   solve uses a shared wrapper. Support borrowing a local history or closure

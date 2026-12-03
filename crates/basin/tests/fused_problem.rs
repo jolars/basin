@@ -173,7 +173,7 @@ impl Gradient for Counted {
 }
 
 #[test]
-fn solver_calls_fused_override() {
+fn solver_calls_borrowed_fused_override() {
     let counter = Rc::new(Cell::new(0_usize));
     let problem = Counted {
         fused_calls: counter.clone(),
@@ -181,7 +181,7 @@ fn solver_calls_fused_override() {
     let solver = GradientDescent::new(0.1);
     let state = FirstOrderState::new(vec![1.0, 1.0]);
     let result = Executor::new(
-        problem,
+        &problem,
         (solver).with_absolute_gradient_tolerance(1e-10),
         state,
     )

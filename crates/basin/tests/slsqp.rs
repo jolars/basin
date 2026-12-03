@@ -77,11 +77,12 @@ impl basin::ConstraintJacobian for EqualityQuadratic {
 }
 
 #[test]
-fn analytic_equality_solution_and_records() {
-    let result = Executor::new(
-        EqualityQuadratic,
+fn borrowed_problem_solves_nonlinear_equality() {
+    let problem = EqualityQuadratic;
+    let result = Executor::from_start(
+        &problem,
         Slsqp::new().with_absolute_accuracy_tolerance(1e-10),
-        SelectedFirstOrderState::new(vec![3.0, -1.0]),
+        vec![3.0, -1.0],
     )
     .require_evaluated_state()
     .max_iter(100)

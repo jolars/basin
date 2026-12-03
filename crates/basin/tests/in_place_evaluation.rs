@@ -371,7 +371,7 @@ where
         for len in [0, 1, 2, 4] {
             let mut v = vector(&vec![F::nan(); len]);
             let mut m = V::dense_from_fn(len, len, |_, _| F::nan());
-            check_dispatch(Problem::new(make(fail)), &x, &mut v, &mut m, fail);
+            check_dispatch(Problem::new(&make(fail)), &x, &mut v, &mut m, fail);
             let p = Constrained::new(
                 make(fail),
                 ConstraintSet::new().with_bounds(BoxBounds::new(

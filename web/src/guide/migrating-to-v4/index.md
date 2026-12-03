@@ -428,6 +428,18 @@ Threaded batches require a shareable problem and parameters, and sendable
 outputs and errors. A serial batch can use local callbacks and errors even when
 another dependency enables `parallel`.
 
+## Borrowing a problem
+
+Pass `&problem` to an executor or problem adapter to reuse a problem across
+solves. For example, `Executor::from_start(&problem, solver, x0)` uses the
+callbacks and constraints declared by the problem type.
+
+If you implemented the same Basin trait for both `P` and `&P`, remove the
+reference implementation when it duplicates the one on `P`. To preserve
+different callbacks or constraints, move the reference implementation to a
+separate wrapper around `&P`. Implementations defined only on a reference
+can continue to serve callers that pass that reference.
+
 ## Threaded finite differences
 
 `FiniteDiff`, `BoundedFiniteDiff`, and `DerivativeChecker` evaluate probes on
@@ -453,9 +465,8 @@ let finite_diff = FiniteDiff::new(problem)
 let gradient = finite_diff.gradient(&point)?;
 ```
 
-Omit `.with_step(step)` to use adaptive steps. Construct the adapter where you
-own the problem, or wrap a borrowed problem in a type that forwards its
-callbacks. For Jacobians and Hessians, use `.jacobian_method(...)` with
+Omit `.with_step(step)` to use adaptive steps. Use `FiniteDiff::new(&problem)`
+to borrow the problem. For Jacobians and Hessians, use `.jacobian_method(...)` with
 `Jacobian::jacobian` or `.hessian_method(...)` with `Hessian::hessian`.
 
 In explicit type annotations, use

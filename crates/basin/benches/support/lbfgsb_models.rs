@@ -252,29 +252,3 @@ where
         }
     }
 }
-
-impl<V, F: Scalar> Constraints for &Quadratic<V, F> {
-    type Set = ConstraintSet<BoxBounds<V>>;
-    fn constraints(
-        &self,
-    ) -> <Self::Set as basin::ConstraintDescription>::Borrowed<'_> {
-        (**self).constraints()
-    }
-}
-impl<V: AsFloatSlice<F>, F: Scalar> CostFunction for &Quadratic<V, F> {
-    type Param = V;
-    type Output = F;
-    type Error = Infallible;
-    fn cost(&self, x: &V) -> Result<F, Infallible> {
-        (**self).cost(x)
-    }
-}
-impl<V: AsFloatSliceMut<F> + Clone, F: Scalar> Gradient for &Quadratic<V, F> {
-    type Gradient = V;
-    fn gradient(&self, x: &V) -> Result<V, Infallible> {
-        (**self).gradient(x)
-    }
-    fn gradient_into(&self, x: &V, out: &mut V) -> Result<(), Infallible> {
-        (**self).gradient_into(x, out)
-    }
-}

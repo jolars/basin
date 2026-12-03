@@ -31,6 +31,22 @@ pub trait SamplingBounds: CostFunction {
     }
 }
 
+impl<P: SamplingBounds + ?Sized> SamplingBounds for &P {
+    fn sampling_bounds(
+        &self,
+    ) -> Result<(&Self::Param, &Self::Param), ConstraintError> {
+        <P as SamplingBounds>::sampling_bounds(*self)
+    }
+
+    fn sampling_lower(&self) -> &Self::Param {
+        <P as SamplingBounds>::sampling_lower(*self)
+    }
+
+    fn sampling_upper(&self) -> &Self::Param {
+        <P as SamplingBounds>::sampling_upper(*self)
+    }
+}
+
 /// Explicitly reinterpret a box-constrained objective's bounds as a sampling domain.
 ///
 /// The objective and its derivatives are unchanged. Mathematical bounds are

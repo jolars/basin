@@ -3,6 +3,10 @@
 //! [`CostFunction`] *and* [`Gradient`]; Nelder-Mead only needs
 //! [`CostFunction`]).
 //!
+//! Shared references forward the underlying problem traits, including fused
+//! and in-place callbacks. Pass `&problem` to an executor to reuse the same
+//! problem across solves.
+//!
 //! # Reusing evaluation outputs
 //!
 //! [`Problem`] provides counted `_into` counterparts for the derivative and
@@ -45,6 +49,7 @@
 //! so the happy path stays zero-cost.
 
 pub mod buffers;
+mod reference;
 pub use buffers::EvaluationBuffers;
 
 /// Scalar-valued objective `f(x): Param → Output`. The smallest

@@ -85,3 +85,16 @@ pub trait ConstraintJacobian {
         x: &Self::Param,
     ) -> Result<Self::Jacobian, ConstraintSolveError<Self::Error>>;
 }
+
+impl<P: ConstraintJacobian + ?Sized> ConstraintJacobian for &P {
+    type Param = P::Param;
+    type Jacobian = P::Jacobian;
+    type Error = P::Error;
+
+    fn constraint_jacobian(
+        &self,
+        x: &Self::Param,
+    ) -> Result<Self::Jacobian, ConstraintSolveError<Self::Error>> {
+        <P as ConstraintJacobian>::constraint_jacobian(*self, x)
+    }
+}

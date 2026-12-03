@@ -103,7 +103,7 @@ impl Workload {
     }
 }
 
-impl basin::Constraints for &Workload {
+impl basin::Constraints for Workload {
     type Set = basin::ConstraintSet<basin::BoxBounds<Vec<f64>>>;
     fn constraints(
         &self,
@@ -115,7 +115,7 @@ impl basin::Constraints for &Workload {
     }
 }
 
-impl CostFunction for &Workload {
+impl CostFunction for Workload {
     type Param = Vec<f64>;
     type Output = f64;
     type Error = Infallible;
@@ -124,7 +124,7 @@ impl CostFunction for &Workload {
     }
 }
 
-impl Gradient for &Workload {
+impl Gradient for Workload {
     type Gradient = Vec<f64>;
     fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
         Ok(self.cost_and_gradient(x)?.1)

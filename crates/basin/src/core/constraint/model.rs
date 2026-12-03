@@ -26,6 +26,16 @@ pub trait Constraints {
     -> <Self::Set as ConstraintDescription>::Borrowed<'_>;
 }
 
+impl<P: Constraints + ?Sized> Constraints for &P {
+    type Set = P::Set;
+
+    fn constraints(
+        &self,
+    ) -> <Self::Set as ConstraintDescription>::Borrowed<'_> {
+        <P as Constraints>::constraints(*self)
+    }
+}
+
 mod sealed {
     pub trait Set {}
 }
@@ -498,6 +508,20 @@ pub trait NonlinearInequalityValues {
         x: &Self::Param,
     ) -> Result<Self::Values, ConstraintSolveError<Self::Error>>;
 }
+
+impl<P: NonlinearInequalityValues + ?Sized> NonlinearInequalityValues for &P {
+    type Param = P::Param;
+    type Values = P::Values;
+    type Error = P::Error;
+
+    fn nonlinear_inequalities(
+        &self,
+        x: &Self::Param,
+    ) -> Result<Self::Values, ConstraintSolveError<Self::Error>> {
+        <P as NonlinearInequalityValues>::nonlinear_inequalities(*self, x)
+    }
+}
+
 /// Values of the nonlinear equalities declared in the canonical set.
 pub trait NonlinearEqualityValues {
     /// Parameter type.
@@ -511,6 +535,19 @@ pub trait NonlinearEqualityValues {
         &self,
         x: &Self::Param,
     ) -> Result<Self::Values, ConstraintSolveError<Self::Error>>;
+}
+
+impl<P: NonlinearEqualityValues + ?Sized> NonlinearEqualityValues for &P {
+    type Param = P::Param;
+    type Values = P::Values;
+    type Error = P::Error;
+
+    fn nonlinear_equalities(
+        &self,
+        x: &Self::Param,
+    ) -> Result<Self::Values, ConstraintSolveError<Self::Error>> {
+        <P as NonlinearEqualityValues>::nonlinear_equalities(*self, x)
+    }
 }
 
 pub(crate) fn dimension(
