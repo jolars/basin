@@ -38,7 +38,7 @@ macro_rules! dense_checks {
         use basin::CountsMirror as _;
 use basin::{
             Bfgs, CostFunction, Executor, FactorizePivotedQr,
-            FirstOrderState, Gradient, Lbfgs, LinearSolveSpd, MatVec,
+            FirstOrderState, Gradient, Lbfgs, Lbfgsb, LinearSolveSpd, MatVec,
             MatrixIdentity, NormSquared, RegularizedQrSolve, ScaleInPlace,
             State};
         use std::convert::Infallible;
@@ -549,7 +549,7 @@ impl Quadratic  {
         dense_checks!(@dynamic_checks $storage, V, F, make);
         let lbfgs = Executor::new(
             boxed(problem()),
-            Lbfgs::<_, F>::with_line_search(basin::MoreThuente::<F>::new())
+            Lbfgsb::<_, F>::with_line_search(basin::MoreThuente::<F>::new())
                 .with_m_capacity(5),
             FirstOrderState::new(x.clone()),
         )
@@ -559,7 +559,7 @@ impl Quadratic  {
         assert!(lbfgs.current_record().unwrap().cost.unwrap() < 128.0 * F::EPSILON);
         let unbounded = Executor::from_start(
             problem(),
-            Lbfgs::<_, F>::new().unbounded().with_m_capacity(5),
+            Lbfgs::<_, F>::new().with_m_capacity(5),
             x.clone(),
         )
         .require_evaluated_state()

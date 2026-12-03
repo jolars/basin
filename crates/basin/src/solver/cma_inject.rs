@@ -16,7 +16,7 @@ use crate::core::state::{
 };
 use crate::core::termination::Termination;
 use crate::solver::cma_es::{CmaEs, sort_population_ascending};
-use crate::solver::lbfgs::{Bounded, Lbfgs};
+use crate::solver::lbfgs::{Lbfgsb, LimitedMemoryBfgs};
 use crate::solver::levenberg_marquardt::LevenbergMarquardt;
 use crate::solver::nelder_mead::NelderMead;
 
@@ -33,7 +33,7 @@ use crate::solver::nelder_mead::NelderMead;
 /// # Implementations
 ///
 /// Shipped impls for [`NelderMead`], [`LevenbergMarquardt`], and
-/// [`Lbfgsb`](crate::Lbfgsb). To plug in something else, either impl this trait (plus
+/// [`Lbfgsb`]. To plug in something else, either impl this trait (plus
 /// [`WarmStart`] and [`InitialState`]) on your solver, or wrap a `Solver<P, S>` in
 /// [`ClosureInner`] with an inline seeder closure (escape hatch for
 /// one-off experiments and the `AlwaysFails`-style failure-bubbling
@@ -221,10 +221,10 @@ where
 }
 
 // `WarmStart` is generic over the mode marker so both `Lbfgsb` (bounded,
-// used as a CMA inner) and `Lbfgs<V, F, Unbounded>` (used as a barrier or AL
+// used as a CMA inner) and `Lbfgs<V, F>` (used as a barrier or AL
 // inner) seed the same `FirstOrderState`. `MemeticInner` stays on the bounded
 // alias only; CMA injection pairs with the bounded variant.
-impl<Mode, S, V, F> InitialState<V> for Lbfgs<V, F, Mode, S>
+impl<Mode, S, V, F> InitialState<V> for LimitedMemoryBfgs<V, F, Mode, S>
 where
     F: Scalar,
     V: Clone,
@@ -235,14 +235,14 @@ where
     }
 }
 
-impl<Mode, S, V, F> WarmStart<V> for Lbfgs<V, F, Mode, S>
+impl<Mode, S, V, F> WarmStart<V> for LimitedMemoryBfgs<V, F, Mode, S>
 where
     F: Scalar,
     V: Clone,
 {
 }
 
-impl<S, V, F> MemeticInner<V, F> for Lbfgs<V, F, Bounded, S>
+impl<S, V, F> MemeticInner<V, F> for Lbfgsb<V, F, S>
 where
     F: Scalar,
     V: Clone,
@@ -278,7 +278,7 @@ where
 ///
 /// Generic over any `I: MemeticInner<V>`. The associated `I::State`
 /// determines the inner state shape. Shipped impls cover
-/// [`NelderMead`], [`LevenbergMarquardt`], and [`Lbfgsb`](crate::Lbfgsb). For
+/// [`NelderMead`], [`LevenbergMarquardt`], and [`Lbfgsb`]. For
 /// L-BFGS-B inner with consistent bound flow, use the bounded sibling
 /// [`BoundedCmaInject`](crate::solver::BoundedCmaInject) over
 /// [`BoundedCmaEs`](crate::solver::BoundedCmaEs).

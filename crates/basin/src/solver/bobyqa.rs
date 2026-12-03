@@ -35,7 +35,7 @@ use driver::{BobyqaWork, Transition};
 
 /// Type-state marker: box-constrained BOBYQA (the only mode). A marker keeps the
 /// door open for an unconstrained alias later without an API break, matching the
-/// `Lbfgs<V, F, Bounded>`/`NelderMead<V, F, Projected>` precedent.
+/// `Lbfgsb<V, F>`/`NelderMead<V, F, Projected>` precedent.
 pub struct Bounded;
 
 /// BOBYQA (Powell 2009): bound-constrained model-based derivative-free

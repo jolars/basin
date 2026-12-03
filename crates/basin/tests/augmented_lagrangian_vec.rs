@@ -8,7 +8,7 @@
 use basin::problems::EqualityConstrainedQuadratic;
 use basin::{
     AugmentedLagrangianMethod, Backtracking, DenseMatrix, Executor,
-    GradientDescent, Lbfgsb, NelderMead, SelectedState, TerminationCode,
+    GradientDescent, Lbfgs, NelderMead, SelectedState, TerminationCode,
 };
 
 /// `min ‖x − (2,2)‖²` s.t. `x₀ + x₁ = 2`. The unconstrained min (2,2) is
@@ -121,9 +121,7 @@ fn lbfgs_inner_converges_to_affine_projection() {
     let result = Executor::new(
         problem,
         AugmentedLagrangianMethod::with_inner_solver(
-            Lbfgsb::new()
-                .unbounded()
-                .with_absolute_gradient_tolerance(1e-8),
+            Lbfgs::new().with_absolute_gradient_tolerance(1e-8),
         ),
         SelectedState::new(initial),
     )

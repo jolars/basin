@@ -390,7 +390,7 @@ fn bfgs_and_lbfgs_match_shipped_solver_evaluations() {
     let expected = original.trace.clone();
     let baseline = basin::Executor::from_start(
         original,
-        basin::Lbfgs::new().unbounded().with_m_capacity(4),
+        basin::Lbfgs::new().with_m_capacity(4),
         vec![-1.2, 1.0],
     )
     .max_iter(12)

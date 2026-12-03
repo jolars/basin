@@ -4,7 +4,7 @@ use std::{convert::Infallible, time::Duration};
 
 use basin::{
     ConvergenceCriterion, ConvergenceTest, Lbfgs, NormInfinity, NormSquared,
-    Problem, Scalar, Solver, SolverStep, Termination, solver::lbfgs::Unbounded,
+    Problem, Scalar, Solver, SolverStep, Termination,
 };
 
 #[path = "support/stationarity.rs"]
@@ -80,7 +80,7 @@ fn bfgs_threshold<F: Scalar>() -> F {
 }
 
 struct WithRule<F: Scalar> {
-    solver: Lbfgs<Vec<F>, F, Unbounded>,
+    solver: Lbfgs<Vec<F>, F>,
     rule: Rule,
     initial_norm: Option<F>,
     previous_cost: Option<F>,
@@ -89,7 +89,7 @@ struct WithRule<F: Scalar> {
 impl<F: Scalar> WithRule<F> {
     fn new(rule: Rule) -> Self {
         Self {
-            solver: Lbfgs::new().unbounded(),
+            solver: Lbfgs::new(),
             rule,
             initial_norm: None,
             previous_cost: None,
@@ -297,7 +297,7 @@ fn diagnose<F: Scalar>(precision: &str, q: f64) {
             let run = match rule.measured_as::<F>() {
                 Rule::Baseline => &baseline,
                 Rule::Native => {
-                    comparison = trace(&case, Lbfgs::new().unbounded());
+                    comparison = trace(&case, Lbfgs::new());
                     &comparison
                 }
                 rule => {
@@ -333,7 +333,7 @@ fn diagnose<F: Scalar>(precision: &str, q: f64) {
 
 fn elapsed<F: Scalar>(case: &Case<F>, rule: Rule, solves: u32) -> Duration {
     if rule == Rule::Native {
-        batch(case, solves, || Lbfgs::new().unbounded())
+        batch(case, solves, Lbfgs::new)
     } else {
         batch(case, solves, || WithRule::new(rule))
     }

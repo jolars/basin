@@ -282,15 +282,12 @@ whether to adopt the conditional changes below.
   formats, and termination evidence. Check fused and failed callbacks and
   nested runs. See [evaluation kinds](crates/basin/src/core/problem.rs) and
   [constraint evaluation](crates/basin/src/core/constraint/evaluation.rs).
-- [ ] **Make L-BFGS and L-BFGS-B constructors explicit.** Today `Lbfgs::new()`
-  selects L-BFGS-B and callers add `.unbounded()` to get L-BFGS. Give the
-  two modes separate public entry points, for example
-  `Lbfgs::unconstrained()` and `Lbfgsb::new()`. Retire the ambiguous
-  constructor spellings with a compile-time migration. A default flip would
-  let existing bounded calls compile and silently ignore their constraints.
-  Preserve the shared implementation and check both standard and custom
-  line-search construction, the solver catalog, and the WASM consumer. See
-  [L-BFGS constructors](crates/basin/src/solver/lbfgs.rs).
+- [x] **Make L-BFGS and L-BFGS-B constructors explicit.** `Lbfgs::new()`
+  selects unconstrained L-BFGS and `Lbfgsb::new()` selects L-BFGS-B. Both
+  use the shared implementation. The [migration
+  guide](web/src/guide/migrating-to-v4/index.md#l-bfgs-and-l-bfgs-b-construction)
+  calls out 3.x bounded `Lbfgs` call sites because they can still compile
+  after upgrading and silently ignore their constraints.
 - [ ] **Hide trust-region scratch types from public annotations.** The fourth
   type argument currently describes internal storage.
   `TrustRegion<Steihaug, F, MatrixFree>` defaults to Hessian buffers and

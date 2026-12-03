@@ -1,6 +1,6 @@
 use basin::{
     BoxBounds, Constrained, ConstraintSet, CostFunction, Executor, FiniteDiff,
-    Gradient, GradientDescent, Lbfgs, NelderMead, PopulationProgress,
+    Gradient, GradientDescent, Lbfgs, Lbfgsb, NelderMead, PopulationProgress,
     ProjectedGradientDescent, RandomSearch, Scalar,
 };
 use std::convert::Infallible;
@@ -85,17 +85,13 @@ fn check<F: Scalar + Send + Sync + rand_distr::uniform::SampleUniform>() {
     check_box_point(result.param(), box_target, tolerance);
     assert_eq!(result.param()[0], box_target[0]);
 
-    let result = Executor::from_start(
-        Quadratic(target),
-        Lbfgs::new().unbounded(),
-        start,
-    )
-    .max_iter(40)
-    .run()
-    .unwrap();
+    let result = Executor::from_start(Quadratic(target), Lbfgs::new(), start)
+        .max_iter(40)
+        .run()
+        .unwrap();
     check_point(result.param(), target, tolerance);
 
-    let result = Executor::from_start(bounded(), Lbfgs::new(), start)
+    let result = Executor::from_start(bounded(), Lbfgsb::new(), start)
         .max_iter(40)
         .run()
         .unwrap();

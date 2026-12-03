@@ -11,7 +11,7 @@ Hessian. Its limited memory makes it useful when a full BFGS matrix would be too
 large.
 
 [API
-reference](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.Lbfgs.html)
+reference](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.LimitedMemoryBfgs.html)
 
   | Property    | Requirement                                                        |
   | ----------- | ------------------------------------------------------------------ |
@@ -67,8 +67,8 @@ iterations through the executor.
 
 [View `lbfgs.rs` on GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/lbfgs.rs)
 
-Call `.unbounded()` to select L-BFGS. `Lbfgs::new()` alone selects the
-box-constrained L-BFGS-B mode, also available through the `Lbfgsb` alias.
+Construct the unconstrained solver with `Lbfgs::new()`. Use `Lbfgsb::new()`
+for a problem with box bounds.
 
 ## Practical considerations
 
@@ -99,7 +99,7 @@ safeguard. It publishes the current point, objective, and gradient through
 
 The default line search is a port of MINPACK-2's `dcsrch` and `dcstep` routines.
 You can supply another strategy through
-`Lbfgs::with_line_search(search).unbounded()`. The related L-BFGS-B mode is a
+`Lbfgs::with_line_search(search)`. The related L-BFGS-B mode is a
 port of the L-BFGS-B 3.0 Fortran implementation and adds box-specific steps; it
 is a distinct algorithm from unconstrained L-BFGS.
 
@@ -107,7 +107,7 @@ Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
 `ndarray::Array1<F>`, and `faer::Col<F>`, with `F = f32` or `f64`. Parameter
 storage must be contiguous; strided ndarray views are unsupported. See the API's
 [Backends
-section](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.Lbfgs.html#backends)
+section](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.LimitedMemoryBfgs.html#backends)
 for the exact capability requirements.
 
 See the [library benchmark](../../../benchmarks/smooth-unconstrained/#l-bfgs) for this solver.

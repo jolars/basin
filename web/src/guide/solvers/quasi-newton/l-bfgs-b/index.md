@@ -11,7 +11,7 @@ accounts for the bounds so objective and gradient evaluations stay inside the
 box.
 
 [API
-reference](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.Lbfgs.html)
+reference](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.LimitedMemoryBfgs.html)
 
   | Property    | Requirement                                                        |
   | ----------- | ------------------------------------------------------------------ |
@@ -72,10 +72,9 @@ test.
 [View `lbfgsb.rs` on
 GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/lbfgsb.rs)
 
-`Lbfgsb` is the alias for the default bounded mode of `Lbfgs`. Calling
-`Lbfgs::new()` selects the same algorithm; `.unbounded()` selects unconstrained
-L-BFGS. Initialization projects this example's seed to `[-1.0, 1.0]` before the
-first objective or gradient evaluation.
+`Lbfgsb::new()` constructs the box-constrained solver. Initialization projects
+this example’s seed to `[-1.0, 1.0]` before the first objective or gradient
+evaluation.
 
 ## Choose a model and direction policy
 
@@ -230,7 +229,7 @@ checkpoints retain them.
 Bounds belong to the problem through `Constraints`, using a box-only
 `ConstraintSet<BoxBounds<V>>`. The solver validates this declaration and rejects
 unsupported constraint blocks. You can supply another strategy through
-`Lbfgs::with_line_search(search)`, but it must implement bounded steps. The
+`Lbfgsb::with_line_search(search)`, but it must implement bounded steps. The
 default line search preserves iteration-wise parity with the Fortran reference.
 
 The optional model and direction strategies adapt the signed-column model,
@@ -244,7 +243,7 @@ Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
 storage must be contiguous; strided ndarray views are unsupported. The compact
 model uses pure-Rust factorizations without a BLAS/LAPACK provider. See the
 API's [Backends
-section](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.Lbfgs.html#backends)
+section](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.LimitedMemoryBfgs.html#backends)
 for the exact capability requirements.
 
 See the [library benchmark](../../../benchmarks/constrained/#l-bfgs-b) for this

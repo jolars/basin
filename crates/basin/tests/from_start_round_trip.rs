@@ -179,18 +179,14 @@ fn nelder_mead_simplex_state() {
 
 #[test]
 fn lbfgs_unbounded_history_state() {
-    let a = Executor::from_start(problem(), Lbfgs::new().unbounded(), x0())
+    let a = Executor::from_start(problem(), Lbfgs::new(), x0())
         .max_iter(50)
         .run()
         .unwrap();
-    let b = Executor::new(
-        problem(),
-        Lbfgs::new().unbounded(),
-        FirstOrderState::new(x0()),
-    )
-    .max_iter(50)
-    .run()
-    .unwrap();
+    let b = Executor::new(problem(), Lbfgs::new(), FirstOrderState::new(x0()))
+        .max_iter(50)
+        .run()
+        .unwrap();
     assert_eq!(a.param(), b.param());
     assert_eq!(
         a.current_record().unwrap().cost.unwrap(),

@@ -168,7 +168,7 @@ impl<F: Scalar> Trace<F> {
 mod tests {
     use super::*;
     use crate::{
-        CostFunction, FirstOrderState, Gradient, Lbfgs, Problem, Solver,
+        CostFunction, FirstOrderState, Gradient, Lbfgsb, Problem, Solver,
     };
     struct Quadratic<F: Scalar> {
         lower: Vec<F>,
@@ -210,7 +210,7 @@ mod tests {
             lower: vec![f(-8.); 2],
             upper: vec![f(8.); 2],
         });
-        let mut solver = Lbfgs::new().with_trial_diagnostics(true);
+        let mut solver = Lbfgsb::new().with_trial_diagnostics(true);
         let mut s = solver
             .init(&mut p, FirstOrderState::new(vec![f(4.), f(3.)]))
             .unwrap();

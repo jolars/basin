@@ -43,7 +43,7 @@ use basin::problems::{
 };
 use basin::{
     Bfgs, CmaEs, DenseMatrix, Executor, FirstOrderState, GaussNewton,
-    GradientDescent, Lbfgsb, LevenbergMarquardt, MoreThuente, NelderMead,
+    GradientDescent, Lbfgs, LevenbergMarquardt, MoreThuente, NelderMead,
     PointState, PopulationProgress, SelectedFirstOrderState, SimplexProgress,
     Slsqp,
 };
@@ -253,7 +253,7 @@ fn bench_lbfgs(c: &mut Criterion) {
             StyblinskiTang,
             vec![0.0; n],
             n,
-            Lbfgsb::new().unbounded(),
+            Lbfgs::new(),
             FirstOrderState::new,
         );
         g.finish();

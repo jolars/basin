@@ -1,7 +1,7 @@
 //! Forward algorithm builders without creating another convergence layer.
 use super::*;
 use crate::core::run_control::{HookMode, LocalHooks, StopFactory, StoreStop};
-use crate::solver::lbfgs::Lbfgs;
+use crate::solver::lbfgs::{Lbfgs, Lbfgsb, LimitedMemoryBfgs};
 use crate::solver::*;
 use crate::{CountsMirror, FactorizePivotedQr};
 
@@ -114,58 +114,30 @@ impl<CG, CX, CC, CT, V, F: Scalar, Mode>
 }
 
 impl<CG, CX, CC, CT, V, S, F: Scalar>
-    ConfiguredSolver<
-        Lbfgs<V, F, crate::solver::lbfgs::Bounded, S>,
-        CG,
-        CX,
-        CC,
-        CT,
-    >
+    ConfiguredSolver<Lbfgsb<V, F, S>, CG, CX, CC, CT>
 {
-    forward_setting!(Lbfgs, with_absolute_projected_gradient_tolerance, value: impl Into<Option<F>>);
-    forward_setting!(Lbfgs, with_relative_cost_reduction_tolerance, value: impl Into<Option<F>>);
-    /// Configure [`unbounded`](Lbfgs::unbounded) while retaining convergence settings.
-    pub fn unbounded(
-        self,
-    ) -> ConfiguredSolver<
-        Lbfgs<V, F, crate::solver::lbfgs::Unbounded, S>,
-        CG,
-        CX,
-        CC,
-        CT,
-    > {
+    forward_setting!(Lbfgsb, with_absolute_projected_gradient_tolerance, value: impl Into<Option<F>>);
+    forward_setting!(Lbfgsb, with_relative_cost_reduction_tolerance, value: impl Into<Option<F>>);
+    /// Configure [`unbounded`](Lbfgsb::unbounded) while retaining convergence settings.
+    pub fn unbounded(self) -> ConfiguredSolver<Lbfgs<V, F, S>, CG, CX, CC, CT> {
         self.map_solver(|solver| solver.unbounded())
     }
 }
 
 impl<CG, CX, CC, CT, V, S, F: Scalar>
-    ConfiguredSolver<
-        Lbfgs<V, F, crate::solver::lbfgs::Unbounded, S>,
-        CG,
-        CX,
-        CC,
-        CT,
-    >
+    ConfiguredSolver<Lbfgs<V, F, S>, CG, CX, CC, CT>
 {
     /// Configure [`bounded`](Lbfgs::bounded) while retaining convergence settings.
-    pub fn bounded(
-        self,
-    ) -> ConfiguredSolver<
-        Lbfgs<V, F, crate::solver::lbfgs::Bounded, S>,
-        CG,
-        CX,
-        CC,
-        CT,
-    > {
+    pub fn bounded(self) -> ConfiguredSolver<Lbfgsb<V, F, S>, CG, CX, CC, CT> {
         self.map_solver(|solver| solver.bounded())
     }
 }
 
 impl<CG, CX, CC, CT, V, Mode, S, F: Scalar>
-    ConfiguredSolver<Lbfgs<V, F, Mode, S>, CG, CX, CC, CT>
+    ConfiguredSolver<LimitedMemoryBfgs<V, F, Mode, S>, CG, CX, CC, CT>
 {
-    forward_setting!(Lbfgs, with_relative_curvature_tolerance, epsilon: F);
-    forward_setting!(Lbfgs, with_m_capacity, m_capacity: usize);
+    forward_setting!(LimitedMemoryBfgs, with_relative_curvature_tolerance, epsilon: F);
+    forward_setting!(LimitedMemoryBfgs, with_m_capacity, m_capacity: usize);
 }
 
 impl<CG, CX, CC, CT, F: Scalar> ConfiguredSolver<Newuoa<F>, CG, CX, CC, CT> {

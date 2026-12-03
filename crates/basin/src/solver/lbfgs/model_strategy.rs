@@ -27,7 +27,7 @@ pub enum ModelDirection {
 
 /// Opt-in L-BFGS-B model with small-dimensional signed columns.
 ///
-/// Construct with [`Lbfgs::with_compact_model`] after configuring the base solver.
+/// Construct with [`Lbfgsb::with_compact_model`] after configuring the base solver.
 /// For `n <= m` it uses signed BFGS columns; otherwise it factors a scaled
 /// `m`-dimensional Schur complement. Reduced solves choose inverse recursion,
 /// direct free-coordinate elimination, or a symmetric history-space system.
@@ -76,11 +76,11 @@ pub enum ModelDirection {
 ///
 /// Contiguous `Vec<F>`, nalgebra `DVector<F>`, ndarray `Array1<F>`, and faer
 /// `Col<F>`, for `f32` and `f64`, with the same custom slice and bounded line
-/// search requirements as [`Lbfgs`].
+/// search requirements as [`Lbfgsb`].
 ///
 /// # References
 ///
-/// BFGS and compact-model identities: see [`Lbfgs`]. Model representation,
+/// BFGS and compact-model identities: see [`Lbfgsb`]. Model representation,
 /// reduced solves and direction policies adapted from sisyfuzz 0.1.2,
 /// `lbfgsb/model.rs`, `lbfgsb.rs`, and `quasi_newton.rs` (Apache-2.0).
 /// Projected mode searches a feasible chord to the projected endpoint.

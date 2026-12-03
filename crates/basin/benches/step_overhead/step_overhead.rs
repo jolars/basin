@@ -6,10 +6,9 @@ use std::time::Instant;
 
 use basin::core::convergence::{ConfiguredSolver, CostChecks, GradientChecks};
 use basin::core::state::CountsMirror;
-use basin::solver::lbfgs::Unbounded;
 use basin::{
     CostFunction, EvaluationKind, Executor, FirstOrderState, Gradient,
-    InnerExecutor, Jacobian, Lbfgs, Lbfgsb, LevenbergMarquardt,
+    InnerExecutor, Jacobian, Lbfgs, LevenbergMarquardt,
     LmDamping, MoreThuente, PointState, Problem, Residual, Solver, State,
     Stepper, TerminationReport,
 };
@@ -93,7 +92,7 @@ impl Gradient for &Bowl {
 
 type Lm = LevenbergMarquardt<Array1<f64>, Array2<f64>>;
 type Polish = ConfiguredSolver<
-    Lbfgs<Vec<f64>, f64, Unbounded, MoreThuente>,
+    Lbfgs<Vec<f64>, f64, MoreThuente>,
     GradientChecks,
     (),
     CostChecks,
@@ -116,9 +115,8 @@ fn polish() -> Polish {
         .with_relative_bracket_tolerance(1e-10)
         .stpmin(f64::EPSILON.sqrt())
         .stpmax(f64::INFINITY);
-    Lbfgsb::with_line_search(search)
+    Lbfgs::with_line_search(search)
         .with_m_capacity(10)
-        .unbounded()
         .with_absolute_gradient_tolerance(f64::EPSILON.sqrt())
         .with_absolute_cost_change_tolerance(f64::EPSILON)
 }

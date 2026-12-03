@@ -69,7 +69,7 @@ macro_rules! stopping_backend {
                 let solve = |start| {
                     Executor::from_start(
                         Quadratic::new(),
-                        Lbfgs::new().unbounded(),
+                        Lbfgs::new(),
                         ($make)(start),
                     )
                     .max_iter(2)
@@ -109,7 +109,6 @@ macro_rules! stopping_backend {
                 let result = Executor::from_start(
                     Quadratic::new(),
                     Lbfgs::new()
-                        .unbounded()
                         .with_absolute_gradient_infinity_tolerance($tolerance * 2.0),
                     ($make)(vec![$tolerance * 1.5]),
                 )
@@ -121,7 +120,7 @@ macro_rules! stopping_backend {
                 let start = ($make)(vec![$tolerance * 0.5]);
                 let result = Executor::from_start(
                     Quadratic::new(),
-                    Lbfgs::new().unbounded().with_relative_gradient_tolerance(0.0),
+                    Lbfgs::new().with_relative_gradient_tolerance(0.0),
                     start.clone(),
                 )
                 .max_iter(2)
@@ -132,7 +131,7 @@ macro_rules! stopping_backend {
 
                 let result = Executor::from_start(
                     Quadratic::new(),
-                    Lbfgs::new().unbounded().with_absolute_gradient_tolerance(None),
+                    Lbfgs::new().with_absolute_gradient_tolerance(None),
                     start,
                 )
                 .max_iter(2)
@@ -143,7 +142,7 @@ macro_rules! stopping_backend {
 
                 let result = Executor::from_start(
                     Quadratic::new(),
-                    Lbfgs::new().unbounded().with_absolute_gradient_infinity_tolerance(None),
+                    Lbfgs::new().with_absolute_gradient_infinity_tolerance(None),
                     ($make)(vec![$tolerance * 0.5]),
                 )
                 .max_iter(2)
@@ -159,7 +158,7 @@ macro_rules! stopping_backend {
                 problem.cost = Some(Float::NAN);
                 let result = Executor::from_start(
                     problem,
-                    Lbfgs::new().unbounded().with_absolute_gradient_tolerance(0.0),
+                    Lbfgs::new().with_absolute_gradient_tolerance(0.0),
                     ($make)(vec![0.]),
                 )
                 .run()

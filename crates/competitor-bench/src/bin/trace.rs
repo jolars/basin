@@ -27,7 +27,7 @@ use basin::problems::{
     styblinski_tang,
 };
 use basin::{
-    CountsMirror, Executor, FirstOrderState, GradientDescent, Lbfgsb,
+    CountsMirror, Executor, FirstOrderState, GradientDescent, Lbfgs,
     MoreThuente, NelderMead, Newuoa, PointState, SimplexProgress, Solver,
     State as BasinState, StepOutcome,
 };
@@ -678,9 +678,7 @@ fn main() {
                 basin_trace(
                     Executor::new(
                         Rosenbrock::<Vec<f64>>::default(),
-                        Lbfgsb::new()
-                            .unbounded()
-                            .with_absolute_gradient_tolerance(None),
+                        Lbfgs::new().with_absolute_gradient_tolerance(None),
                         FirstOrderState::new(start()),
                     ),
                     MAX_ITERS,

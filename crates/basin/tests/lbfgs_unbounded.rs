@@ -1,4 +1,4 @@
-//! Unconstrained `Lbfgs<V, F, Unbounded>` convergence tests across backends.
+//! Unconstrained `Lbfgs<V, F>` convergence tests across backends.
 //!
 //! The bounded counterpart is `tests/lbfgsb_{vec,nalgebra,faer}.rs`;
 //! this file mirrors the Rosenbrock 2D smoke test but on the
@@ -56,7 +56,7 @@ fn rosenbrock_vec() {
     let state = FirstOrderState::new(vec![-1.2, 1.0]);
     let result = Executor::new(
         Rosen,
-        (Lbfgs::new().unbounded().with_m_capacity(5))
+        (Lbfgs::new().with_m_capacity(5))
             .with_absolute_gradient_tolerance(1e-8),
         state,
     )
@@ -119,7 +119,7 @@ fn rosenbrock_nalgebra() {
     let state = FirstOrderState::new(DVector::from_vec(vec![-1.2, 1.0]));
     let result = Executor::new(
         Rosen,
-        (Lbfgs::new().unbounded().with_m_capacity(5))
+        (Lbfgs::new().with_m_capacity(5))
             .with_absolute_gradient_tolerance(1e-8),
         state,
     )
@@ -180,7 +180,7 @@ fn rosenbrock_faer() {
     let state = FirstOrderState::new(x0);
     let result = Executor::new(
         Rosen,
-        (Lbfgs::new().unbounded().with_m_capacity(5))
+        (Lbfgs::new().with_m_capacity(5))
             .with_absolute_gradient_tolerance(1e-8),
         state,
     )
@@ -243,7 +243,7 @@ fn rosenbrock_ndarray() {
     let state = FirstOrderState::new(array![-1.2, 1.0]);
     let result = Executor::new(
         Rosen,
-        (Lbfgs::new().unbounded().with_m_capacity(5))
+        (Lbfgs::new().with_m_capacity(5))
             .with_absolute_gradient_tolerance(1e-8),
         state,
     )
@@ -264,16 +264,12 @@ fn rosenbrock_ndarray() {
     );
 }
 
-/// `Lbfgsb` must remain a transparent alias for `Lbfgs<V, F, Bounded>`. Any
-/// drift here would break the iteration-parity test's import and every
-/// other downstream call site that holds an `Lbfgsb<...>` value.
 #[test]
-fn lbfgsb_alias_compiles() {
-    let _: Lbfgsb<Vec<f64>> = Lbfgs::new();
-    let _: Lbfgs<Vec<f64>> = Lbfgsb::new();
-    // `Lbfgs::default()` resolves to the default mode (Bounded) and
-    // default line search (MoreThuente); same identity as above.
-    let _: Lbfgsb<Vec<f64>> = Lbfgs::default();
+fn constructors_and_defaults_select_the_named_mode() {
+    let _: Lbfgs<Vec<f64>> = Lbfgs::new();
+    let _: Lbfgs<Vec<f64>> = Lbfgs::default();
+    let _: Lbfgsb<Vec<f64>> = Lbfgsb::new();
+    let _: Lbfgsb<Vec<f64>> = Lbfgsb::default();
 }
 
 #[path = "support/backend_aliases.rs"]

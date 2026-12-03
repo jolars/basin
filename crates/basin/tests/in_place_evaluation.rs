@@ -674,7 +674,6 @@ macro_rules! backend_test {
                     basin::Lbfgs::with_line_search(
                         basin::line_search::Constant(0.1),
                     )
-                    .unbounded()
                 },
                 &start,
             );
@@ -688,14 +687,10 @@ macro_rules! backend_test {
             .max_iter(4)
             .run()
             .unwrap();
-            Executor::from_start(
-                make(),
-                basin::Lbfgs::new().unbounded(),
-                start.clone(),
-            )
-            .max_iter(4)
-            .run()
-            .unwrap();
+            Executor::from_start(make(), basin::Lbfgs::new(), start.clone())
+                .max_iter(4)
+                .run()
+                .unwrap();
             Executor::from_start(
                 make(),
                 basin::TrustRegion::<
@@ -717,7 +712,7 @@ macro_rules! backend_test {
             };
             Executor::from_start(
                 Constrained::new(make(), bounds()),
-                basin::Lbfgs::new(),
+                basin::Lbfgsb::new(),
                 start.clone(),
             )
             .max_iter(4)

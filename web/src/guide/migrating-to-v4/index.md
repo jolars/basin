@@ -1,5 +1,24 @@
 # Migrating to Basin 4.0
 
+## L-BFGS and L-BFGS-B construction
+
+**`Lbfgs::new()` now selects unconstrained L-BFGS and ignores declared box
+bounds.** If your Basin 3.x code uses `Lbfgs::new()` for a box-constrained
+problem, switch to `Lbfgsb::new()` before upgrading.
+
+| Basin 3.x | Basin 4.0 |
+| --- | --- |
+| `Lbfgs::new()` | `Lbfgsb::new()` |
+| `Lbfgs::with_line_search(search)` | `Lbfgsb::with_line_search(search)` |
+| `Lbfgs::default()` for bounded mode | `Lbfgsb::default()` |
+| `Lbfgs::new().unbounded()` | `Lbfgs::new()` |
+| `Lbfgs::with_line_search(search).unbounded()` | `Lbfgs::with_line_search(search)` |
+
+For type annotations, use `Lbfgs<V, F, S>` for L-BFGS and `Lbfgsb<V, F, S>`
+for L-BFGS-B. Use `basin::solver::lbfgs::LimitedMemoryBfgs<V, F, Mode, S>`
+for code that is generic over both modes. The explicit `.bounded()` and
+`.unbounded()` conversions remain available on the opposite mode.
+
 ## Absolute stationarity defaults
 
 Basin 4.0 uses `1e-8` for `f64` and `1e-6` for `f32` when a solver defaults
@@ -47,7 +66,7 @@ the default check.
 
 ## L-BFGS default stationarity
 
-`Lbfgs::new().unbounded()` now checks the gradient infinity norm before each
+`Lbfgs::new()` now checks the gradient infinity norm before each
 line search, including at the starting point. The threshold is `1e-8` for
 `f64` and `1e-6` for `f32`.
 

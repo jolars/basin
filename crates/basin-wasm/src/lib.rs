@@ -17,6 +17,7 @@
 //! concrete type per solver. That keeps the wasm bundle small and avoids
 //! `dyn`-incompatible plumbing on the `Solver` trait.
 
+use basin::Lbfgs;
 use basin::problems::{ackley, beale, beale_gradient, booth, booth_gradient};
 use basin::problems::{goldstein_price, goldstein_price_gradient};
 use basin::problems::{matyas, matyas_gradient, mccormick, mccormick_gradient};
@@ -24,7 +25,6 @@ use basin::problems::{
     rastrigin, rosenbrock, rosenbrock_gradient, sphere, sphere_gradient,
 };
 use basin::problems::{styblinski_tang, styblinski_tang_gradient};
-use basin::solver::lbfgs::{Lbfgs, Unbounded as LbfgsUnbounded};
 use basin::{
     Backtracking, CmaEs, Constant, CostFunction, De, DenseMatrix, Executor,
     FiniteDiff, FirstOrderState, Gradient, GradientDescent, Mads, NelderMead,
@@ -322,11 +322,8 @@ pub fn eval_grid(
 /// Concrete L-Bfgs stepper type. Aliased to keep the [`Inner`] variant
 /// readable (the boxed, fully-monomorphized generic otherwise trips
 /// `clippy::type_complexity`).
-type LbfgsStepper = Stepper<
-    Problem2D,
-    FirstOrderState<Vec<f64>>,
-    Lbfgs<Vec<f64>, f64, LbfgsUnbounded>,
->;
+type LbfgsStepper =
+    Stepper<Problem2D, FirstOrderState<Vec<f64>>, Lbfgs<Vec<f64>, f64>>;
 /// Concrete population-solver stepper aliases. Same motivation as
 /// [`LbfgsStepper`]: keep the [`Inner`] variants readable.
 type CmaEsStepper = Stepper<
@@ -656,7 +653,7 @@ impl Run {
                 let m = opts.lbfgs_m.max(1);
                 let stepper = Executor::new(
                     p,
-                    Lbfgs::new().unbounded().with_m_capacity(m),
+                    Lbfgs::new().with_m_capacity(m),
                     FirstOrderState::new(initial.clone()),
                 )
                 .max_iter(max_iter as u64)

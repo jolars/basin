@@ -180,8 +180,8 @@ Canonical docs.rs links include the defining snake-case submodule:
 `https://docs.rs/basin/latest/basin/solver/<module>/struct.<Name>.html` or the
 equivalent `line_search/<module>/...`. Root-module struct links fail. Aliases
 link to the defining type—for example, both `Lbfgs` and `Lbfgsb` link to
-`solver/lbfgs/struct.Lbfgs.html`. A new solver may legitimately be absent from
-`/latest/` until the next release.
+`solver/lbfgs/struct.LimitedMemoryBfgs.html`. A new solver may legitimately be
+absent from `/latest/` until the next release.
 
 ## Performance investigations
 

@@ -2,7 +2,7 @@ use basin::{
     Bfgs, BoundedCmaEs, BoundedCmaInject, BoundedLevenbergMarquardt, BoxBounds,
     CauchyPoint, CmaEs, CmaInject, Constant, Constrained, ConstraintSet,
     CostFunction, Dogleg, Executor, FactorizePivotedQr, FiniteDiff,
-    GaussNewton, Gradient, GramMatrix, Hessian, HuberLoss, Jacobian, Lbfgs,
+    GaussNewton, Gradient, GramMatrix, Hessian, HuberLoss, Jacobian, Lbfgsb,
     LevenbergMarquardt, LevenbergMarquardtQr, LinearSolveError, LinearSolveSpd,
     MaLsChCma, MatTransposeVec, MatVec, MatrixIndex, MatrixShape, Method,
     MoreSorensen, PopulationProgress, QrSolveError, RegularizedQrSolve,
@@ -249,7 +249,7 @@ where
     );
     check!(
         bounded(target[0]),
-        BoundedCmaInject::with_inner_solver(bounded_cma(), Lbfgs::new())
+        BoundedCmaInject::with_inner_solver(bounded_cma(), Lbfgsb::new())
             .with_eigen_update_period(3)
     );
     check!(

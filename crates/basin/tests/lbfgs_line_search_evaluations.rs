@@ -1,7 +1,8 @@
 use std::convert::Infallible;
 
 use basin::{
-    CostFunction, Executor, FirstOrderState, Gradient, GradientState, Lbfgsb,
+    CostFunction, Executor, FirstOrderState, Gradient, GradientState, Lbfgs,
+    Lbfgsb,
 };
 
 struct Quadratic {
@@ -51,7 +52,7 @@ impl Gradient for Quadratic {
 fn lbfgs_reuses_the_line_search_evaluation() {
     let result = Executor::new(
         basin::SamplingDomain::new(Quadratic::new()),
-        Lbfgsb::new().unbounded(),
+        Lbfgs::new(),
         FirstOrderState::new(vec![1.0]),
     )
     .max_iter(1)

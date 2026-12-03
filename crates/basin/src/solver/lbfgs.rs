@@ -4,16 +4,15 @@
 
 //! Limited-memory BFGS, both modes.
 //!
-//! [`Lbfgs`](crate::Lbfgs) is generic over a type-state
-//! [`Mode`](crate::solver::lbfgs::Bounded) marker:
+//! [`LimitedMemoryBfgs`](crate::solver::lbfgs::LimitedMemoryBfgs) shares the implementation for two modes:
 //!
-//! - [`Lbfgs<V, F, Bounded>`](crate::Lbfgs) is a faithful port of Nocedal–Zhu's L-BFGS-B
+//! - [`Lbfgsb`](crate::Lbfgsb) is a faithful port of Nocedal–Zhu's L-BFGS-B
 //!   v3.0 Fortran source (`references/lbfgsb-v3.0/`). The Fortran
 //!   subroutines map to submodules below, and the top-level solver
 //!   mirrors the `mainlb` iteration loop (with the goto-style
 //!   coroutine flattened to a Rust `loop`). `Lbfgsb` is the type
 //!   alias for this mode.
-//! - [`Lbfgs<V, F, Unbounded>`](crate::Lbfgs) is unconstrained limited-memory BFGS via
+//! - [`Lbfgs`](crate::Lbfgs) is unconstrained limited-memory BFGS via
 //!   Nocedal–Wright's two-loop recursion (Algorithm 7.4). Uses the
 //!   same solver-owned history (`ws`, `wy`, `sy`, `theta`)
 //!   but skips the Cauchy/`freev`/`subsm` machinery; those are
@@ -76,7 +75,7 @@ use self::subsm::subsm;
 
 /// Limited-memory BFGS, parameterised over a type-state mode marker.
 ///
-/// `Lbfgs<V, F, Bounded>` (aliased as [`Lbfgsb`]) is a faithful port of
+/// [`Lbfgsb`] is a faithful port of
 /// Byrd–Lu–Nocedal 1995 and Zhu–Byrd–Lu–Nocedal 1997 (ACM TOMS Alg. 778),
 /// with the Nocedal–Morales 2011 v3.0 directional-derivative + bound-
 /// backtracking deviation in subspace minimization. Iteration-wise
@@ -85,11 +84,11 @@ use self::subsm::subsm;
 /// New BSD (BSD 3-Clause) licensed; its required notice is retained in the
 /// crate's `COPYRIGHT` file.
 ///
-/// `Lbfgs<V, F, Unbounded>` is unconstrained limited-memory BFGS via
+/// [`Lbfgs`] is unconstrained limited-memory BFGS via
 /// Nocedal–Wright's two-loop recursion (Algorithm 7.4). It reuses the
 /// same solver-owned history but skips the Cauchy,
-/// `freev`, and `subsm` phases. Construct with `Lbfgs::new().unbounded()`
-/// or `Lbfgs::with_line_search(search).unbounded()`.
+/// `freev`, and `subsm` phases. Construct with `Lbfgs::new()`
+/// or `Lbfgs::with_line_search(search)`.
 ///
 /// # Bounded mode: per-iteration outline
 ///
@@ -182,7 +181,7 @@ use self::subsm::subsm;
 ///
 /// ```
 /// use basin::{CostFunction, Executor, FiniteDiff,
-///     FirstOrderState, Lbfgs, Termination};
+///     FirstOrderState, Lbfgsb, Termination};
 /// use basin::core::numdiff::Method;
 ///
 /// struct Quadratic { lower: Vec<f64>, upper: Vec<f64> }
@@ -202,7 +201,7 @@ use self::subsm::subsm;
 /// let problem = Quadratic { lower: vec![-8.0; 2], upper: vec![8.0; 2] };
 /// let result = Executor::new(
 ///     FiniteDiff::new(problem).gradient_method(Method::Forward),
-///     Lbfgs::new().with_absolute_projected_gradient_tolerance(1e-7),
+///     Lbfgsb::new().with_absolute_projected_gradient_tolerance(1e-7),
 ///     FirstOrderState::new(vec![4.0, 3.0]),
 /// ).max_iter(100).run().unwrap();
 /// assert!(matches!(result.report.termination, Termination::Converged(_)));
@@ -225,10 +224,9 @@ use self::subsm::subsm;
 ///
 /// See [`Bfgs`](crate::Bfgs) for the quasi-Newton `Executor` pattern.
 /// Supply progress with `FirstOrderState::new(x0)` and construct the solver
-/// with `Lbfgs::new()`
-/// (L-BFGS-B, the default) or `Lbfgs::new().unbounded()`.
+/// with `Lbfgsb::new()` for L-BFGS-B or `Lbfgs::new()` for L-BFGS.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Lbfgs<V, F: Scalar = f64, Mode = Bounded, S = MoreThuente<F>> {
+pub struct LimitedMemoryBfgs<V, F: Scalar, Mode, S> {
     history: Option<History<V, F>>,
     #[cfg_attr(feature = "serde", serde(skip))]
     trace: Trace<F>,
@@ -258,23 +256,33 @@ pub struct Lbfgs<V, F: Scalar = f64, Mode = Bounded, S = MoreThuente<F>> {
     _mode: PhantomData<fn() -> Mode>,
 }
 
-/// Type-state marker for box-constrained L-BFGS-B (the default).
-/// Constructors live on [`Lbfgs<V, F>`]; the
-/// [`Solver`] impl requires `P::Set = ConstraintSet<BoxBounds<V>>` and the full
-/// `AsFloatSliceMut<F>` + [`Dot<F>`] + [`ScaledAdd<F>`] backend.
-/// [`Lbfgsb`] is the canonical type alias for this mode.
+/// Type-state marker for box-constrained L-BFGS-B.
 pub struct Bounded;
 
-/// Type-state marker for unconstrained L-BFGS. Use [`Lbfgs::unbounded`].
-/// The [`Solver`] implementation has the same
-/// backend bounds as [`Bounded`] but **no** [`BoxBounds`](crate::BoxBounds)
-/// requirement. The algorithm is Nocedal–Wright's two-loop recursion
-/// over the solver-owned history with `H₀ = (1/θ)·I`.
+/// Type-state marker for unconstrained L-BFGS.
 pub struct Unbounded;
 
-/// Canonical name for the bounded-mode L-BFGS-B solver. Equivalent to
-/// [`Lbfgs<V, F, Bounded, S>`]; call sites can use either name interchangeably.
-pub type Lbfgsb<V, F = f64, S = MoreThuente<F>> = Lbfgs<V, F, Bounded, S>;
+/// Unconstrained limited-memory BFGS using two-loop recursion.
+///
+/// # Backends
+///
+/// See [`LimitedMemoryBfgs`] for supported parameter types and references.
+pub type Lbfgs<V, F = f64, S = MoreThuente<F>> =
+    LimitedMemoryBfgs<V, F, Unbounded, S>;
+
+/// Box-constrained L-BFGS-B using the reference compact model.
+///
+/// # Backends
+///
+/// See [`LimitedMemoryBfgs`] for supported parameter types and references.
+pub type Lbfgsb<V, F = f64, S = MoreThuente<F>> =
+    LimitedMemoryBfgs<V, F, Bounded, S>;
+
+impl<V, F: Scalar> Default for Lbfgsb<V, F> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl<V, F: Scalar> Default for Lbfgs<V, F> {
     fn default() -> Self {
@@ -282,24 +290,24 @@ impl<V, F: Scalar> Default for Lbfgs<V, F> {
     }
 }
 
-impl<V, F: Scalar> Default for Lbfgs<V, F, Unbounded> {
-    fn default() -> Self {
-        Lbfgs::new().unbounded()
-    }
-}
-
 impl<V, F: Scalar> Lbfgs<V, F> {
-    /// L-BFGS-B with Moré–Thuente line search and history capacity 10.
-    /// For `f64`, defaults to projected-gradient tolerance `1e-8` and signed
-    /// cost-reduction tolerance `10 * f64::EPSILON`. For `f32`, defaults to
-    /// projected-gradient tolerance `1e-6` with the cost test disabled.
-    /// Use [`Self::unbounded`] for unconstrained L-BFGS.
+    /// Unconstrained L-BFGS with Moré–Thuente and history capacity 10.
     pub fn new() -> Self {
         Self::with_line_search(MoreThuente::new())
     }
 }
 
-impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
+impl<V, F: Scalar> Lbfgsb<V, F> {
+    /// L-BFGS-B with Moré–Thuente line search and history capacity 10.
+    /// For `f64`, defaults to projected-gradient tolerance `1e-8` and signed
+    /// cost-reduction tolerance `10 * f64::EPSILON`. For `f32`, defaults to
+    /// projected-gradient tolerance `1e-6` with the cost test disabled.
+    pub fn new() -> Self {
+        Self::with_line_search(MoreThuente::new())
+    }
+}
+
+impl<V, S, F: Scalar> Lbfgsb<V, F, S> {
     /// L-BFGS-B with an explicit line-search strategy. Note: using
     /// anything other than [`MoreThuente`] forfeits iteration-wise
     /// parity with the Fortran reference. The curvature-skip threshold
@@ -379,8 +387,8 @@ impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
     /// capacity. Mirrors [`NelderMead::projected`](crate::solver::NelderMead::projected)'s
     /// type-state transition. Discards the initialized model; run fresh
     /// initialization before using the new mode.
-    pub fn unbounded(self) -> Lbfgs<V, F, Unbounded, S> {
-        Lbfgs {
+    pub fn unbounded(self) -> Lbfgs<V, F, S> {
+        LimitedMemoryBfgs {
             line_search: self.line_search,
             epsilon: self.epsilon,
             tol_pg: self.tol_pg,
@@ -397,14 +405,19 @@ impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
     }
 }
 
-impl<V, S, F: Scalar> Lbfgs<V, F, Unbounded, S> {
+impl<V, S, F: Scalar> Lbfgs<V, F, S> {
+    /// Unconstrained L-BFGS with an explicit line-search strategy.
+    pub fn with_line_search(line_search: S) -> Self {
+        Lbfgsb::with_line_search(line_search).unbounded()
+    }
+
     /// Switch to box-constrained [`Bounded`] mode while preserving the
     /// configured line search, curvature threshold, and history
     /// capacity. The resulting solver requires the problem to
     /// declare a box-only set using [`BoxBounds`](crate::BoxBounds). Discards the initialized model; run fresh
     /// initialization before using the new mode.
-    pub fn bounded(self) -> Lbfgs<V, F, Bounded, S> {
-        Lbfgs {
+    pub fn bounded(self) -> Lbfgsb<V, F, S> {
+        LimitedMemoryBfgs {
             line_search: self.line_search,
             epsilon: self.epsilon,
             tol_pg: self.tol_pg,
@@ -421,7 +434,7 @@ impl<V, S, F: Scalar> Lbfgs<V, F, Unbounded, S> {
     }
 }
 
-impl<V, Mode, S, F: Scalar> Lbfgs<V, F, Mode, S> {
+impl<V, Mode, S, F: Scalar> LimitedMemoryBfgs<V, F, Mode, S> {
     /// Record bounded model phases without extra callbacks. Disabled by default.
     /// Fresh initialization resets sequence numbers; exact continuation retains them.
     /// Each native step replaces the batch. Execution controls can retain older records.
@@ -476,7 +489,7 @@ impl<V, Mode, S, F: Scalar> Lbfgs<V, F, Mode, S> {
     }
 }
 
-impl<P, V, S, F> Solver<P, FirstOrderState<V, F>> for Lbfgs<V, F, Bounded, S>
+impl<P, V, S, F> Solver<P, FirstOrderState<V, F>> for Lbfgsb<V, F, S>
 where
     F: Scalar,
     P: CostFunction<Param = V, Output = F>
@@ -596,7 +609,7 @@ where
     }
 }
 
-impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
+impl<V, S, F: Scalar> Lbfgsb<V, F, S> {
     fn next_iter_bounded_search<P>(
         &mut self,
         problem: &mut Problem<P>,
@@ -1327,7 +1340,7 @@ impl<V, S, F: Scalar> Lbfgs<V, F, Bounded, S> {
     }
 }
 
-impl<P, V, S, F> Solver<P, FirstOrderState<V, F>> for Lbfgs<V, F, Unbounded, S>
+impl<P, V, S, F> Solver<P, FirstOrderState<V, F>> for Lbfgs<V, F, S>
 where
     F: Scalar,
     P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,

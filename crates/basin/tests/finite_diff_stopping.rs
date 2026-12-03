@@ -6,7 +6,7 @@ use basin::core::numdiff::Method;
 use basin::solver::lbfgs::AsFloatSliceMut;
 use basin::{
     BoundedFiniteDiff, CostFunction, Dot, Executor, FiniteDiff,
-    FirstOrderState, Gradient, Lbfgs, Scalar, ScaledAdd, Termination,
+    FirstOrderState, Gradient, Lbfgsb, Scalar, ScaledAdd, Termination,
     VectorIndex, VectorLen,
 };
 
@@ -53,7 +53,7 @@ fn forward_bias_explains_strict_failure_and_explicit_tolerance_avoids_it() {
 
     let strict = Executor::new(
         forward,
-        Lbfgs::new().with_absolute_projected_gradient_tolerance(1e-10),
+        Lbfgsb::new().with_absolute_projected_gradient_tolerance(1e-10),
         FirstOrderState::new(vec![4.0, 3.0]),
     )
     .max_iter(100)
@@ -64,7 +64,7 @@ fn forward_bias_explains_strict_failure_and_explicit_tolerance_avoids_it() {
 
     let configured = Executor::new(
         FiniteDiff::new(problem()).gradient_method(Method::Forward),
-        Lbfgs::new().with_absolute_projected_gradient_tolerance(1e-7),
+        Lbfgsb::new().with_absolute_projected_gradient_tolerance(1e-7),
         FirstOrderState::new(vec![4.0, 3.0]),
     )
     .max_iter(100)
@@ -80,7 +80,7 @@ fn forward_bias_explains_strict_failure_and_explicit_tolerance_avoids_it() {
 
     let central = Executor::new(
         FiniteDiff::new(problem()),
-        Lbfgs::new().with_absolute_projected_gradient_tolerance(1e-10),
+        Lbfgsb::new().with_absolute_projected_gradient_tolerance(1e-10),
         FirstOrderState::new(vec![4.0, 3.0]),
     )
     .max_iter(100)
@@ -144,7 +144,7 @@ where
         .gradient_method(Method::Forward);
     let result = Executor::new(
         forward,
-        Lbfgs::new().with_absolute_projected_gradient_tolerance(tolerance),
+        Lbfgsb::new().with_absolute_projected_gradient_tolerance(tolerance),
         FirstOrderState::new(make(&[num(4.0), num(3.0)])),
     )
     .max_iter(100)

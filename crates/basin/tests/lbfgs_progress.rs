@@ -1,6 +1,8 @@
 //! Limited-memory models belong to the solver, including during exact continuation.
 
-use basin::{CostFunction, Executor, FirstOrderState, Gradient, Lbfgs, State};
+use basin::{
+    CostFunction, Executor, FirstOrderState, Gradient, Lbfgs, Lbfgsb, State,
+};
 use std::convert::Infallible;
 
 struct Quadratic {
@@ -122,12 +124,12 @@ macro_rules! lifecycle {
 
 lifecycle!(
     bounded_history_and_exact_continuation,
-    Lbfgs::new().with_m_capacity(2),
+    Lbfgsb::new().with_m_capacity(2),
     |p| p
 );
 lifecycle!(
     unbounded_history_and_exact_continuation,
-    Lbfgs::new().unbounded().with_m_capacity(2),
+    Lbfgs::new().with_m_capacity(2),
     basin::SamplingDomain::new
 );
 
@@ -161,14 +163,12 @@ impl<P: CostFunction<Param = Vec<f64>, Output = f64, Error = Infallible>>
 
 lifecycle!(
     bounded_search_resets_fresh_history_and_retains_exact_history,
-    Lbfgs::with_line_search(StatefulSearch { calls: 99 }).with_m_capacity(2),
+    Lbfgsb::with_line_search(StatefulSearch { calls: 99 }).with_m_capacity(2),
     |p| p
 );
 lifecycle!(
     unbounded_search_resets_fresh_history_and_retains_exact_history,
-    Lbfgs::with_line_search(StatefulSearch { calls: 99 })
-        .unbounded()
-        .with_m_capacity(2),
+    Lbfgs::with_line_search(StatefulSearch { calls: 99 }).with_m_capacity(2),
     basin::SamplingDomain::new
 );
 
@@ -211,11 +211,8 @@ fn serialized_checkpoints_preserve_models_after_rollover() {
             );
         }};
     }
-    check!(Lbfgs::new().with_m_capacity(2), |p| p);
-    check!(
-        Lbfgs::new().unbounded().with_m_capacity(2),
-        basin::SamplingDomain::new
-    );
+    check!(Lbfgsb::new().with_m_capacity(2), |p| p);
+    check!(Lbfgs::new().with_m_capacity(2), basin::SamplingDomain::new);
 }
 
 #[test]
@@ -286,7 +283,7 @@ fn custom_contiguous_backend_needs_no_matrix_capabilities() {
         upper: Vector(vec![5.0; 2]),
     };
     let bounded =
-        Executor::from_start(problem(), Lbfgs::new(), Vector(vec![3.0, 2.0]))
+        Executor::from_start(problem(), Lbfgsb::new(), Vector(vec![3.0, 2.0]))
             .require_evaluated_state()
             .max_iter(10)
             .run()
@@ -294,7 +291,7 @@ fn custom_contiguous_backend_needs_no_matrix_capabilities() {
     assert!(bounded.current_record().unwrap().cost.unwrap() < 1e-12);
     let unbounded = Executor::from_start(
         basin::SamplingDomain::new(problem()),
-        Lbfgs::new().unbounded(),
+        Lbfgs::new(),
         Vector(vec![3.0, 2.0]),
     )
     .require_evaluated_state()

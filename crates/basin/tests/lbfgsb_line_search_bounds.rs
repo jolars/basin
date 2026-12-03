@@ -477,7 +477,7 @@ macro_rules! backend_regression {
                     upper: ($make)(vec![1.0; 2]),
                 };
                 let solver =
-                    basin::Lbfgs::<_, Float>::with_line_search(MoreThuente::<
+                    basin::Lbfgsb::<_, Float>::with_line_search(MoreThuente::<
                         Float,
                     >::new(
                     ));

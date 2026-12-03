@@ -1,7 +1,7 @@
 use super::*;
-use crate::Lbfgs;
 use crate::core::run_control::HookMode;
 use crate::solver::*;
+use crate::{Lbfgs, solver::lbfgs::LimitedMemoryBfgs};
 
 macro_rules! cost_setters {
     ([$($generic:tt)*] $solver:ty, [$($bound:tt)*]) => {
@@ -156,8 +156,8 @@ cost_setters!([V, F: Scalar] Sgd<V,F>, []);
 step_setters!([V, F: Scalar] Sgd<V,F>, []);
 cost_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, [V: crate::DenseBackend<F>]);
 step_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, [V: crate::DenseBackend<F>]);
-cost_setters!([V,Mode,L,F:Scalar] Lbfgs<V,F,Mode,L>, []);
-step_setters!([V,Mode,L,F:Scalar] Lbfgs<V,F,Mode,L>, []);
+cost_setters!([V,Mode,L,F:Scalar] LimitedMemoryBfgs<V,F,Mode,L>, []);
+step_setters!([V,Mode,L,F:Scalar] LimitedMemoryBfgs<V,F,Mode,L>, []);
 cost_setters!([L,F:Scalar] ProjectedGradientDescent<L,F>, []);
 step_setters!([L,F:Scalar] ProjectedGradientDescent<L,F>, []);
 cost_setters!([Sub,F:Scalar,Mode,W] TrustRegion<Sub,F,Mode,W>, []);
@@ -261,11 +261,11 @@ macro_rules! gradient_infinity_setters {
 
 gradient_infinity_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, [V: crate::DenseBackend<F>]);
 gradient_infinity_setters!([L, V, F: Scalar] GradientDescent<L, V, F>, []);
-gradient_infinity_setters!([V,L,F:Scalar] Lbfgs<V,F,crate::solver::lbfgs::Unbounded,L>, []);
+gradient_infinity_setters!([V,L,F:Scalar] Lbfgs<V,F,L>, []);
 gradient_infinity_setters!([L, V, F: Scalar] NonlinearCg<L, V, F>, []);
 gradient_infinity_setters!([Sub,F:Scalar,Mode,W] TrustRegion<Sub,F,Mode,W>, []);
 
-gradient_setters!([V,L,F:Scalar] Lbfgs<V,F,crate::solver::lbfgs::Unbounded,L>, []);
+gradient_setters!([V,L,F:Scalar] Lbfgs<V,F,L>, []);
 gradient_setters!([Sub,F:Scalar,Mode,W] TrustRegion<Sub,F,Mode,W>, []);
 gradient_setters!([F:Scalar] BrentDerivative<F>, []);
 projected_setters!([L,F:Scalar] ProjectedGradientDescent<L,F>, []);

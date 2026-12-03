@@ -181,7 +181,7 @@ starting point supplies the mean, and the solver configures the initial scale.
   | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | `Executor::new(problem, solver).configure(\|state\| state.param(x).max_iters(n))` | `Executor::from_start(problem, solver, x).max_iter(n)`                                                                                                      |
   | `NelderMead::new(simplex).with_sd_tolerance(tol)`                                 | `NelderMead::new().with_absolute_simplex_size_tolerance(tol_x).with_absolute_simplex_cost_tolerance(tol_f)`                                                 |
-  | `LBFGS::new(MoreThuenteLineSearch::new(), m)`                                     | `Lbfgs::new().unbounded().with_m_capacity(m)` or bounded `Lbfgsb::new()`                                                                                    |
+  | `LBFGS::new(MoreThuenteLineSearch::new(), m)`                                     | `Lbfgs::new().with_m_capacity(m)` or bounded `Lbfgsb::new()`                                                                                    |
   | `HagerZhangLineSearch::new()`                                                     | `HagerZhang::new()`                                                                                                                                         |
   | `GaussNewtonLS`                                                                   | `GaussNewton` for full steps or `LevenbergMarquardt` for damping                                                                                            |
   | `ParticleSwarm::new((lower, upper), n)`                                           | `GlobalBestPso::new(seed).with_swarm_size(n)` plus problem-side `ConstraintSet<BoxBounds<V>>` and `PopulationProgress::empty()`                             |
@@ -228,10 +228,9 @@ variants; reaching the iteration limit is a clean `RootResult` with
 
 ## L-BFGS and L-BFGS-B
 
-Argmin's `LBFGS` is unconstrained. Basin exposes both algorithms through one
-type-state API: `Lbfgs<V, F, Unbounded>` is unconstrained, while `Lbfgsb` (and
-the default `Lbfgs`) requires `ConstraintSet<BoxBounds<V>>`. Moré–Thuente is
-Basin's default line search for both modes.
+Argmin's `LBFGS` is unconstrained. Basin provides `Lbfgs::new()` for unconstrained
+problems and `Lbfgsb::new()` for problems declaring
+`ConstraintSet<BoxBounds<V>>`. Both default to Moré–Thuente line search.
 
 <!-- compile: basin-lbfgs -->
 ```rust
@@ -259,7 +258,7 @@ impl Gradient for Sphere {
 }
 
 fn main() {
-    let solver = Lbfgs::new().unbounded().with_m_capacity(7);
+    let solver = Lbfgs::new().with_m_capacity(7);
     let result = Executor::from_start(
         Sphere,
         (solver).with_absolute_gradient_tolerance(1e-12),
@@ -274,7 +273,7 @@ fn main() {
 ```
 
 For a nondefault line search, use
-`Lbfgs::with_line_search(HagerZhang::new()).unbounded()`. The `delta`, `sigma`,
+`Lbfgs::with_line_search(HagerZhang::new())`. The `delta`, `sigma`,
 `epsilon`, `theta`, `gamma`, initial step, step bounds, and evaluation budget
 have direct Basin counterparts. Argmin also exposes an `eta` setting on its
 Hager–Zhang line search, but does not use it there; the parameter belongs to the

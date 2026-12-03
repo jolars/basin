@@ -217,12 +217,12 @@ fn scalar_bracketing_and_roots_f32() {
     assert!(a < 10.0 && 10.0 < b);
 }
 
+use basin::Lbfgs;
 use basin::core::executor::Executor;
 use basin::core::math::DenseMatrix;
 use basin::core::problem::{CostFunction, Gradient, Hessian, HessianProduct};
 use basin::core::state::{FirstOrderState, PointState, State};
 use basin::line_search::{Backtracking, HagerZhang, MoreThuente};
-use basin::solver::lbfgs::{Lbfgs, Unbounded};
 use basin::{
     Cobyla, Gbnm, GradientDescent, MatrixFree, MoreSorensen, SelectedState,
     Steihaug, TerminationCode, TrustRegion,
@@ -499,10 +499,8 @@ fn unbounded_lbfgs_f32_round_trips_state_solver_termination() {
         c: vec![1.0_f32, 2.0, 3.0],
     };
     let state = FirstOrderState::<Vec<f32>, f32>::new(vec![0.0_f32; 3]);
-    let solver: Lbfgs<Vec<f32>, f32, Unbounded, MoreThuente<f32>> =
-        Lbfgs::with_line_search(MoreThuente::new())
-            .unbounded()
-            .with_m_capacity(5);
+    let solver: Lbfgs<Vec<f32>, f32, MoreThuente<f32>> =
+        Lbfgs::with_line_search(MoreThuente::new()).with_m_capacity(5);
 
     let result = Executor::new(
         problem,
@@ -528,10 +526,8 @@ fn hager_zhang_f32_round_trips_line_search_and_lbfgs() {
         c: vec![1.0_f32, 2.0, 3.0],
     };
     let state = FirstOrderState::<Vec<f32>, f32>::new(vec![0.0_f32; 3]);
-    let solver: Lbfgs<Vec<f32>, f32, Unbounded, HagerZhang<f32>> =
-        Lbfgs::with_line_search(HagerZhang::new())
-            .unbounded()
-            .with_m_capacity(5);
+    let solver: Lbfgs<Vec<f32>, f32, HagerZhang<f32>> =
+        Lbfgs::with_line_search(HagerZhang::new()).with_m_capacity(5);
 
     let result = Executor::new(
         problem,
