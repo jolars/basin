@@ -92,6 +92,10 @@ pub(crate) struct Step<V, F> {
 /// additive, non-breaking change if user-defined subproblem solvers are ever
 /// wanted.
 pub(crate) trait Subproblem<V, M, F> {
+    /// Whether the exact-Hessian driver checks the default gradient tolerance
+    /// before solving the model.
+    const CHECK_GRADIENT_BEFORE_SUBPROBLEM: bool = true;
+
     /// Approximately minimize `m(p) = gᵀp + ½ pᵀ B p` over `‖p‖ ≤ radius`.
     fn solve(&self, gradient: &V, hessian: &M, radius: F) -> Step<V, F>;
 }
@@ -292,15 +296,19 @@ where
 ///
 /// The subproblem strategy defaults to [`Steihaug`] (truncated CG); choose
 /// another with [`with_subproblem`](Self::with_subproblem). The radius `Δ`
-/// is solver-internal working state. The outer solver stops when the gradient
-/// infinity norm is at most `1e-8` in `f64` or `1e-6` in `f32`. It checks the
-/// starting point and each subsequent iterate before solving a subproblem. Use
+/// is solver-internal working state. By default, the solver checks the gradient
+/// infinity norm at the starting point and before each subsequent subproblem,
+/// with a cutoff of `1e-8` in `f64` or `1e-6` in `f32`. In exact-Hessian
+/// mode with [`MoreSorensen`], the solver instead examines the model first so
+/// it can find a negative-curvature step even at a zero gradient. Use
 /// [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance)
-/// to change the cutoff or pass `None` to disable the default. Either
+/// to set an early infinity-norm cutoff, or use
 /// [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance)
 /// or [`with_relative_gradient_tolerance`](Self::with_relative_gradient_tolerance)
-/// replaces the default with a Euclidean test. Observed step and cost-change
-/// checks are opt-in. Set iteration and evaluation budgets on the executor.
+/// for an early Euclidean gradient check. Any of these checks can stop at
+/// a saddle. Pass `None` to disable the early gradient check. Observed step
+/// and cost-change checks are opt-in. Set iteration and evaluation budgets
+/// on the executor.
 ///
 /// A successful infinity-norm check reports
 /// [`crate::ConvergenceTest::AbsoluteGradientInfinity`] with the compact code
@@ -995,6 +1003,9 @@ where
         _: &Problem<P>,
         state: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
+        if !Sub::CHECK_GRADIENT_BEFORE_SUBPROBLEM {
+            return None;
+        }
         check_absolute_gradient_infinity(
             state,
             default_gradient_infinity_tolerance(),
@@ -1212,6 +1223,99 @@ mod tests {
                 &[h11, h12, h12, 200.0],
             ))
         }
+    }
+
+    #[test]
+    fn more_sorensen_searches_for_curvature_at_a_stationary_saddle() {
+        struct Quartic;
+
+        impl CostFunction for Quartic {
+            type Param = [f64; 2];
+            type Output = f64;
+            type Error = std::convert::Infallible;
+
+            fn cost(&self, &[x, y]: &Self::Param) -> Result<f64, Self::Error> {
+                Ok(x.powi(4) - 2.0 * x * x + y * y)
+            }
+        }
+
+        impl Gradient for Quartic {
+            type Gradient = [f64; 2];
+
+            fn gradient(
+                &self,
+                &[x, y]: &Self::Param,
+            ) -> Result<Self::Gradient, Self::Error> {
+                Ok([4.0 * x * (x * x - 1.0), 2.0 * y])
+            }
+        }
+
+        impl Hessian for Quartic {
+            type Hessian = [[f64; 2]; 2];
+
+            fn hessian(
+                &self,
+                &[x, _]: &Self::Param,
+            ) -> Result<Self::Hessian, Self::Error> {
+                Ok([[12.0 * x * x - 4.0, 0.0], [0.0, 2.0]])
+            }
+        }
+
+        let solver = || TrustRegion::with_subproblem(MoreSorensen::new());
+        let result = Executor::from_start(Quartic, solver(), [0.0; 2])
+            .require_evaluated_state()
+            .max_iter(1)
+            .run()
+            .unwrap();
+        let (&[x, y], cost, _) = result.state.current().unwrap();
+        assert_eq!(result.iter(), 1);
+        assert_eq!(result.counts.hessian_evals, 1);
+        assert!((x.abs() - 1.0).abs() < 1e-12);
+        assert!(y.abs() < 1e-12);
+        assert!((cost + 1.0).abs() < 1e-12);
+
+        let early_stop = Executor::from_start(
+            Quartic,
+            solver().with_absolute_gradient_infinity_tolerance(0.0),
+            [0.0; 2],
+        )
+        .max_iter(1)
+        .run()
+        .unwrap();
+        assert_eq!(
+            early_stop.report.code(),
+            crate::TerminationCode::SolverConverged
+        );
+        assert_eq!(early_stop.report.stage, crate::TerminationStage::Boundary);
+        assert_eq!(early_stop.iter(), 0);
+        assert_eq!(early_stop.param(), &[0.0; 2]);
+        assert_eq!(early_stop.counts.hessian_evals, 0);
+    }
+
+    #[test]
+    fn more_sorensen_converges_after_examining_a_stationary_minimum() {
+        let result = Executor::from_start(
+            Quadratic,
+            TrustRegion::with_subproblem(MoreSorensen::new()),
+            vec![0.0; 2],
+        )
+        .require_evaluated_state()
+        .max_iter(1)
+        .run()
+        .unwrap();
+
+        assert_eq!(
+            result.report.code(),
+            crate::TerminationCode::SolverConverged
+        );
+        assert_eq!(
+            result.report.stage,
+            crate::TerminationStage::Step { completed: false }
+        );
+        assert_eq!(result.iter(), 0);
+        assert_eq!(result.counts.hessian_evals, 1);
+        assert_eq!(result.counts.cost_evals, 1);
+        assert_eq!(result.counts.gradient_evals, 1);
     }
 
     #[test]

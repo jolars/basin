@@ -100,12 +100,16 @@ faer with both `f32` and `f64`.
 controls acceptance. Scale parameters so one Euclidean radius is meaningful.
 These settings are algorithm controls, not accuracy tolerances.
 
-All three modes check the gradient infinity norm at the starting point and
-before each subsequent subproblem. The default threshold is `1e-8` in `f64`
-and `1e-6` in `f32`. Use `with_absolute_gradient_infinity_tolerance` to change
-the cutoff or pass `None` to disable the default. Use
-`with_absolute_gradient_tolerance` or `with_relative_gradient_tolerance` to
-replace it with a Euclidean gradient test. Steihaug's forcing parameters control
+By default, the solver checks the gradient infinity norm at the starting point
+and before each subsequent subproblem. The threshold is `1e-8` in `f64` and
+`1e-6` in `f32`. In exact-Hessian mode, `MoreSorensen` examines the model
+first so it can find negative curvature even at a zero gradient.
+
+Use `with_absolute_gradient_infinity_tolerance` to set an early infinity-norm
+check, or use `with_absolute_gradient_tolerance` or
+`with_relative_gradient_tolerance` for a Euclidean gradient check. Any of these
+checks can stop at a saddle before the solver examines the model. Pass `None`
+to disable the early gradient check. Steihaug's forcing parameters control
 how accurately it solves the subproblem.
 
 Observed step and cost-change checks are opt-in. If a finite model predicts no

@@ -94,10 +94,15 @@ subproblem, including at the starting point. The threshold is `1e-8` in
 `ConvergenceTest::AbsoluteGradientInfinity` with the compact code
 `TerminationCode::SolverConverged`.
 
-Use `.with_absolute_gradient_infinity_tolerance(None)` to restore the
-exact-zero fallback. This lets `MoreSorensen` look for negative curvature at
-a stationary point. An explicit absolute or relative Euclidean gradient
-tolerance replaces the default.
+Exact-Hessian `MoreSorensen` still examines the model first so it can find
+negative curvature at a stationary point. It reports convergence when the
+finite model predicts no decrease and the gradient norm is exactly zero.
+Gauss–Newton `MoreSorensen` uses the early infinity-norm check by default.
+
+An explicit infinity-norm or Euclidean gradient tolerance can stop at an
+iteration boundary before the solver examines the model, including at a
+saddle. Use `.with_absolute_gradient_infinity_tolerance(None)` to disable the
+early check and use the exact-zero fallback.
 
 Custom parameter vector types now need to implement `NormInfinity<F>`.
 

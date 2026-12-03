@@ -4,9 +4,9 @@ use basin::{
     ArctanLoss, CauchyPoint, DenseMatrix, DenseMatrixFromFn, Dogleg, Dot,
     Executor, GaussNewtonModel, GramMatrix, HuberLoss, Jacobian,
     LinearSolveSpd, LossFunction, MatTransposeVec, MatVec, MatrixFinite,
-    NegInPlace, NormInfinity, NormSquared, Residual, RobustLeastSquares,
-    Scalar, ScaleInPlace, ScaledAdd, SquaredLoss, TerminationCode,
-    TerminationStage, TrustRegion, VectorIndex, VectorLen,
+    MoreSorensen, NegInPlace, NormInfinity, NormSquared, Residual,
+    RobustLeastSquares, Scalar, ScaleInPlace, ScaledAdd, SquaredLoss,
+    TerminationCode, TerminationStage, TrustRegion, VectorIndex, VectorLen,
 };
 use std::cell::Cell;
 use std::convert::Infallible;
@@ -48,6 +48,27 @@ impl<V: VectorIndex<F> + DenseMatrixFromFn<F>, F: Scalar> Jacobian
             _ => F::zero(),
         }))
     }
+}
+
+#[test]
+fn more_sorensen_checks_the_least_squares_gradient_before_solving_the_model() {
+    let start = vec![2.0 + 1e-10, 1.0];
+    let result = Executor::from_start(
+        Linear {
+            vector: <[f64]>::to_vec,
+        },
+        TrustRegion::least_squares_with(MoreSorensen::new()),
+        start.clone(),
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
+
+    assert_eq!(result.report.code(), TerminationCode::SolverConverged);
+    assert_eq!(result.report.stage, TerminationStage::Boundary);
+    assert_eq!(result.param(), &start);
+    assert_eq!(result.counts.residual_evals, 1);
+    assert_eq!(result.counts.jacobian_evals, 1);
 }
 
 fn check_backend<V, F>(vector: fn(&[F]) -> V)

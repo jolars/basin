@@ -35,8 +35,8 @@ use crate::core::math::{
 /// produces a zero no-progress step with a non-finite predicted reduction,
 /// which the driver reports as a solver failure rather than convergence.
 ///
-/// This is an exact-Hessian strategy only; it cannot be paired with
-/// [`MatrixFree`](super::MatrixFree). Its `O(n³)` eigendecomposition and
+/// This strategy requires a matrix from [`ExactHessian`](super::ExactHessian)
+/// or [`GaussNewtonModel`](super::GaussNewtonModel). Its `O(n³)` eigendecomposition and
 /// factorizations make it appropriate for small or medium dense problems
 /// where a globally near-exact subproblem step justifies the extra work. For
 /// large problems, prefer [`Steihaug`](super::Steihaug).
@@ -104,6 +104,8 @@ where
         + MatVec<V>
         + SymmetricEigen<V>,
 {
+    const CHECK_GRADIENT_BEFORE_SUBPROBLEM: bool = false;
+
     fn solve(&self, g: &V, b: &M, radius: F) -> Step<V, F> {
         let n = g.vec_len();
         if n == 0 {

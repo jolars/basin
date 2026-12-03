@@ -184,16 +184,11 @@ whether to adopt the conditional changes below.
   `Failed`. Moré–Thuente can select positive evaluated steps on native warnings.
   See the [gradient descent regressions](crates/basin/tests/gradient_descent_line_search_evaluations.rs)
   and [line-search migration](web/src/guide/migrating-to-v4/index.md#line-searches).
-- [ ] **Preserve Moré–Sorensen's default curvature search.** From `[0, 0]` on
-  `x⁴ - 2x² + y²`, the new trust-region gradient check stops at cost `0`
-  with zero Hessian requests. Disabling the check with
-  `with_absolute_gradient_infinity_tolerance(None)` lets Moré–Sorensen
-  accept a step to `[1, 0]` at cost `-1`. Let this strategy examine the
-  model before default convergence. Keep the early check for the other
-  strategies and document the behavior of an explicit gradient tolerance.
-  Test a saddle and a stationary minimum. See the [trust-region
-  driver](crates/basin/src/solver/trust_region.rs) and [migration
-  guidance](web/src/guide/migrating-to-v4/index.md#trust-region-default-stationarity).
+- [x] **Preserve Moré–Sorensen's default curvature search.** In exact-Hessian
+  mode, Moré–Sorensen examines the model before checking for exact stationarity.
+  Regression tests cover saddle escape, a stationary minimum, and an explicit
+  early stop. See the [trust-region driver](crates/basin/src/solver/trust_region.rs)
+  and [migration guidance](web/src/guide/migrating-to-v4/index.md#trust-region-default-stationarity).
 - [ ] **Handle missing inner objectives in Basin hopping.** A custom `WarmStart`
   can publish a `SelectedState` via `replace_without_cost`, then return a
   clean numerical stop. Basin hopping unwraps the optional cost during
