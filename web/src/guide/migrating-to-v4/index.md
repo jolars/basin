@@ -169,10 +169,13 @@ run exactly, open the checkpoint with the Basin version that wrote it. To start
 a new run in Basin 4.0, export the saved point with that version and pass it to
 `Executor::from_start` with a newly configured solver.
 
-Open older native state snapshots with the version that wrote them. Export the
+The native state snapshot format is now version 2. `read_state_snapshot`
+checks the concrete Rust state type name before decoding the payload. Load
+the snapshot with the same state type, including its parameter and scalar types.
+Open older snapshots with the Basin version that wrote them, then export the
 saved point and pass it to `Executor::from_start` for a fresh run in Basin 4.0.
-The native state snapshot format is now version 3, and the exact checkpoint
-format is version 7. The readers reject older formats before decoding.
+The exact checkpoint format is version 7. Both readers reject older formats
+before decoding.
 Application-managed Serde payloads need a new format revision for the
 eight-counter layout and the expanded inner budget array.
 

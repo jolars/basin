@@ -10,9 +10,11 @@ use basin::{FirstOrderState, State};
 mod file {
     use super::*;
     use basin::{
-        CostFunction, Executor, Gradient, GradientDescent, ObserverMode,
-        StateSnapshotWriter, read_checkpoint, read_state_snapshot,
+        CostFunction, Executor, Gradient, GradientDescent, Observe,
+        ObserverMode, PointState, StateSnapshotWriter, read_checkpoint,
+        read_state_snapshot,
     };
+    use std::any::type_name;
 
     struct Quadratic;
 
@@ -81,8 +83,11 @@ mod file {
             read_state_snapshot(&path).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[..8], b"BASINST\0");
-        assert_eq!(&bytes[8..12], &3_u32.to_le_bytes());
-        assert_eq!(&bytes[12..], postcard::to_allocvec(&reloaded).unwrap());
+        assert_eq!(&bytes[8..12], &2_u32.to_le_bytes());
+        let (stored_type, payload) =
+            postcard::take_from_bytes::<&str>(&bytes[12..]).unwrap();
+        assert_eq!(stored_type, type_name::<FirstOrderState<Vec<f64>>>());
+        assert_eq!(payload, postcard::to_allocvec(&reloaded).unwrap());
         let error = read_checkpoint::<u8, u8>(&path).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
         assert!(error.to_string().contains("magic"));
@@ -114,6 +119,30 @@ mod file {
     }
 
     #[test]
+    fn state_snapshot_rejects_a_byte_compatible_type() {
+        type Saved = PointState<[f32; 2], f64>;
+        type Scalar = PointState<f64, f64>;
+
+        let path = std::env::temp_dir()
+            .join(format!("basin-state-type-{}.ckpt", std::process::id()));
+        let state = Saved::new([1.0, 2.0]);
+        StateSnapshotWriter::new(&path).observe_iter(&state);
+        assert_eq!(read_state_snapshot::<Saved>(&path).unwrap(), state);
+
+        let payload = postcard::to_allocvec(&state).unwrap();
+        let (_, remaining) =
+            postcard::take_from_bytes::<Scalar>(&payload).unwrap();
+        assert!(remaining.is_empty());
+
+        let error = read_state_snapshot::<Scalar>(&path).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        let message = error.to_string();
+        assert!(message.contains(type_name::<Saved>()));
+        assert!(message.contains(type_name::<Scalar>()));
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
     fn unprefixed_state_snapshots_are_rejected() {
         let path = std::env::temp_dir()
             .join(format!("basin-unprefixed-{}.ckpt", std::process::id()));
@@ -131,15 +160,22 @@ mod file {
     fn invalid_postcard_state_snapshots_are_rejected() {
         let path = std::env::temp_dir()
             .join(format!("basin-invalid-{}.ckpt", std::process::id()));
-        let prefix = [b"BASINST\0".as_slice(), &3_u32.to_le_bytes()].concat();
-        let mut unsupported = prefix.clone();
-        unsupported[8..12].copy_from_slice(&2_u32.to_le_bytes());
+        let prefix = [b"BASINST\0".as_slice(), &2_u32.to_le_bytes()].concat();
+        for version in [1_u32, 3] {
+            let unsupported =
+                [b"BASINST\0".as_slice(), &version.to_le_bytes(), &[1]]
+                    .concat();
+            std::fs::write(&path, unsupported).unwrap();
+            let error = read_state_snapshot::<u8>(&path).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("format version {version}; expected 2"))
+            );
+        }
 
-        unsupported.push(1);
-        std::fs::write(&path, &unsupported).unwrap();
-        let error = read_state_snapshot::<u8>(&path).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-        assert!(error.to_string().contains("format version 2; expected 3"));
+        let u8_header = postcard::to_allocvec(type_name::<u8>()).unwrap();
 
         for bytes in [
             vec![],
@@ -147,13 +183,17 @@ mod file {
             prefix[..8].to_vec(),
             prefix[..10].to_vec(),
             prefix.clone(),
-            [prefix.as_slice(), &[1, 0]].concat(),
+            [prefix.as_slice(), &[2, b'u']].concat(),
+            [prefix.as_slice(), &[1, 0xff]].concat(),
+            [prefix.as_slice(), &u8_header, &[1, 0]].concat(),
         ] {
             std::fs::write(&path, bytes).unwrap();
             let error = read_state_snapshot::<u8>(&path).unwrap_err();
             assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
         }
-        std::fs::write(&path, [prefix.as_slice(), &[2]].concat()).unwrap();
+        let bool_header = postcard::to_allocvec(type_name::<bool>()).unwrap();
+        std::fs::write(&path, [prefix.as_slice(), &bool_header, &[2]].concat())
+            .unwrap();
         assert_eq!(
             read_state_snapshot::<bool>(&path).unwrap_err().kind(),
             std::io::ErrorKind::InvalidData

@@ -196,15 +196,11 @@ whether to adopt the conditional changes below.
   skips the fallback evaluation. See [Basin
   hopping](crates/basin/src/solver/basin_hopping.rs) and [inner
   composition](crates/basin/src/core/inner.rs).
-- [ ] **Check concrete state types when reading snapshots.** A Postcard snapshot
-  of `PointState<[f32; 2], f64>` with parameter `[1.0, 2.0]` successfully
-  decodes as `PointState<f64, f64>` with parameter `2.000000473111868`. Add
-  type metadata while the snapshot format is changing, using the exact
-  checkpoint reader as a reference. Test that the two types with compatible
-  byte layouts are distinguished, bump the format version, and update the
-  migration guide. See [state
-  snapshots](crates/basin/src/core/observer/state_snapshot.rs) and [exact
-  checkpoints](crates/basin/src/core/checkpoint.rs).
+- [x] **Check concrete state types when reading snapshots.** Version 2 checks
+  the recorded type name before decoding. The [regression
+  test](crates/basin/tests/state_snapshot.rs) covers `PointState<[f32; 2], f64>`
+  and `PointState<f64, f64>`, which have compatible byte layouts. See the
+  [migration guide](web/src/guide/migrating-to-v4/index.md#existing-files).
 
 ### Public API decisions
 

@@ -4,6 +4,7 @@
 //! For exact continuation, use the solver-aware
 //! [`CheckpointWriter`](crate::CheckpointWriter).
 
+use std::any::type_name;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -16,15 +17,16 @@ use crate::core::state::State;
 use crate::core::termination::TerminationReport;
 
 const MAGIC: &[u8; 8] = b"BASINST\0";
-const FORMAT_VERSION: u32 = 3;
+const FORMAT_VERSION: u32 = 2;
 
 /// Write the current state to a file with [`postcard`], overwriting the
 /// previous snapshot.
 ///
 /// Available on native targets with `checkpoint-postcard`.
 ///
-/// Files start with `BASINST\0` and a little-endian `u32` format version of 3,
-/// followed by the postcard payload.
+/// Files start with `BASINST\0` and a little-endian `u32` format version of 2,
+/// followed by the concrete Rust state type name and state payload, both
+/// encoded with postcard.
 ///
 /// A state snapshot records an iterate for a later warm start.
 /// Register it with an [`ObserverMode`](super::ObserverMode) to pick the
@@ -90,12 +92,11 @@ impl StateSnapshotWriter {
     /// Write the serialized state to a temporary sibling before renaming it
     /// into place to protect the previous snapshot during the write.
     fn write<S: Serialize>(&self, state: &S) -> io::Result<()> {
-        let payload = postcard::to_allocvec(state).map_err(io::Error::other)?;
-        let mut bytes =
-            Vec::with_capacity(MAGIC.len() + size_of::<u32>() + payload.len());
+        let mut bytes = Vec::new();
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
-        bytes.extend_from_slice(&payload);
+        let bytes = postcard::to_extend(&(type_name::<S>(), state), bytes)
+            .map_err(io::Error::other)?;
         let tmp = self.path.with_extension("tmp");
         fs::write(&tmp, &bytes)?;
         fs::rename(&tmp, &self.path)
@@ -142,11 +143,13 @@ where
 /// Pass the concrete state to [`Executor::new`](crate::Executor::new) to warm
 /// start a fresh run.
 ///
-/// Reads postcard state format version 3 without modifying the file. Missing
-/// format markers, unsupported versions, malformed data, and trailing bytes
-/// return [`io::ErrorKind::InvalidData`].
+/// Reads postcard state format version 2 without modifying the file. The
+/// recorded Rust type name must match the requested concrete state type before
+/// the reader decodes the payload. Missing format markers, unsupported
+/// versions, type mismatches, malformed data, and trailing bytes return
+/// [`io::ErrorKind::InvalidData`].
 ///
-/// The file must match the concrete state's serialized layout. See the
+/// Use compatible builds of the state type and its dependencies. See the
 /// [migration guide](https://basin.rs/guide/migrating-to-v4/#existing-files)
 /// for using files from older versions of Basin.
 pub fn read_state_snapshot<S: DeserializeOwned>(
@@ -171,9 +174,20 @@ pub fn read_state_snapshot<S: DeserializeOwned>(
             "unsupported state snapshot format version {version}; expected {FORMAT_VERSION}"
         )));
     }
-    let (state, remaining) =
-        postcard::take_from_bytes(&body[size_of::<u32>()..])
-            .map_err(|error| invalid_data(&error.to_string()))?;
+    let (stored_type, payload) = postcard::take_from_bytes::<&str>(
+        &body[size_of::<u32>()..],
+    )
+    .map_err(|error| {
+        invalid_data(&format!("invalid state snapshot type name: {error}"))
+    })?;
+    let expected_type = type_name::<S>();
+    if stored_type != expected_type {
+        return Err(invalid_data(&format!(
+            "state snapshot type is {stored_type:?}, expected {expected_type:?}"
+        )));
+    }
+    let (state, remaining) = postcard::take_from_bytes(payload)
+        .map_err(|error| invalid_data(&error.to_string()))?;
     if !remaining.is_empty() {
         return Err(invalid_data("trailing data in state snapshot"));
     }
