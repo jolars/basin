@@ -180,42 +180,48 @@ whether to adopt the conditional changes below.
 ### Fix before tagging
 
 - [x] **Return a usable line-search result on exhaustion.** Wolfe and
-  Moré–Thuente return an evaluated fallback with sufficient decrease or report
-  `Failed`. Moré–Thuente can select positive evaluated steps on native warnings.
-  See the [gradient descent regressions](crates/basin/tests/gradient_descent_line_search_evaluations.rs)
-  and [line-search migration](web/src/guide/migrating-to-v4/index.md#line-searches).
+  Moré–Thuente return an evaluated fallback with sufficient decrease or
+  report `Failed`. Moré–Thuente can select positive evaluated steps on
+  native warnings. See the [gradient descent
+  regressions](crates/basin/tests/gradient_descent_line_search_evaluations.rs)
+  and [line-search
+  migration](web/src/guide/migrating-to-v4/index.md#line-searches).
 - [x] **Preserve Moré–Sorensen's default curvature search.** In exact-Hessian
-  mode, Moré–Sorensen examines the model before checking for exact stationarity.
-  Regression tests cover saddle escape, a stationary minimum, and an explicit
-  early stop. See the [trust-region driver](crates/basin/src/solver/trust_region.rs)
-  and [migration guidance](web/src/guide/migrating-to-v4/index.md#trust-region-default-stationarity).
+  mode, Moré–Sorensen examines the model before checking for exact
+  stationarity. Regression tests cover saddle escape, a stationary minimum,
+  and an explicit early stop. See the [trust-region
+  driver](crates/basin/src/solver/trust_region.rs) and [migration
+  guidance](web/src/guide/migrating-to-v4/index.md#trust-region-default-stationarity).
 - [x] **Handle missing inner objectives in Basin hopping.** When the run can
   continue, initialization evaluates the original seed if the inner solver
-  supplies no objective. Later hops without an objective count as rejections.
-  Regression tests cover both paths and check that an inner application stop
-  skips the fallback evaluation. See [Basin
+  supplies no objective. Later hops without an objective count as
+  rejections. Regression tests cover both paths and check that an inner
+  application stop skips the fallback evaluation. See [Basin
   hopping](crates/basin/src/solver/basin_hopping.rs) and [inner
   composition](crates/basin/src/core/inner.rs).
 - [x] **Check concrete state types when reading snapshots.** Version 2 checks
   the recorded type name before decoding. The [regression
-  test](crates/basin/tests/state_snapshot.rs) covers `PointState<[f32; 2], f64>`
-  and `PointState<f64, f64>`, which have compatible byte layouts. See the
-  [migration guide](web/src/guide/migrating-to-v4/index.md#existing-files).
+  test](crates/basin/tests/state_snapshot.rs) covers
+  `PointState<[f32; 2], f64>` and `PointState<f64, f64>`, which have
+  compatible byte layouts. See the [migration
+  guide](web/src/guide/migrating-to-v4/index.md#existing-files).
 
 ### Public API decisions
 
 - [x] **Let initialization report a clean stop.** `Solver::init` updates the
   state in place and returns `SolverInit`. Both drivers publish progress
-  before honoring an initialization stop, ahead of the first boundary checks.
-  Basin hopping propagates an inner application stop even with `max_iter(0)`.
-  Exact checkpoint capture requires a step-ready solver and state.
-  `check_convergence` is the solver's boundary hook. See the
-  [regression tests](crates/basin/tests/basin_hopping_progress.rs)
-  and [migration guide](web/src/guide/migrating-to-v4/index.md#initialization-outcomes).
+  before honoring an initialization stop, ahead of the first boundary
+  checks. Basin hopping propagates an inner application stop even with
+  `max_iter(0)`. Exact checkpoint capture requires a step-ready solver and
+  state. `check_convergence` is the solver's boundary hook. See the
+  [regression tests](crates/basin/tests/basin_hopping_progress.rs) and
+  [migration
+  guide](web/src/guide/migrating-to-v4/index.md#initialization-outcomes).
 - [x] **Support opt-in callback limits that return usable progress.** The
   `Executor::run_with_callback_stop` and `run_loop_with_callback_stop`
   return saved progress and final request counts when a callback declines
-  more work. See the [integration tests](crates/basin/tests/callback_stops.rs).
+  more work. See the [integration
+  tests](crates/basin/tests/callback_stops.rs).
 - [ ] **Require one selection publication hook.** The default
   `publish_selection` calls the required `update_best` and returns `None`. A
   custom state can publish an improved record and silently miss both
@@ -243,9 +249,9 @@ whether to adopt the conditional changes below.
   formats, and termination evidence. Check fused and failed callbacks and
   nested runs. See [evaluation kinds](crates/basin/src/core/problem.rs) and
   [constraint evaluation](crates/basin/src/core/constraint/evaluation.rs).
-- [x] **Make L-BFGS and L-BFGS-B constructors explicit.** `Lbfgs::new()`
-  selects unconstrained L-BFGS and `Lbfgsb::new()` selects L-BFGS-B. Both
-  use the shared implementation. The [migration
+- [x] **Make L-BFGS and L-BFGS-B constructors explicit.** `Lbfgs::new()` selects
+  unconstrained L-BFGS and `Lbfgsb::new()` selects L-BFGS-B. Both use the
+  shared implementation. The [migration
   guide](web/src/guide/migrating-to-v4/index.md#l-bfgs-and-l-bfgs-b-construction)
   calls out 3.x bounded `Lbfgs` call sites because they can still compile
   after upgrading and silently ignore their constraints.
@@ -268,9 +274,10 @@ whether to adopt the conditional changes below.
   iteration zero. See [BFGS](crates/basin/src/solver/bfgs.rs) and
   [DenseBackend](crates/basin/src/core/math/linalg.rs).
 - [x] **Make borrowing a problem straightforward.** Shared references forward
-  problem traits, including fused and in-place callbacks and typed constraints.
-  See the [migration guide](web/src/guide/migrating-to-v4/index.md#borrowing-a-problem)
-  for overlapping downstream implementations.
+  problem traits, including fused and in-place callbacks and typed
+  constraints. See the [migration
+  guide](web/src/guide/migrating-to-v4/index.md#borrowing-a-problem) for
+  overlapping downstream implementations.
 - [ ] **Support scoped hooks and solver-aware borrowed stops.** Even
   `LocalHooks` requires `'static`, so collecting a built-in history after a
   solve uses a shared wrapper. Support borrowing a local history or closure
@@ -546,6 +553,23 @@ epsilon:
   Analyzer's block-arrowhead pricing problem to check that a structured
   solve can retain reflection. Verify the near-box case and joint toy
   economy against Vic3's existing Basin fork.
+- [ ] **Add a backend benchmark for dense TRF.** Use the same dense
+  least-squares problems and accuracy targets to compare solve times for
+  `Vec` with `DenseMatrix`, nalgebra, ndarray, and faer. Publish the results
+  on the [backend benchmarks
+  page](web/src/guide/benchmarks/backends/index.md).
+- [ ] **Evaluate backend-specific SVDs for dense TRF.** Share the rank cutoff
+  and trust-region step calculation across factorizations. Keep the portable
+  path available for native arrays, custom Jacobians, and default WASM
+  builds. Compare time and solution quality on well-conditioned and
+  rank-deficient fits in `f32` and `f64`.
+  - [ ] **`Vec` with `DenseMatrix`.** Benchmark contiguous column storage and
+    cached, safely scaled norms in the portable Jacobi SVD.
+  - [ ] **nalgebra.** Benchmark its native thin SVD and an economy-size LAPACK
+    `xGESDD` call under the existing `nalgebra-lapack` feature.
+  - [ ] **ndarray.** Evaluate an opt-in LAPACK SVD alongside the portable path
+    used by `ndarray` and `ndarray-blas`.
+  - [ ] **faer.** Benchmark `Mat::thin_svd` on the augmented Jacobian.
 - [ ] **Evaluate MossA's reflective least-squares optimizations.** Benchmark QR
   compression for tall Jacobians and the other vendored optimizations
   against stock Basin. Use the measured mixture and velocity calibration
