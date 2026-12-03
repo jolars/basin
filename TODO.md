@@ -177,6 +177,179 @@ whether to adopt the conditional changes below.
   and the [migration
   guide](web/src/guide/migrating-to-v4/index.md#in-place-solver-steps).
 
+### Fix before tagging
+
+- [ ] **Return a usable line-search result on exhaustion.** On
+  `f(x) = 0.5x² + 1000 min(x, 0)^4` from `x = 1`, Wolfe with
+  `alpha_init(0.75)`, curvature coefficient `0.1`, and `max_iter(1)`
+  evaluates cost `0.03125` at step `0.75`, then returns the untested step
+  `1.5`. Gradient descent accepts it and raises the cost from `0.5` to
+  `62.625`. Moré–Thuente with `maxfev(0)` can return `Step(0)`, which
+  gradient descent counts as a completed iteration at the same point.
+  Reserve `Step` for deliberate unevaluated proposals. Return an evaluated,
+  usable fallback or `Failed` on exhaustion, and preserve the positive-step
+  warning behavior needed for L-BFGS-B reference parity. Update the existing
+  Wolfe exhaustion test and cover both exits through gradient descent. See
+  [Wolfe](crates/basin/src/line_search/wolfe.rs),
+  [Moré–Thuente](crates/basin/src/line_search/more_thuente.rs), and [the
+  line-search
+  migration](web/src/guide/migrating-to-v4/index.md#line-searches).
+- [ ] **Preserve Moré–Sorensen's default curvature search.** From `[0, 0]` on
+  `x⁴ - 2x² + y²`, the new trust-region gradient check stops at cost `0`
+  with zero Hessian requests. Disabling the check with
+  `with_absolute_gradient_infinity_tolerance(None)` lets Moré–Sorensen
+  accept a step to `[1, 0]` at cost `-1`. Let this strategy examine the
+  model before default convergence. Keep the early check for the other
+  strategies and document the behavior of an explicit gradient tolerance.
+  Test a saddle and a stationary minimum. See the [trust-region
+  driver](crates/basin/src/solver/trust_region.rs) and [migration
+  guidance](web/src/guide/migrating-to-v4/index.md#trust-region-default-stationarity).
+- [ ] **Handle missing inner objectives in Basin hopping.** A custom `WarmStart`
+  can publish a `SelectedState` via `replace_without_cost`, then return a
+  clean numerical stop. Basin hopping unwraps the optional cost during
+  initialization and again during refinement. Route the stop before
+  inspecting the record. Define a coherent fallback or stop at
+  initialization and decline a later candidate with no objective. Test both
+  entry points with a custom inner solver. See [Basin
+  hopping](crates/basin/src/solver/basin_hopping.rs) and [inner
+  composition](crates/basin/src/core/inner.rs).
+- [ ] **Check concrete state types when reading snapshots.** A Postcard snapshot
+  of `PointState<[f32; 2], f64>` with parameter `[1.0, 2.0]` successfully
+  decodes as `PointState<f64, f64>` with parameter `2.000000473111868`. Add
+  type metadata while the snapshot format is changing, using the exact
+  checkpoint reader as a reference. Test that the two types with compatible
+  byte layouts are distinguished, bump the format version, and update the
+  migration guide. See [state
+  snapshots](crates/basin/src/core/observer/state_snapshot.rs) and [exact
+  checkpoints](crates/basin/src/core/checkpoint.rs).
+
+### Public API decisions
+
+- [ ] **Let initialization report a clean stop.** `Solver::init` can return
+  state or a hard error. Basin hopping saves an inner application stop and
+  reports it from `terminate`, where the outer boundary checks can override
+  it. Reproduce with an inner stop closure that always returns
+  `ApplicationStop` and an outer `max_iter(0)`. Give initialization a
+  structured outcome with an optional stop, define precedence explicitly,
+  and test both owned and borrowed execution. Document changes for custom
+  solvers and decide whether to consolidate the legacy `terminate` hook into
+  `check_convergence` as part of the migration. See
+  [Solver](crates/basin/src/core/solver.rs),
+  [Executor](crates/basin/src/core/executor.rs), and [Basin
+  hopping](crates/basin/src/solver/basin_hopping.rs).
+- [ ] **Design opt-in callback limits that return usable progress.** Existing
+  evaluation budgets check at boundaries and permit initialization to
+  consume more than the limit.
+  [EGObox](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L156-L193)
+  raises a callback error and saves feasible trials separately.
+  [Rustima](https://github.com/zongseung/rustima/blob/be4cb2e7ac950d61d140946d0ca07c76fe8d5fc6/rustima/crates/rustima-core/src/optimizer/lbfgsb.rs#L225-L266)
+  copies the accepted point before each L-BFGS-B step because a callback
+  error discards the state. Isolated ports of both adapters passed their
+  existing tests on the 4.0 draft with these workarounds intact. Design a
+  clean stop through the evaluation and solver contracts with access to
+  coherent published progress. Specify how it works during initialization,
+  line search, and nested or batched work. Preserve boundary-budget behavior
+  and distinguish Basin request counts from application-defined work. In a
+  Rustima-style fused probe, one real callback plus a refused attempt
+  produced two cost and two gradient requests. Offer an exact checkpoint
+  only if the solver and state still describe the same boundary. See [run
+  controls](crates/basin/src/core/run_control.rs) and the existing item on
+  internal evaluation accounting in [Deferred design](#deferred-design).
+- [ ] **Require one selection publication hook.** The default
+  `publish_selection` calls the required `update_best` and returns `None`. A
+  custom state can publish an improved record and silently miss both
+  `NewBest` and `SelectionChanged` observers. Require
+  `publish_selection() -> Option<SelectionChange>` and retire `update_best`.
+  Document how to report an objective improvement, a solver-selected point,
+  or no change. Test custom-state observers and checkpoint sinks, including
+  publication on initialization and partial steps. See
+  [State](crates/basin/src/core/state.rs) and
+  [Executor](crates/basin/src/core/executor.rs).
+- [ ] **Use authoritative counts in result getters.** A legal custom
+  `CountsMirror` that maps cost to total work can report
+  `result.cost_evals() == 3` and `result.counts.cost_evals == 2` for the
+  same run. Return the raw category from result convenience getters or
+  retire them. Keep mirroring for state storage, migrate aggregates to
+  `EvalCounts::total_work()` or explicit application logic, and audit the
+  convergence cache's use of the mapped count. See
+  [Executor](crates/basin/src/core/executor.rs) and [shared
+  convergence](crates/basin/src/core/convergence.rs).
+- [ ] **Count nonlinear constraint work separately.** Nonlinear constraint
+  values and Jacobians currently share `Residual` and `Jacobian` budgets
+  with least-squares callbacks. Give each constraint family its own category
+  so callers can budget each independently. Migrate users of residual
+  budgets in constrained solvers and update count roll-up, checkpoint
+  formats, and termination evidence. Check fused and failed callbacks and
+  nested runs. See [evaluation kinds](crates/basin/src/core/problem.rs) and
+  [constraint evaluation](crates/basin/src/core/constraint/evaluation.rs).
+- [ ] **Make L-BFGS and L-BFGS-B constructors explicit.** Today `Lbfgs::new()`
+  selects L-BFGS-B and callers add `.unbounded()` to get L-BFGS. Give the
+  two modes separate public entry points, for example
+  `Lbfgs::unconstrained()` and `Lbfgsb::new()`. Retire the ambiguous
+  constructor spellings with a compile-time migration. A default flip would
+  let existing bounded calls compile and silently ignore their constraints.
+  Preserve the shared implementation and check both standard and custom
+  line-search construction, the solver catalog, and the WASM consumer. See
+  [L-BFGS constructors](crates/basin/src/solver/lbfgs.rs).
+- [ ] **Hide trust-region scratch types from public annotations.** The fourth
+  type argument currently describes internal storage.
+  `TrustRegion<Steihaug, F, MatrixFree>` defaults to Hessian buffers and
+  cannot solve, while the working spelling appends `()`. Exact and
+  least-squares modes also expose their workspace types. Move storage behind
+  the model mode, with annotations naming inputs such as `ExactHessian<M>`.
+  Check inference, explicit annotations, and buffer reuse after checkpoint
+  restoration. See [TrustRegion](crates/basin/src/solver/trust_region.rs)
+  and [the documented
+  annotations](web/src/guide/migrating-to-v4/index.md#evaluation-buffer-reuse).
+- [ ] **Use the existing infinity-norm capability in BFGS.** A custom vector
+  implementing `NormInfinity` can skip the 4.0 stationarity default because
+  `DenseBackend::dense_norm_infinity` defaults to `None`. Require
+  `NormInfinity` for solving and use `DenseBackend` for matrix inference. An
+  explicitly supplied matrix should work with a vector that has no default
+  matrix association. Test that a custom vector near stationarity stops at
+  iteration zero. See [BFGS](crates/basin/src/solver/bfgs.rs) and
+  [DenseBackend](crates/basin/src/core/math/linalg.rs).
+- [ ] **Make borrowing a problem straightforward.** EGObox, Sojourn, Stochastic
+  RS, and Basin's benchmark crate implement problem traits directly for
+  references to reuse a problem. Calling
+  `Executor::from_start(&problem, ...)` fails if only the owned type
+  implements the traits. Choose blanket reference forwarding in 4.0 or an
+  additive borrowing adapter. Blanket impls can overlap downstream impls for
+  the owned type and its reference. Preserve fused, in-place, and constraint
+  callbacks through whichever route is selected. See the [EGObox reference
+  impls](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L197-L235)
+  and [Basin benchmark](crates/competitor-bench/src/lbfgsb.rs).
+- [ ] **Support scoped hooks and solver-aware borrowed stops.** Even
+  `LocalHooks` requires `'static`, so collecting a built-in history after a
+  solve uses a shared wrapper. Support borrowing a local history or closure
+  for the run's lifetime. Consider a scoped API if changing the existing
+  hook mode types would widen the migration. The owned `stop_when_solver`
+  gives access to COBYLA's radius. EGObox still uses a solver wrapper in the
+  borrowed driver to stop on typed convergence at radius changes. Use that
+  wrapper and a borrowed history as integration fixtures. See the [history
+  test](crates/basin/tests/starter_observers.rs) and [EGObox stopping
+  adapter](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L499-L568).
+- [ ] **Unify root-finding errors.** Brent alone returns `BrentRootError`, which
+  duplicates four variants of `RootError`. Return the common error type and
+  decide whether to keep the old name as a deprecated alias. Check matching
+  on typed callback errors and invalid brackets. See
+  [Brent](crates/basin/src/root/brent.rs) and
+  [RootError](crates/basin/src/root/error.rs).
+- [ ] **Name tolerance setters after their tests.** LM and Gauss–Newton use
+  `with_absolute_gradient_tolerance` for the infinity norm, while the shared
+  setter with that name uses the Euclidean norm. LM's
+  `with_relative_step_tolerance` measures the attempted step, while the
+  shared setter measures changes between published iterates. Use names that
+  expose those distinctions and document the old-to-new mapping. See
+  [LM](crates/basin/src/solver/levenberg_marquardt.rs) and [shared
+  builders](crates/basin/src/core/convergence/builders.rs).
+- [ ] **Document History's optional costs in the migration guide.** Both
+  `records()` and `into_records()` now return `(u64, Option<F>, Option<F>)`
+  entries. Show how callers handle a missing current or selected cost
+  separately from an evaluated non-finite value. See
+  [History](crates/basin/src/core/observer/history.rs) and [checked
+  progress](web/src/guide/migrating-to-v4/index.md#checked-progress-records).
+
 ## Solvers and integrations
 
 These priorities come from comparing Basin with the [SciPy optimization
@@ -282,8 +455,9 @@ epsilon:
     options](https://ceres-solver.readthedocs.io/latest/gradient_solver.html)
 
 - [x] **Set a default stationarity test for `ProjectedGradientDescent`.** Check
-  `norm_inf(x - project(x - g))` before each step, including at the projected
-  starting point. The threshold is `1e-8` in `f64` and `1e-6` in `f32`.
+  `norm_inf(x - project(x - g))` before each step, including at the
+  projected starting point. The threshold is `1e-8` in `f64` and `1e-6` in
+  `f32`.
   - R BB's spectral projected gradient solver uses `1e-5` for the
     projected-gradient infinity norm and `1e-10` for absolute objective change.
     [BB package
@@ -386,6 +560,36 @@ epsilon:
 
 ### Follow-up candidates
 
+- [ ] **Define support for changing analytic residual rows.**
+  [Eunoia](https://github.com/jolars/eunoia/blob/4349ad18e1dbd5a9f7c5069feaa0ac35c4b15303/crates/eunoia/src/fitter/final_layout.rs#L1461-L1506)
+  omits structurally zero rows as geometry changes to avoid enumerating
+  `2^n` regions. A toy problem with changing rows and matching analytic
+  Jacobians converges under bounded LM and panics in reflective TRF's shape
+  assertion. Document and test which analytic solvers support variable rows
+  before tightening the current fixed-length contract or recommending a
+  solver migration. Preserve stable row identities for finite differences
+  and other algorithms that compare rows across points. See
+  [Residual](crates/basin/src/core/problem.rs) and [reflective
+  TRF](crates/basin/src/solver/trust_region_reflective.rs).
+- [ ] **Support bounded callback domains and feasible-trial observation for
+  COBYLA integrations.**
+  [EGObox](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L124-L193)
+  clamps callbacks when the objective is defined only inside the box and
+  records feasible trials separately from Basin's filter-selected record.
+  [GlobalSearch](https://github.com/GermanHeim/globalsearch-rs/blob/af327caa807f334a9e0bead8b0c2d0dc8c429cde/src/local_solver/runner.rs#L125-L159)
+  also clamps callbacks. Evaluate an explicit domain adapter or a
+  feasible-trial observation API, preserving COBYLA's folded-constraint
+  behavior by default. Test a boxed problem that rejects out-of-domain
+  evaluations and a radius stop where the filter selection differs from the
+  best feasible trial. The scoped line-search cap and owned radius hook
+  already cover the separate workarounds listed under 4.0.
+- [ ] **Allow a validated pre-evaluated restart seed.**
+  [lme-rs](https://github.com/x4g4p3x/lme-rs/blob/8b8502d2c9fc84b10562f2c679278dfe66419be5/src/optimizer/basin_backend.rs#L197-L261)
+  uses a one-shot cached objective for an already evaluated Nelder–Mead
+  restart vertex. Prototype an opt-in seed that carries the point and its
+  evaluation. Define how seed provenance affects validation, raw counts, and
+  fresh-run behavior. Verify that restarting can reuse the evaluation while
+  retaining the application's sample-standard-deviation rule.
 - [ ] **Support structured solves in reflective least squares.** Use Vic3
   Analyzer's block-arrowhead pricing problem to check that a structured
   solve can retain reflection. Verify the near-box case and joint toy
@@ -1061,10 +1265,11 @@ and callback-domain contract; `RelaxedInner` does not provide that contract.
 ### State API prototype
 
 - [x] **Prototype shared progress states with solver-owned machinery.** Follow
-  the [shared progress state contracts](crates/basin/src/core/state/progress.rs).
-  Exercise BFGS and L-BFGS for ownership and backend inference, Nelder-Mead for
-  observation, and simulated annealing for continuation. Preserve Basin 1.x public
-  APIs and behavior while evaluating compatible additions.
+  the [shared progress state
+  contracts](crates/basin/src/core/state/progress.rs). Exercise BFGS and
+  L-BFGS for ownership and backend inference, Nelder-Mead for observation,
+  and simulated annealing for continuation. Preserve Basin 1.x public APIs
+  and behavior while evaluating compatible additions.
 
 #### Acceptance checks
 
