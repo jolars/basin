@@ -382,6 +382,13 @@ mod dense_chol;
 mod dense_eig;
 mod dense_qr;
 pub(crate) mod dense_svd;
+#[cfg(any(
+    feature = "nalgebra_v0_32-lapack",
+    feature = "nalgebra_v0_33-lapack",
+    feature = "nalgebra_v0_34-lapack",
+    feature = "nalgebra_v0_35-lapack",
+))]
+mod lapack_svd;
 mod linalg;
 mod sample;
 mod scalar;

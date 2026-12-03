@@ -106,6 +106,7 @@ dependencies = [
  "faer-traits 0.23.2",
  "faer-traits 0.24.0",
  "generativity",
+ "lapack 0.20.0",
  "nalgebra 0.32.6",
  "nalgebra 0.33.3",
  "nalgebra 0.34.2",

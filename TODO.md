@@ -567,8 +567,9 @@ epsilon:
     storage and cached, safely scaled norms in the portable Jacobi SVD.
   - [x] **`nalgebra`.** Benchmarked nalgebra's pure-Rust thin SVD and enabled it
     for augmented models with at least six free coordinates.
-  - [ ] **`nalgebra-lapack`.** Benchmark a direct LAPACK `xGESDD` call with
-    economy-size factors under the existing `nalgebra-lapack` feature.
+  - [x] **`nalgebra-lapack`.** Benchmarked economy-size LAPACK `xGESDD` and
+    enabled it for augmented models with at least 32 free coordinates and
+    at least five rows per column.
   - [ ] **ndarray.** Evaluate an opt-in LAPACK SVD alongside the portable path
     used by `ndarray` and `ndarray-blas`.
   - [x] **faer.** Benchmarked `Mat::thin_svd` and enabled it for augmented

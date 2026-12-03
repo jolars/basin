@@ -1282,7 +1282,22 @@ impl<F: Scalar, R: Dim, C: Dim, S: Storage<F, R, C>> super::MatrixIndex<F>
     }
 }
 
-fn thin_svd<F: Scalar + RealField>(
+if_not_nalgebra_lapack! {
+    use thin_svd_nalgebra as thin_svd;
+}
+
+if_nalgebra_lapack! {
+    fn thin_svd<F: RealField + super::lapack_svd::Gesdd>(
+        rows: usize,
+        cols: usize,
+        matrix: &[F],
+    ) -> Option<DenseSvd<F>> {
+        super::lapack_svd::factor(rows, cols, matrix)
+            .or_else(|| thin_svd_nalgebra(rows, cols, matrix))
+    }
+}
+
+fn thin_svd_nalgebra<F: Scalar + RealField>(
     rows: usize,
     cols: usize,
     matrix: &[F],

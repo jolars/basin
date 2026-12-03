@@ -54,18 +54,28 @@ nalgebra_v0_35 = ["nalgebra_all", "dep:nalgebra", "dep:nalgebra-sparse"]
 nalgebra-lapack = ["nalgebra_v0_35-lapack"]
 # Deprecated compatibility spelling; use `nalgebra-lapack`.
 nalgebra_latest-lapack = ["nalgebra-lapack"]
-nalgebra_v0_32-lapack = ["nalgebra_v0_32", "dep:nalgebra_lapack_0_24"]
-nalgebra_v0_33-lapack = ["nalgebra_v0_33", "dep:nalgebra_lapack_0_25"]
+nalgebra_v0_32-lapack = [
+  "nalgebra_v0_32",
+  "dep:nalgebra_lapack_0_24",
+  "dep:lapack",
+]
+nalgebra_v0_33-lapack = [
+  "nalgebra_v0_33",
+  "dep:nalgebra_lapack_0_25",
+  "dep:lapack",
+]
 nalgebra_v0_34-lapack = [
   "nalgebra_v0_34",
   "dep:nalgebra_lapack_0_27",
   "nalgebra_lapack_0_27/lapack-custom",
+  "dep:lapack",
 ]
 nalgebra_v0_35-lapack = [
   "nalgebra_v0_35",
   "dep:nalgebra-lapack",
   # Avoid activating the unversioned `nalgebra-lapack` feature alias.
   "nalgebra-lapack?/lapack-custom",
+  "dep:lapack",
 ]
 ndarray = ["ndarray_v0_17"]
 # Deprecated compatibility spelling; use `ndarray`.
@@ -128,6 +138,7 @@ nalgebra_lapack_0_24 = { package = "nalgebra-lapack", version = "0.24", optional
 nalgebra_lapack_0_25 = { package = "nalgebra-lapack", version = "0.25", optional = true, default-features = false }
 nalgebra_lapack_0_27 = { package = "nalgebra-lapack", version = "0.27", optional = true, default-features = false }
 nalgebra-lapack = { version = "0.28", optional = true, default-features = false }
+lapack = { version = "0.20", optional = true }
 ndarray_0_15 = { package = "ndarray", version = "0.15", optional = true, default-features = false }
 ndarray_0_16 = { package = "ndarray", version = "0.16", optional = true, default-features = false }
 ndarray = { version = "0.17", optional = true, default-features = false }

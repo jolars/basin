@@ -48,6 +48,9 @@ use step::{Model, interior, number, update_radius};
 /// A thin SVD factors `[J diag(d); diag(sqrt(c))]` directly. Faer matrices
 /// with at least four free coordinates use faer's thin SVD. Nalgebra matrices
 /// with at least six free coordinates use nalgebra's pure-Rust thin SVD.
+/// With the corresponding `nalgebra_v0_XX-lapack` feature, Basin first tries
+/// LAPACK's economy-size SVD when the augmented matrix has at least 32
+/// columns and at least five rows per column.
 /// The portable one-sided Jacobi SVD handles other models and retries failed
 /// factorizations, with a limit of 100 sweeps. Singular directions below the
 /// relative rank cutoff are omitted.
