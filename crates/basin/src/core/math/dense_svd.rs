@@ -6,7 +6,7 @@
 //! 1200–1222, <https://doi.org/10.1137/S1064827594265095>, and LAPACK's DGESVJ.
 //! This is a cyclic implementation, not DGESVJ's pivoted/blocked algorithm.
 
-use super::Scalar;
+use super::{Scalar, norm_l2};
 
 pub(crate) fn norm<F: Scalar>(values: &[F]) -> F {
     values.iter().fold(F::zero(), |s, &x| s.hypot(x))
@@ -14,6 +14,24 @@ pub(crate) fn norm<F: Scalar>(values: &[F]) -> F {
 
 // Backends receive a finite, globally scaled matrix in row-major order.
 pub type ThinSvdKernel<F> = fn(usize, usize, &[F]) -> Option<DenseSvd<F>>;
+
+fn column_pair<F>(
+    columns: &mut [F],
+    rows: usize,
+    p: usize,
+    q: usize,
+) -> (&mut [F], &mut [F]) {
+    let (left, right) = columns.split_at_mut(q * rows);
+    (&mut left[p * rows..][..rows], &mut right[..rows])
+}
+
+fn rotate_columns<F: Scalar>(p: &mut [F], q: &mut [F], c: F, s: F) {
+    for (x, y) in p.iter_mut().zip(q) {
+        let (old_x, old_y) = (*x, *y);
+        *x = c * old_x - s * old_y;
+        *y = s * old_x + c * old_y;
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct DenseSvd<F> {
@@ -56,6 +74,23 @@ impl<F: Scalar> DenseSvd<F> {
     }
 
     fn jacobi(rows: usize, cols: usize, mut a: Vec<F>) -> Option<Self> {
+        // A sweep accesses two whole columns at a time. Pack the workspace
+        // by column and reuse the input buffer for the row-major left factor.
+        let mut columns = Vec::with_capacity(a.len());
+        for j in 0..cols {
+            columns.extend(a.chunks_exact(cols).map(|row| row[j]));
+        }
+        // Preserve the norm rounding on tiny models, where it can change
+        // the TRF stopping decision near a fit at single precision.
+        let column_norm = |column: &[F]| {
+            if cols <= 3 {
+                norm(column)
+            } else {
+                norm_l2(column.iter().copied())
+            }
+        };
+        let mut column_norms: Vec<F> =
+            columns.chunks_exact(rows).map(column_norm).collect();
         let mut v = vec![F::zero(); cols * cols];
         for i in 0..cols {
             v[i * cols + i] = F::one();
@@ -66,17 +101,17 @@ impl<F: Scalar> DenseSvd<F> {
             let mut changed = false;
             for p in 0..cols {
                 for q in p + 1..cols {
-                    let pn = (0..rows)
-                        .fold(F::zero(), |s, i| s.hypot(a[i * cols + p]));
-                    let qn = (0..rows)
-                        .fold(F::zero(), |s, i| s.hypot(a[i * cols + q]));
+                    let pn = column_norms[p];
+                    let qn = column_norms[q];
                     if pn == F::zero() || qn == F::zero() {
                         continue;
                     }
-                    let corr: F = (0..rows)
-                        .map(|i| {
-                            (a[i * cols + p] / pn) * (a[i * cols + q] / qn)
-                        })
+                    let (p_column, q_column) =
+                        column_pair(&mut columns, rows, p, q);
+                    let corr: F = p_column
+                        .iter()
+                        .zip(q_column.iter())
+                        .map(|(&x, &y)| (x / pn) * (y / qn))
                         .sum();
                     if corr.abs() <= tol {
                         continue;
@@ -101,16 +136,14 @@ impl<F: Scalar> DenseSvd<F> {
                     if s == F::zero() {
                         continue;
                     }
-                    for i in 0..rows {
-                        let (x, y) = (a[i * cols + p], a[i * cols + q]);
-                        a[i * cols + p] = c * x - s * y;
-                        a[i * cols + q] = s * x + c * y;
-                    }
-                    for i in 0..cols {
-                        let (x, y) = (v[i * cols + p], v[i * cols + q]);
-                        v[i * cols + p] = c * x - s * y;
-                        v[i * cols + q] = s * x + c * y;
-                    }
+                    rotate_columns(p_column, q_column, c, s);
+                    // Nearly dependent columns can lose most of their norm in
+                    // a rotation. Measure the rotated values to avoid
+                    // cancellation in a norm downdate.
+                    column_norms[p] = column_norm(p_column);
+                    column_norms[q] = column_norm(q_column);
+                    let (p_column, q_column) = column_pair(&mut v, cols, p, q);
+                    rotate_columns(p_column, q_column, c, s);
                     changed = true;
                 }
             }
@@ -122,18 +155,20 @@ impl<F: Scalar> DenseSvd<F> {
         if !converged {
             return None;
         }
-        let mut singular = vec![F::zero(); cols];
-        for j in 0..cols {
-            let length =
-                (0..rows).fold(F::zero(), |s, i| s.hypot(a[i * cols + j]));
-            if length > F::zero() {
-                for i in 0..rows {
-                    a[i * cols + j] = a[i * cols + j] / length;
-                }
+        for (j, column) in columns.chunks_exact(rows).enumerate() {
+            let length = column_norms[j];
+            let divisor = if length > F::zero() { length } else { F::one() };
+            for (row, &x) in a.chunks_exact_mut(cols).zip(column) {
+                row[j] = x / divisor;
             }
-            singular[j] = length;
         }
-        Self::from_factors(rows, singular, a, v)
+        // Convert the accumulated right factor to row-major order as well.
+        for i in 0..cols {
+            for j in i + 1..cols {
+                v.swap(i * cols + j, j * cols + i);
+            }
+        }
+        Self::from_factors(rows, column_norms, a, v)
     }
 
     pub(crate) fn from_factors(
@@ -355,6 +390,33 @@ mod tests {
                     < 1e-6
             );
         }
+    }
+
+    #[test]
+    fn scaled_norms_preserve_tiny_correlated_columns() {
+        fn check<F: Scalar>() {
+            let zero = F::zero();
+            let tiny = F::min_positive_value().sqrt() * F::epsilon();
+            let mut matrix = vec![zero; 16];
+            matrix[0] = F::one();
+            matrix[5] = tiny;
+            matrix[6] = tiny;
+            matrix[10] = tiny;
+            let svd = DenseSvd::factor(4, 4, matrix, None).unwrap();
+            let mut singular = svd.singular;
+            singular.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+            // The tiny block is a scaled [[1, 1], [0, 1]].
+            let phi = F::from_f64(1.618_033_988_749_895).unwrap();
+            let tol = F::from_f64(8.0).unwrap() * F::epsilon();
+            assert_eq!(singular[0], zero);
+            assert!((singular[1] / tiny - F::one() / phi).abs() <= tol);
+            assert!((singular[2] / tiny - phi).abs() <= tol);
+            assert_eq!(singular[3], F::one());
+        }
+
+        check::<f32>();
+        check::<f64>();
     }
 
     #[test]

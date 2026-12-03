@@ -13,6 +13,94 @@ fn vec_backend() {
     reflective_backend::check::<_, f64>(|x| x.to_vec());
     reflective_backend::check::<_, f32>(|x| x.to_vec());
 }
+
+#[test]
+fn bounded_exponential_converges_in_single_precision() {
+    use std::convert::Infallible;
+
+    use basin::{BoxBounds, ConstraintSet, Constraints};
+
+    struct Fit {
+        lower: Vec<f32>,
+        upper: Vec<f32>,
+    }
+
+    impl Fit {
+        fn time(i: usize) -> f32 {
+            (4.0 * i as f64 / 79.0) as f32
+        }
+
+        fn value(x: &[f32], t: f32) -> f32 {
+            x[0] * (-x[1] * t).exp() + x[2]
+        }
+    }
+
+    impl Constraints for Fit {
+        type Set = ConstraintSet<BoxBounds<Vec<f32>>>;
+
+        fn constraints(
+            &self,
+        ) -> <Self::Set as basin::ConstraintDescription>::Borrowed<'_> {
+            ConstraintSet::new().with_bounds(BoxBounds::new(
+                Some(&self.lower),
+                Some(&self.upper),
+            ))
+        }
+    }
+
+    impl CostFunction for Fit {
+        type Param = Vec<f32>;
+        type Output = f32;
+        type Error = Infallible;
+
+        fn cost(&self, _: &Vec<f32>) -> Result<f32, Infallible> {
+            unreachable!("TRF evaluates residuals")
+        }
+    }
+
+    impl Residual for Fit {
+        type Param = Vec<f32>;
+        type Output = Vec<f32>;
+        type Error = Infallible;
+
+        fn residual(&self, x: &Vec<f32>) -> Result<Vec<f32>, Infallible> {
+            Ok((0..80)
+                .map(Self::time)
+                .map(|t| Self::value(x, t) - Self::value(&[3.0, 0.65, 0.25], t))
+                .collect())
+        }
+    }
+
+    impl Jacobian for Fit {
+        type Jacobian = DenseMatrix<f32>;
+
+        fn jacobian(&self, x: &Vec<f32>) -> Result<Self::Jacobian, Infallible> {
+            Ok(DenseMatrix::from_fn(80, 3, |i, j| {
+                let t = Self::time(i);
+                let exponential = (-x[1] * t).exp();
+                [exponential, -x[0] * t * exponential, 1.0][j]
+            }))
+        }
+    }
+
+    let fit = Fit {
+        lower: vec![0.0, 0.0, -0.5],
+        upper: vec![5.0, 2.0, 2.0],
+    };
+    let result = Executor::from_start(
+        fit,
+        TrustRegionReflective::new(),
+        vec![1.0, 1.3, 1.0],
+    )
+    .max_iter(100)
+    .run()
+    .unwrap();
+    assert_eq!(result.report.code(), TerminationCode::SolverConverged);
+    for (x, expected) in result.param().iter().zip([3.0, 0.65, 0.25]) {
+        assert!((x - expected).abs() < 2e-6);
+    }
+}
+
 #[cfg(feature = "nalgebra_all")]
 #[test]
 fn nalgebra_backend() {

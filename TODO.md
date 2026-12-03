@@ -563,8 +563,8 @@ epsilon:
   path available for native arrays, custom Jacobians, and default WASM
   builds. Compare time and solution quality on well-conditioned and
   rank-deficient fits in `f32` and `f64`.
-  - [ ] **`Vec` with `DenseMatrix`.** Benchmark contiguous column storage and
-    cached, safely scaled norms in the portable Jacobi SVD.
+  - [x] **`Vec` with `DenseMatrix`.** Benchmarked and adopted contiguous
+    column storage and cached, safely scaled norms in the portable Jacobi SVD.
   - [ ] **nalgebra.** Benchmark its native thin SVD and an economy-size LAPACK
     `xGESDD` call under the existing `nalgebra-lapack` feature.
   - [ ] **ndarray.** Evaluate an opt-in LAPACK SVD alongside the portable path
