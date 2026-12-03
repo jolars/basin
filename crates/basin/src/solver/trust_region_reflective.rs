@@ -46,8 +46,9 @@ use step::{Model, interior, number, update_radius};
 /// where `g_h = d ⊙ g` and the original step is `d ⊙ h`.
 ///
 /// A thin SVD factors `[J diag(d); diag(sqrt(c))]` directly. Faer matrices
-/// with at least four free coordinates use faer's thin SVD. The portable
-/// one-sided Jacobi SVD handles other models and retries failed faer
+/// with at least four free coordinates use faer's thin SVD. Nalgebra matrices
+/// with at least six free coordinates use nalgebra's pure-Rust thin SVD.
+/// The portable one-sided Jacobi SVD handles other models and retries failed
 /// factorizations, with a limit of 100 sweeps. Singular directions below the
 /// relative rank cutoff are omitted.
 /// The minimum-norm Gauss–Newton step is used when it fits; otherwise a

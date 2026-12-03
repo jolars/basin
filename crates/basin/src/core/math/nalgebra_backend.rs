@@ -1,4 +1,6 @@
-use nalgebra::{ClosedAddAssign, ClosedMulAssign};
+use std::any::Any;
+
+use nalgebra::{ClosedAddAssign, ClosedMulAssign, RealField};
 use nalgebra::{
     Const, DMatrix, DVector, Dim, Dyn, Matrix, OMatrix, SMatrix, SVector,
     Storage, StorageMut,
@@ -11,6 +13,7 @@ use super::cl_scaling::{
     BoxAffineScaling, cl_scaling_pair, max_feasible_step_component,
     project_strictly_inside_component,
 };
+use super::dense_svd::{DenseSvd, ThinSvdKernel};
 use super::linalg::{
     AddDiagonalVectorInPlace, DenseMatrixFromFn, GeneralRankOneUpdate,
     GramMatrix, LinearSolveError, LinearSolveSpd, MatDiagonal, MatTransposeVec,
@@ -1267,6 +1270,44 @@ impl<F: Scalar, R: Dim, C: Dim, S: Storage<F, R, C>> super::MatrixIndex<F>
     fn matrix_entry(&self, row: usize, col: usize) -> F {
         self[(row, col)]
     }
+
+    fn thin_svd_kernel() -> Option<ThinSvdKernel<F>> {
+        // Keep MatrixIndex available for scalars outside nalgebra's RealField.
+        let f32_kernel: ThinSvdKernel<f32> = thin_svd::<f32>;
+        let f64_kernel: ThinSvdKernel<f64> = thin_svd::<f64>;
+        let kernels: [&dyn Any; 2] = [&f32_kernel, &f64_kernel];
+        kernels.into_iter().find_map(|kernel| {
+            kernel.downcast_ref::<ThinSvdKernel<F>>().copied()
+        })
+    }
+}
+
+fn thin_svd<F: Scalar + RealField>(
+    rows: usize,
+    cols: usize,
+    matrix: &[F],
+) -> Option<DenseSvd<F>> {
+    // Jacobi avoids the conversion and setup costs on small models.
+    if cols < 6 {
+        return None;
+    }
+    let a = DMatrix::from_row_slice(rows, cols, matrix);
+    let epsilon = F::epsilon() * F::from_f64(5.0).unwrap();
+    let svd = a.try_svd_unordered(true, true, epsilon, 100 * cols)?;
+    let u = svd.u?;
+    let vt = svd.v_t?;
+    let u = &u;
+    let left = (0..rows)
+        .flat_map(|i| (0..cols).map(move |j| u[(i, j)]))
+        .collect();
+    // Column-major Vᵀ has the same layout as row-major V.
+    let right = vt.as_slice().to_vec();
+    DenseSvd::from_factors(
+        rows,
+        svd.singular_values.as_slice().to_vec(),
+        left,
+        right,
+    )
 }
 
 impl<F: Scalar, R: Dim, C: Dim, S: StorageMut<F, R, C>>
@@ -1388,6 +1429,41 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn check_thin_svd<F: Scalar>() {
+        use crate::core::math::MatrixIndex;
+
+        let rows = 12;
+        let cols = 6;
+        let one = F::one();
+        let half = F::from_f64(0.5).unwrap();
+        // Repeated rows constrain three disjoint pairs, with one null
+        // direction in each pair.
+        let matrix: Vec<F> = (0..rows)
+            .flat_map(|i| match i % 3 {
+                0 => [one, F::zero(), F::zero(), one, F::zero(), F::zero()],
+                1 => [F::zero(), half, F::zero(), F::zero(), F::zero(), half],
+                _ => [F::zero(), F::zero(), one, F::zero(), one, F::zero()],
+            })
+            .collect();
+        let factor = DMatrix::<F>::thin_svd_kernel().unwrap();
+        let svd = factor(rows, cols, &matrix).expect("nalgebra thin SVD");
+        let step = svd
+            .trust_step(&[-one; 12], F::from_f64(3.0).unwrap(), None, 50)
+            .expect("minimum-norm step");
+        let tolerance = F::from_f64(32.0).unwrap() * F::epsilon();
+        for (&value, expected) in
+            step.iter().zip([half, one, half, half, half, one])
+        {
+            assert!((value - expected).abs() <= tolerance, "{step:?}");
+        }
+    }
+
+    #[test]
+    fn thin_svd_rank_deficient_minimum_norm() {
+        check_thin_svd::<f32>();
+        check_thin_svd::<f64>();
+    }
 
     fn approx_eq(a: f64, b: f64, tol: f64) -> bool {
         (a - b).abs() < tol

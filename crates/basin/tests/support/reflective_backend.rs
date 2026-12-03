@@ -56,6 +56,8 @@ impl<V: VectorIndex<F> + VectorLen, F: Scalar> Residual for Fit<V, F> {
                 x.get_scalar(2) + num(2.0),
                 x.get_scalar(3),
                 x.get_scalar(4),
+                x.get_scalar(5),
+                x.get_scalar(6),
             ]
         };
         Ok((self.make)(&r))
@@ -67,8 +69,8 @@ impl<V: VectorIndex<F> + VectorLen + DenseMatrixFromFn<F>, F: Scalar> Jacobian
     type Jacobian = V::Matrix;
     fn jacobian(&self, _: &V) -> Result<V::Matrix, Infallible> {
         Ok(V::dense_from_fn(
-            if self.deficient { 2 } else { 5 },
-            5,
+            if self.deficient { 2 } else { 7 },
+            7,
             |i, j| {
                 if self.deficient {
                     if j == 1 || j == 2 {
@@ -97,7 +99,7 @@ where
     V::Matrix: MatrixIndex<F>,
 {
     for deficient in [false, true] {
-        // Four free coordinates exercise faer's native SVD when enabled.
+        // Six free coordinates exercise the backend SVDs when enabled.
         let problem = Fit {
             make,
             lower: make(&[
@@ -106,10 +108,14 @@ where
                 F::neg_infinity(),
                 F::neg_infinity(),
                 F::neg_infinity(),
+                F::neg_infinity(),
+                F::neg_infinity(),
             ]),
             upper: make(&[
                 num(0.5),
                 F::one(),
+                F::infinity(),
+                F::infinity(),
                 F::infinity(),
                 F::infinity(),
                 F::infinity(),
@@ -125,7 +131,7 @@ where
             problem,
             TrustRegionReflective::<F>::new()
                 .with_absolute_scaled_gradient_tolerance(tol),
-            make(&[F::zero(); 5]),
+            make(&[F::zero(); 7]),
         )
         .max_iter(200)
         .run_with_solver()
