@@ -1,0 +1,39 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 4K of event 'cycles:u'
+# Event count (approx.): 40997813083
+#
+# Children      Self       Samples  Shared Object                                      Symbol                                                                                     IPC   [IPC Coverage]
+# ........  ........  ............  .................................................  .........................................................................................  ....................
+#
+    97.61%     7.35%           295  _basin.abi3.so                                     [.] basin::core::math::dense_svd::DenseSvd<F>::factor                                      -      -
+            |
+            |--90.28%--basin::core::math::dense_svd::DenseSvd<F>::factor
+            |          |
+            |           --90.25%--hypot@@GLIBC_2.35
+            |
+             --7.33%--basin::solver::trust_region_reflective::TrustRegionReflective<F,R,M>::next_model
+                       basin::core::math::dense_svd::DenseSvd<F>::factor
+
+    97.60%     0.00%             0  _basin.abi3.so                                     [.] basin::solver::trust_region_reflective::TrustRegionReflective<F,R,M>::next_model       -      -
+            |
+            ---basin::solver::trust_region_reflective::TrustRegionReflective<F,R,M>::next_model
+               |
+                --97.58%--basin::core::math::dense_svd::DenseSvd<F>::factor
+                          |
+                           --90.25%--hypot@@GLIBC_2.35
+
+    90.25%    90.23%          3617  libm.so.6                                          [.] hypot@@GLIBC_2.35                                                                      -      -
+            |
+             --90.23%--basin::solver::trust_region_reflective::TrustRegionReflective<F,R,M>::next_model
+                       basin::core::math::dense_svd::DenseSvd<F>::factor
+                       hypot@@GLIBC_2.35
+
+
+
+#
+# (Tip: Sample related events with: perf record -e '{cycles,instructions}:S')
+#

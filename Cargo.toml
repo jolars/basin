@@ -2,17 +2,13 @@
 resolver = "3"
 members = [
     "crates/basin",
+    "crates/basin-python",
     "crates/basin-wasm",
     "crates/competitor-bench",
 ]
-# `competitor-bench` is excluded from the default set so a bare
-# `cargo build`/`cargo build --target wasm32-unknown-unknown` builds only the
-# two shippable crates. The bench crate links native competitor libraries
-# (`levenberg-marquardt` → `getrandom 0.3`, which has no wasm32-unknown-unknown
-# backend unless its `wasm_js` feature is enabled) and has no reason to target
-# wasm; excluding it keeps the WASM-as-a-hard-constraint guarantee
-# (CONTRIBUTING.md) intact for the default build. `--workspace` still includes
-# it, so clippy/tests cover it.
+# A bare `cargo build` must work on wasm32-unknown-unknown. The Python
+# extension and competitor benchmarks need native dependencies, so build
+# them by package name or with `--workspace`.
 default-members = [
     "crates/basin",
     "crates/basin-wasm",

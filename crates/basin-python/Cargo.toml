@@ -1,0 +1,19 @@
+[package]
+name = "basin-python"
+version = "3.6.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Development Python bindings for the Basin optimization library"
+publish = false
+
+[lib]
+name = "_basin"
+crate-type = ["cdylib"]
+
+[dependencies]
+basin = { path = "../basin", default-features = false }
+numpy = "0.30"
+pyo3 = { version = "0.30", features = ["abi3-py311"] }

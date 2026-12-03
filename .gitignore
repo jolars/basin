@@ -51,6 +51,12 @@ devenv.local.yaml
 
 # uv-managed Python tooling (see tools/pyproject.toml)
 tools/.venv/
+# Python bindings
+__pycache__/
+/.venv/
+/dist/
+/crates/basin-python/python/basin/_basin*.so
+/crates/basin-python/python/basin/_basin*.pyd
 # References dir (papers, reference impls — see tools/README once added)
 references/
 !/.codex/skills/basin-perf-investigation/references/

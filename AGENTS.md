@@ -87,6 +87,11 @@ runs all-feature clippy and rustfmt in pre-commit.
 
 Use `src/foo.rs` plus `src/foo/bar.rs`; never introduce `mod.rs`.
 
+`crates/basin-python` provides development bindings. In a Python virtual
+environment, run `python -m pip install .` and
+`python -m unittest discover -s crates/basin-python/tests` from the root.
+The SciPy benchmark harness and baseline are in `crates/basin-python/benchmarks`.
+
 The root workspace contains `crates/basin`, `crates/basin-wasm`, and
 `crates/competitor-bench`. `web/` is a separate Svelte project. Keep optional
 backend, parallel, and problem integrations as features on `basin`. Add a

@@ -1,0 +1,21 @@
+case,library,function_calls,analytic_derivative_calls,derivative_requests,reported_function_calls,iterations,success,reason,meets_target,max_parameter_error,value_error,max_bound_violation,parameter_tolerance,value_tolerance
+Brent root sqrt(2),Basin,9,0,0,9,7,True,converged,True,4.1300296516055823e-14,1.1723955140041653e-13,0.0,1e-12,3e-12
+Brent root sqrt(2),SciPy,9,0,0,9,8,True,converged,True,4.1300296516055823e-14,1.1723955140041653e-13,0.0,1e-12,3e-12
+BFGS Rosenbrock 2D analytic,Basin,61,44,44,61,36,True,Converged.,True,3.661493330753274e-11,2.762065111016881e-20,0.0,2e-06,1e-10
+BFGS Rosenbrock 2D analytic,SciPy,41,41,41,41,34,True,Optimization terminated successfully.,True,1.1123324483719443e-12,4.350946175749837e-25,0.0,2e-06,1e-10
+BFGS Rosenbrock 2D FD,Basin,237,0,44,237,36,True,Converged.,True,1.4612535625957435e-08,5.3270338951442696e-17,0.0,2e-06,1e-10
+BFGS Rosenbrock 2D FD,SciPy,200,0,40,200,33,True,Optimization terminated successfully.,True,1.2950331695904538e-08,4.189575783127034e-17,0.0,2e-06,1e-10
+BFGS Rosenbrock 20D analytic,Basin,144,121,121,144,119,True,Converged.,True,7.642997346124503e-12,7.721997111059566e-20,0.0,2e-06,1e-10
+BFGS Rosenbrock 20D analytic,SciPy,190,190,190,190,166,True,Optimization terminated successfully.,True,1.7858603484910418e-11,7.846581307730659e-21,0.0,2e-06,1e-10
+L-BFGS-B box quadratic 64D,Basin,24,24,24,24,21,True,Converged.,True,9.211397089536888e-09,0.0,0.0,2e-06,1e-10
+L-BFGS-B box quadratic 64D,SciPy,24,24,24,24,21,True,CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH,True,9.211397089536888e-09,0.0,0.0,2e-06,1e-10
+Nelder-Mead Rosenbrock 2D,Basin,212,0,0,212,112,True,Converged.,True,5.642159184304774e-09,1.6337586770854116e-17,0.0,2e-06,1e-10
+Nelder-Mead Rosenbrock 2D,SciPy,219,0,0,219,117,True,Optimization terminated successfully.,True,1.5580807755100068e-09,1.0990889519195732e-18,0.0,2e-06,1e-10
+TRF bounded exponential 80x3 analytic,Basin,9,9,9,9,8,True,Converged.,True,5.633826738460357e-13,1.1013655514699674e-12,0.0,2e-06,1e-07
+TRF bounded exponential 80x3 analytic,SciPy,9,9,9,9,,True,`gtol` termination condition is satisfied.,True,5.632716515435732e-13,1.1007536475547392e-12,0.0,2e-06,1e-07
+TRF bounded exponential 80x3 FD,Basin,71,0,9,71,8,True,Converged.,True,5.632716515435732e-13,1.1007536475547392e-12,0.0,2e-06,1e-07
+TRF bounded exponential 80x3 FD,SciPy,63,0,9,9,,True,`gtol` termination condition is satisfied.,True,5.632161403923419e-13,1.1007047151487404e-12,0.0,2e-06,1e-07
+TRF dense linear 512x32,Basin,4,4,4,4,3,True,Converged.,True,4.440892098500626e-16,1.513550954809052e-15,0.0,2e-06,1e-07
+TRF dense linear 512x32,SciPy,4,4,4,4,,True,`gtol` termination condition is satisfied.,True,3.885780586188048e-16,1.1654669668391489e-15,0.0,2e-06,1e-07
+TRF dense linear 1024x64,Basin,4,4,4,4,3,True,Converged.,True,4.385380947269368e-15,1.3349485471081897e-14,0.0,2e-06,1e-07
+TRF dense linear 1024x64,SciPy,4,4,4,4,,True,`gtol` termination condition is satisfied.,True,1.4432899320127035e-15,4.6404644139239224e-15,0.0,2e-06,1e-07

@@ -1,0 +1,40 @@
+{
+  "revision": "3ccc6889272318496e71859886d74b6023ef3eb0",
+  "binding_sources_sha256": "bbcc7584c17c2e526581bc60a7b6b40e79c8a3ec2802684a27cc3a552c218eed",
+  "wheel_sha256": "9ca4b4bf0ab94d2456d6b6ba8d4a089bf76640007f364bd04d65ef99dbb52d27",
+  "basin": "3.6.0",
+  "scipy": "1.18.1",
+  "numpy": "2.5.5",
+  "python": "3.15.2",
+  "platform": "Linux-6.18.63-x86_64-with-glibc2.44",
+  "affinity": [
+    7
+  ],
+  "cpu_model": "AMD Ryzen 7 8700G w/ Radeon 780M Graphics",
+  "blas": [
+    {
+      "user_api": "blas",
+      "internal_api": "openblas",
+      "num_threads": 1,
+      "prefix": "libscipy_openblas",
+      "version": "0.3.34.237.2",
+      "threading_layer": "pthreads",
+      "architecture": "SkylakeX",
+      "library": "libscipy_openblas64_-4b78795a.so"
+    },
+    {
+      "user_api": "blas",
+      "internal_api": "openblas",
+      "num_threads": 1,
+      "prefix": "libscipy_openblas",
+      "version": "0.3.31.dev",
+      "threading_layer": "pthreads",
+      "architecture": "SkylakeX",
+      "library": "libscipy_openblas-5f890258.so"
+    }
+  ],
+  "build": "maturin build --release --locked, workspace thin LTO, Vec<f64>/DenseMatrix",
+  "source_note": "The Python bindings were in the working tree at this revision.",
+  "samples_per_case_per_library": 25,
+  "dense_trf_profile_samples": 4030
+}
