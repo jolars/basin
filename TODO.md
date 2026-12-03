@@ -563,14 +563,26 @@ epsilon:
   path available for native arrays, custom Jacobians, and default WASM
   builds. Compare time and solution quality on well-conditioned and
   rank-deficient fits in `f32` and `f64`.
-  - [x] **`Vec` with `DenseMatrix`.** Benchmarked and adopted contiguous
-    column storage and cached, safely scaled norms in the portable Jacobi SVD.
+  - [x] **`Vec` with `DenseMatrix`.** Benchmarked and adopted contiguous column
+    storage and cached, safely scaled norms in the portable Jacobi SVD.
   - [ ] **nalgebra.** Benchmark its native thin SVD and an economy-size LAPACK
     `xGESDD` call under the existing `nalgebra-lapack` feature.
   - [ ] **ndarray.** Evaluate an opt-in LAPACK SVD alongside the portable path
     used by `ndarray` and `ndarray-blas`.
   - [x] **faer.** Benchmarked `Mat::thin_svd` and enabled it for augmented
     models with at least four free coordinates.
+- [ ] **Benchmark QR compression for tall dense TRF models.** Apply Householder
+  QR to the augmented Jacobian and apply the reflectors to the right-hand
+  side. Run the portable Jacobi SVD on the square factor `R` and compute the
+  rank cutoff from the original augmented dimensions. Compare full-solve
+  times, fit quality, and evaluation counts against direct Jacobi on
+  `512 × 32`, `1024 × 64`, and nearly square cases. Include rank-deficient
+  fits in `f32` and `f64`.
+- [ ] **Benchmark parallel Jacobi sweeps for dense TRF.** After evaluating QR
+  compression, test round-robin sweeps that rotate disjoint column pairs
+  concurrently under the existing native `parallel` feature. Check
+  convergence and fit quality against the optimized serial path. Use
+  full-solve timings to find the matrix sizes where threading pays off.
 - [ ] **Evaluate MossA's reflective least-squares optimizations.** Benchmark QR
   compression for tall Jacobians and the other vendored optimizations
   against stock Basin. Use the measured mixture and velocity calibration
