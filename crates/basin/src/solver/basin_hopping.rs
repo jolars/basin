@@ -260,6 +260,10 @@ fn accept_guard(new_success: bool, incumbent_success: bool) -> bool {
 /// [`LevenbergMarquardt`](crate::solver::LevenbergMarquardt), and
 /// [`Lbfgsb`](crate::Lbfgsb); a gradient-based local solver (BFGS, L-BFGS)
 /// generally finds the basin minimum in fewer hops than a derivative-free one.
+/// If the initial local solve finishes without an objective and the run can
+/// continue, Basin hopping evaluates the original starting point and treats
+/// the relaxation as unsuccessful. Later hops without an objective count as
+/// rejections and skip the acceptance test.
 ///
 /// # Eval aggregation
 ///
@@ -696,19 +700,23 @@ where
             },
             |problem| self.inner.run(problem, seeded),
         )?;
-        state.replace(
-            result.state.param().clone(),
-            result.state.current_record().unwrap().cost.unwrap(),
-        );
-        // Record whether the initial relaxation succeeded so the first hop's
-        // acceptance guard has a faithful incumbent-success flag (a hard `Err`
-        // still bubbles via `?`; only soft `SolverFailed` reasons fold in here).
-        self.incumbent_success = !result.report.termination.is_failure();
-        if matches!(
-            result.report.termination,
-            Termination::Cancelled | Termination::Application(_)
-        ) {
-            self.pending_stop = Some(result.report.termination);
+        self.incumbent_success = match result.report.termination {
+            stop @ (Termination::Cancelled | Termination::Application(_)) => {
+                self.pending_stop = Some(stop);
+                false
+            }
+            termination => !termination.is_failure(),
+        };
+        let current = result
+            .state
+            .current_record()
+            .and_then(|record| Some((record.param, record.cost?)));
+        if let Some((point, cost)) = current {
+            state.replace_from(point, cost);
+        } else if self.pending_stop.is_none() {
+            let cost = problem.cost(state.param())?;
+            state.set_current_cost(cost);
+            self.incumbent_success = false;
         }
         Ok(state)
     }
@@ -748,20 +756,23 @@ where
         }
         let new_success = !result.report.termination.is_failure();
 
-        let f_new = result.state.current_record().unwrap().cost.unwrap();
-        let x_new = result.state.param().clone();
-
         // 3. Metropolis accept/reject, then SciPy's success guard
         // (`res_new.success or not res_old.success`): a failed candidate is
         // accepted only when the incumbent also came from a failed solve. The
         // Metropolis draw is evaluated first so the RNG draw (when it happens)
         // precedes the guard, mirroring SciPy's `and` short-circuit order.
         self.nstep += 1;
-        let accepted = self.accept.accept(f_new, f_old, &mut self.rng)
-            && accept_guard(new_success, self.incumbent_success);
-        self.accepted_iterate = accepted;
-        if accepted {
-            state.replace(x_new, f_new);
+        let accepted = result
+            .state
+            .current_record()
+            .and_then(|record| Some((record.param, record.cost?)))
+            .filter(|&(_, cost)| {
+                self.accept.accept(cost, f_old, &mut self.rng)
+                    && accept_guard(new_success, self.incumbent_success)
+            });
+        self.accepted_iterate = accepted.is_some();
+        if let Some((point, cost)) = accepted {
+            state.replace_from(point, cost);
             self.incumbent_success = new_success;
             self.naccept += 1;
         }

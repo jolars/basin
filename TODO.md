@@ -189,13 +189,11 @@ whether to adopt the conditional changes below.
   Regression tests cover saddle escape, a stationary minimum, and an explicit
   early stop. See the [trust-region driver](crates/basin/src/solver/trust_region.rs)
   and [migration guidance](web/src/guide/migrating-to-v4/index.md#trust-region-default-stationarity).
-- [ ] **Handle missing inner objectives in Basin hopping.** A custom `WarmStart`
-  can publish a `SelectedState` via `replace_without_cost`, then return a
-  clean numerical stop. Basin hopping unwraps the optional cost during
-  initialization and again during refinement. Route the stop before
-  inspecting the record. Define a coherent fallback or stop at
-  initialization and decline a later candidate with no objective. Test both
-  entry points with a custom inner solver. See [Basin
+- [x] **Handle missing inner objectives in Basin hopping.** When the run can
+  continue, initialization evaluates the original seed if the inner solver
+  supplies no objective. Later hops without an objective count as rejections.
+  Regression tests cover both paths and check that an inner application stop
+  skips the fallback evaluation. See [Basin
   hopping](crates/basin/src/solver/basin_hopping.rs) and [inner
   composition](crates/basin/src/core/inner.rs).
 - [ ] **Check concrete state types when reading snapshots.** A Postcard snapshot

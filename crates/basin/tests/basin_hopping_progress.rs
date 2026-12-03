@@ -207,6 +207,137 @@ fn rejected_hops_do_not_trigger_change_convergence() {
     assert_eq!(result.state.counts().gradient_evals, 18);
 }
 
+struct MissingObjective {
+    evaluate_initial_seed: bool,
+}
+
+impl basin::InitialState<Vec<f64>> for MissingObjective {
+    type State = basin::SelectedState<Vec<f64>>;
+
+    fn seed(&self, x: &Vec<f64>) -> Self::State {
+        basin::SelectedState::new(x.clone())
+    }
+}
+
+impl basin::WarmStart<Vec<f64>> for MissingObjective {}
+
+impl basin::Solver<Sphere, basin::SelectedState<Vec<f64>>>
+    for MissingObjective
+{
+    type Error = Infallible;
+
+    fn next_iter(
+        &mut self,
+        problem: &mut basin::Problem<Sphere>,
+        state: &mut basin::SelectedState<Vec<f64>>,
+    ) -> Result<basin::SolverStep<f64>, Infallible> {
+        let violation =
+            basin::ViolationReport::new(0.0, basin::ViolationMeasure::L2);
+        if self.evaluate_initial_seed {
+            self.evaluate_initial_seed = false;
+            let point = state.param().clone();
+            let cost = problem.cost(&point)?;
+            state.replace(point, cost, violation);
+        } else {
+            state.replace_without_cost(
+                vec![0.0; state.param().len()],
+                violation,
+            );
+        }
+        state.select_current();
+        Ok(basin::SolverStep::stopped(
+            basin::Termination::numerical_stall("Local search stopped."),
+        ))
+    }
+}
+
+#[test]
+fn missing_initial_objective_evaluates_original_seed() {
+    let seed = vec![3.0, -2.0];
+    let inner = MissingObjective {
+        evaluate_initial_seed: false,
+    };
+    let result = Executor::from_start(
+        Sphere,
+        BasinHopping::new(inner, 73),
+        seed.clone(),
+    )
+    .require_evaluated_state()
+    .max_iter(0)
+    .run()
+    .unwrap();
+
+    assert_eq!(result.state.current(), Some((&seed, 13.0)));
+    assert_eq!(result.state.best(), Some((&seed, 13.0)));
+    assert_eq!(result.counts.cost_evals, 1);
+}
+
+#[test]
+fn missing_hop_objective_counts_as_rejection_without_acceptance_test() {
+    struct MustNotAccept;
+    impl basin::AcceptanceTest for MustNotAccept {
+        fn accept<R: basin::core::rng::Rng + ?Sized>(
+            &self,
+            _: f64,
+            _: f64,
+            _: &mut R,
+        ) -> bool {
+            panic!("a hop without an objective reached the acceptance test")
+        }
+    }
+
+    let seed = vec![3.0, -2.0];
+    let inner = MissingObjective {
+        evaluate_initial_seed: true,
+    };
+    let result = Executor::from_start(
+        Sphere,
+        BasinHopping::new(inner, 73)
+            .with_adaptive_interval(1)
+            .with_acceptance_test(MustNotAccept)
+            .with_absolute_cost_change_tolerance(0.0)
+            .with_absolute_step_tolerance(0.0),
+        seed.clone(),
+    )
+    .require_evaluated_state()
+    .max_iter(2)
+    .run_with_solver()
+    .unwrap();
+
+    assert_eq!(result.report.code(), basin::TerminationCode::MaxIter);
+    assert_eq!(result.state.iter(), 2);
+    assert_eq!(result.state.current(), Some((&seed, 13.0)));
+    assert_eq!(result.state.best(), Some((&seed, 13.0)));
+    assert_eq!(result.counts.cost_evals, 1);
+    assert_eq!(
+        result.solver.solver().step_taker().stepsize(),
+        0.5 * 0.9 * 0.9
+    );
+}
+
+#[test]
+fn inner_application_stop_skips_initial_fallback_evaluation() {
+    let inner = MissingObjective {
+        evaluate_initial_seed: false,
+    };
+    let result = Executor::from_start(
+        Sphere,
+        BasinHopping::new(inner, 73).inner_stop_when_factory(|| {
+            |_| Some(basin::ApplicationStop::new("stop"))
+        }),
+        vec![3.0, -2.0],
+    )
+    .run()
+    .unwrap();
+
+    assert!(matches!(
+        result.report.termination,
+        basin::Termination::Application(stop) if stop.code == "stop"
+    ));
+    assert_eq!(result.state.iter(), 0);
+    assert_eq!(result.counts.cost_evals, 0);
+}
+
 impl basin::Residual for Sphere {
     type Param = Vec<f64>;
     type Output = Vec<f64>;
