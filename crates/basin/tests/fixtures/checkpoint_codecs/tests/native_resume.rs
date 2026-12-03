@@ -77,11 +77,11 @@ impl Solver<Square, Progress> for Halving {
     fn init(
         &mut self,
         problem: &mut Problem<Square>,
-        mut state: Progress,
-    ) -> Result<Progress, Infallible> {
+        state: &mut Progress,
+    ) -> Result<basin::SolverInit<f64>, Infallible> {
         self.scale = 0.5;
         state.cost = problem.cost(&state.point)?;
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(

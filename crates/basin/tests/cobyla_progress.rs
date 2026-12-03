@@ -65,9 +65,12 @@ fn fresh_run_resets_iteration_history() {
 fn inequality_callbacks_are_residual_evaluations() {
     let mut problem = Problem::new(LowerBound);
     let mut solver = Cobyla::new();
-    let _ = solver
-        .init(&mut problem, SelectedState::new(vec![0.0, 0.0]))
-        .unwrap();
+    assert!(
+        solver
+            .init(&mut problem, &mut SelectedState::new(vec![0.0, 0.0]))
+            .unwrap()
+            .is_ready()
+    );
     assert_eq!(problem.counts().cost_evals, 3);
     assert_eq!(problem.counts().residual_evals, 3);
 }
@@ -156,7 +159,8 @@ fn owned_checkpoints_preserve_filter_and_radius_history() {
             .max_iter(split)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
         let resumed = Executor::resume_from_checkpoint(LowerBound, checkpoint)
             .require_evaluated_state()
             .max_iter(30)
@@ -321,15 +325,17 @@ fn radius_stop_samples_the_restored_boundary_on_a_worker() {
     .unwrap();
     let expected = (result.iter(), result.solver.rho().unwrap(), result.counts);
     assert!(expected.1 < 0.1);
-    let executor =
-        Executor::resume_from_checkpoint(LowerBound, result.into_checkpoint())
-            .stop_when_solver(move |state, solver| {
-                assert_eq!(
-                    (state.iter(), solver.rho().unwrap(), *state.counts()),
-                    expected
-                );
-                Some(ApplicationStop::new("restored"))
-            });
+    let executor = Executor::resume_from_checkpoint(
+        LowerBound,
+        result.into_checkpoint().unwrap(),
+    )
+    .stop_when_solver(move |state, solver| {
+        assert_eq!(
+            (state.iter(), solver.rho().unwrap(), *state.counts()),
+            expected
+        );
+        Some(ApplicationStop::new("restored"))
+    });
     let resumed = std::thread::spawn(move || executor.run())
         .join()
         .unwrap()
@@ -361,7 +367,8 @@ fn serialized_checkpoints_preserve_every_model_buffer() {
         .max_iter(9)
         .run_with_solver()
         .unwrap()
-        .into_checkpoint();
+        .into_checkpoint()
+        .unwrap();
     let bytes = postcard::to_allocvec(&checkpoint).unwrap();
     let restored: Checkpoint = postcard::from_bytes(&bytes).unwrap();
     let resumed = Executor::resume_from_checkpoint(LowerBound, restored)
@@ -488,7 +495,7 @@ fn folded_callbacks_count_each_block_including_failure_attempts() {
         let mut problem = Problem::new(FullForm { failure });
         let mut solver = Cobyla::new();
         let output =
-            solver.init(&mut problem, SelectedState::new(vec![0.0; 2]));
+            solver.init(&mut problem, &mut SelectedState::new(vec![0.0; 2]));
         match failure {
             None => {
                 assert!(output.is_ok());
@@ -591,7 +598,8 @@ fn folded_checkpoints_preserve_constraint_counts_and_selected_records() {
         .max_iter(8)
         .run_with_solver()
         .unwrap()
-        .into_checkpoint();
+        .into_checkpoint()
+        .unwrap();
     let resumed = Executor::resume_from_checkpoint(problem(), checkpoint)
         .max_iter(25)
         .run_with_solver()

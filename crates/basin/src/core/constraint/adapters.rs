@@ -269,7 +269,11 @@ where
     I: for<'a> Solver<RelaxedProblem<'a, P>, S, Error = P::Error>,
 {
     type Error = ConstraintSolveError<P::Error>;
-    fn init(&mut self, p: &mut Problem<P>, state: S) -> Result<S, Self::Error> {
+    fn init(
+        &mut self,
+        p: &mut Problem<P>,
+        state: &mut S,
+    ) -> Result<crate::SolverInit<S::Float>, Self::Error> {
         let mut view = Problem::new(RelaxedProblem { problem: p.inner() });
         *view.counts_mut() = *p.counts();
         let result = self.inner.init(&mut view, state);
@@ -288,9 +292,6 @@ where
         let counts = *view.counts();
         *p.counts_mut() = counts;
         result.map_err(ConstraintSolveError::Evaluation)
-    }
-    fn terminate(&self, state: &S) -> Option<Termination<S::Float>> {
-        <I as Solver<RelaxedProblem<'_, P>, S>>::terminate(&self.inner, state)
     }
     fn reset_convergence(&mut self) {
         <I as Solver<RelaxedProblem<'_, P>, S>>::reset_convergence(

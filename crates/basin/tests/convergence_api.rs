@@ -533,7 +533,8 @@ fn nonfinite_gradient_is_not_convergence() {
     for gradient in [f64::INFINITY, f64::NAN] {
         let mut solver = GradientDescent::new(0.1);
         let mut problem = Problem::new(Nonfinite(gradient));
-        let state = solver.init(&mut problem, solver.seed(&vec![0.0])).unwrap();
+        let mut state = solver.seed(&vec![0.0]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         assert_eq!(solver.check_convergence(&problem, &state), None);
         let mut configured = solver.with_relative_gradient_tolerance(1.0);
         assert_eq!(configured.check_convergence(&problem, &state), None);

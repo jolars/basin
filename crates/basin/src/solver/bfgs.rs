@@ -303,8 +303,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.line_search.reset();
         self.inverse_hessian = None;
@@ -320,7 +320,7 @@ where
             state.param(),
             state.current().expect("initialized BFGS progress").2,
         ));
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(

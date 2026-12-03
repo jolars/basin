@@ -90,15 +90,11 @@ where
         bounds: (make(&[F::neg_infinity(); 2]), make(&[F::infinity(); 2])),
     });
     let mut solver = NelderMead::new().with_trial_diagnostics(true);
-    let mut state = solver
-        .init(
-            &mut problem,
-            SimplexProgress::from_simplex(vec![
-                make(&[-f(0.5) * F::max_value(), F::zero()]),
-                make(&[f(0.75) * F::max_value(), F::zero()]),
-            ]),
-        )
-        .unwrap();
+    let mut state = SimplexProgress::from_simplex(vec![
+        make(&[-f(0.5) * F::max_value(), F::zero()]),
+        make(&[f(0.75) * F::max_value(), F::zero()]),
+    ]);
+    assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
     solver.next_iter(&mut problem, &mut state).unwrap();
     assert!(
         solver.trial_observations()[0]
@@ -126,18 +122,12 @@ where
             ),
         });
         let mut solver = NelderMead::new().with_trial_diagnostics(true);
-        let mut state = solver
-            .init(
-                &mut problem,
-                SimplexProgress::from_simplex(
-                    (0..=dimension)
-                        .map(|_| {
-                            make(&vec![f(0.5) * F::max_value(); dimension])
-                        })
-                        .collect(),
-                ),
-            )
-            .unwrap();
+        let mut state = SimplexProgress::from_simplex(
+            (0..=dimension)
+                .map(|_| make(&vec![f(0.5) * F::max_value(); dimension]))
+                .collect(),
+        );
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         let _ = solver.next_iter(&mut problem, &mut state).unwrap();
         // The mean is representable even though the unscaled sum overflows.
         // Exercise complete coordinate blocks and their remainders.

@@ -162,8 +162,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: SelectedPopulationProgress<V, F>,
-    ) -> Result<SelectedPopulationProgress<V, F>, Self::Error> {
+        state: &mut SelectedPopulationProgress<V, F>,
+    ) -> Result<basin::SolverInit<F>, Self::Error> {
         state.reset();
         let n = state.param().vec_len();
         let m = problem
@@ -185,7 +185,7 @@ where
         if self.publish_selection {
             state.select_current();
         }
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -544,7 +544,7 @@ fn representative_errors_and_constraint_errors_keep_their_charges() {
     p.fail_cost = Some(0.0);
     let mut p = Problem::new(p);
     let error = de()
-        .init(&mut p, SelectedPopulationProgress::empty())
+        .init(&mut p, &mut SelectedPopulationProgress::empty())
         .unwrap_err();
     assert_eq!(error, ConstraintSolveError::Evaluation(CallbackError::Cost));
     assert_eq!(p.counts().cost_evals, 1);
@@ -553,7 +553,7 @@ fn representative_errors_and_constraint_errors_keep_their_charges() {
     p.fail_constraint = Some(-2.0);
     let mut p = Problem::new(p);
     let error = de()
-        .init(&mut p, SelectedPopulationProgress::empty())
+        .init(&mut p, &mut SelectedPopulationProgress::empty())
         .unwrap_err();
     assert_eq!(
         error,
@@ -565,7 +565,7 @@ fn representative_errors_and_constraint_errors_keep_their_charges() {
     p.override_values = Some(vec![0.0]);
     let mut p = Problem::new(p);
     assert!(matches!(
-        de().init(&mut p, SelectedPopulationProgress::empty()),
+        de().init(&mut p, &mut SelectedPopulationProgress::empty()),
         Err(ConstraintSolveError::InvalidConstraints(
             basin::ConstraintError::DimensionMismatch { .. }
         ))
@@ -751,8 +751,8 @@ impl Solver<Fixture<Vec<f64>>, SelectedPopulationProgress<Vec<f64>>>
     fn init(
         &mut self,
         p: &mut Problem<Fixture<Vec<f64>>>,
-        s: SelectedPopulationProgress<Vec<f64>>,
-    ) -> Result<SelectedPopulationProgress<Vec<f64>>, Self::Error> {
+        s: &mut SelectedPopulationProgress<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         self.0.init(p, s)
     }
     fn next_iter(
@@ -953,7 +953,8 @@ fn fresh_runs_and_exact_checkpoints_preserve_the_right_history() {
         .max_iter(split)
         .run_with_solver()
         .unwrap()
-        .into_checkpoint();
+        .into_checkpoint()
+        .unwrap();
         #[cfg(feature = "serde")]
         let checkpoint = serde_round_trip(&checkpoint);
         let resumed = Executor::resume_from_checkpoint(fixture(), checkpoint)
@@ -1016,7 +1017,8 @@ fn f32_injection_checkpoint_round_trips_optional_costs_and_selection() {
     .max_iter(0)
     .run_with_solver()
     .unwrap()
-    .into_checkpoint();
+    .into_checkpoint()
+    .unwrap();
     let decoded = serde_round_trip(&checkpoint);
     assert_eq!(decoded.state(), checkpoint.state());
     let resumed = Executor::resume_from_checkpoint(Fixture::new(make), decoded)
@@ -1037,7 +1039,8 @@ fn standalone_checkpoints_resume_the_script_and_observers_do_no_work() {
             .max_iter(split)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
         let resumed = Executor::resume_from_checkpoint(fixture(), checkpoint)
             .max_iter(3)
             .run_with_solver()
@@ -1180,7 +1183,7 @@ fn zero_objective_progress_is_observable_and_resumes_exactly() {
         ]
     );
     assert!(prefix.borrow().iter().all(|(kind, _)| *kind == 1));
-    let checkpoint = stopped.into_checkpoint();
+    let checkpoint = stopped.into_checkpoint().unwrap();
     #[cfg(feature = "serde")]
     let checkpoints = [serde_round_trip(&checkpoint), checkpoint];
     #[cfg(not(feature = "serde"))]

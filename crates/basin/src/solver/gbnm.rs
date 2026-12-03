@@ -491,17 +491,18 @@ where
             geometry.free,
             edge_fraction,
         );
-        let simplex = SimplexProgress::from_simplex(regular_simplex(
+        let mut simplex = SimplexProgress::from_simplex(regular_simplex(
             &center,
             edge,
             geometry.lower,
             geometry.upper,
             geometry.free,
         ));
-        let simplex = <NelderMead<V, F, Projected> as Solver<
-            P,
-            SimplexProgress<V, F>,
-        >>::init(&mut self.local, problem, simplex)?;
+        let init = self.local.init(problem, &mut simplex)?;
+        assert!(
+            init.is_ready(),
+            "projected simplex initialization must continue"
+        );
         self.search_starts.push(center.clone());
         self.restart = restart;
         self.restart_center = Some(center);
@@ -562,8 +563,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_coordinate_box_problem(
             problem.inner(),
             state.param().vec_len(),
@@ -593,11 +594,11 @@ where
         if self.fixed_box {
             let cost = problem.cost(&center)?;
             state.replace(center, cost);
-            return Ok(state);
+            return Ok(crate::SolverInit::Ready);
         }
         self.install_restart(
             problem,
-            &mut state,
+            state,
             GbnmRestart::Probabilistic,
             center,
             self.initial_simplex_fraction,
@@ -607,7 +608,7 @@ where
                 free: &free,
             },
         )?;
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -616,9 +617,9 @@ where
         state: &mut PointState<V, F>,
     ) -> Result<crate::SolverStep<F>, Self::Error> {
         if self.fixed_box {
-            let termination =
-                <Self as Solver<P, PointState<V, F>>>::terminate(self, state)
-                    .expect("an initialized fixed box has a terminal outcome");
+            let termination = self
+                .check_convergence(problem, state)
+                .expect("an initialized fixed box has a terminal outcome");
             return Ok(crate::SolverStep::stopped(termination));
         }
         let lower = problem.inner().lower().clone();
@@ -718,7 +719,11 @@ where
         Ok(crate::SolverStep::completed())
     }
 
-    fn terminate(&self, state: &PointState<V, F>) -> Option<Termination<F>> {
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        state: &PointState<V, F>,
+    ) -> Option<Termination<F>> {
         self.fixed_box.then(|| {
             if state.current_record().unwrap().cost.unwrap().is_finite() {
                 Termination::custom(

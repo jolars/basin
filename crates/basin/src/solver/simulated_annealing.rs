@@ -578,8 +578,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: ProposalState<V, F>,
-    ) -> Result<ProposalState<V, F>, Self::Error> {
+        state: &mut ProposalState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.live_neighbor = Some(self.neighbor.clone());
         self.live_rng = Some(self.rng.clone());
@@ -589,7 +589,7 @@ where
         self.accepted_iterate = true;
         let cost = problem.cost(state.param())?;
         state.replace(state.param().clone(), cost);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -656,7 +656,11 @@ where
         self.accepted_iterate
     }
 
-    fn terminate(&self, state: &ProposalState<V, F>) -> Option<Termination<F>> {
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        state: &ProposalState<V, F>,
+    ) -> Option<Termination<F>> {
         let cost = state.current_record().unwrap().cost.unwrap();
         if cost.is_nan() {
             Some(Termination::numerical_failure(

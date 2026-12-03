@@ -166,8 +166,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.line_search.reset();
         // Start momentum from rest, even if this solver instance is reused
@@ -179,7 +179,7 @@ where
         state
             .set_evaluation(cost, grad)
             .expect("gradient dimension differs from parameter");
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -378,9 +378,8 @@ mod tests {
         // momentum branch. f = Σx², ∇f = 2x, so x₁ = 1 − 0.1·2 = 0.8.
         let mut solver = GradientDescent::new(0.1).with_momentum(0.0);
         let mut p = Problem::new(Quadratic);
-        let mut state = solver
-            .init(&mut p, FirstOrderState::new(vec![1.0]))
-            .unwrap();
+        let mut state = FirstOrderState::new(vec![1.0]);
+        assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
         let (_, reason) =
             solver.next_iter(&mut p, &mut state).unwrap().into_parts();
         assert!(reason.is_none());
@@ -432,9 +431,8 @@ mod tests {
 
         let run = |solver: &mut GradientDescent<Constant, Vec<f64>>| {
             let mut p = Problem::new(Quadratic);
-            let mut state = solver
-                .init(&mut p, FirstOrderState::new(start.clone()))
-                .unwrap();
+            let mut state = FirstOrderState::new(start.clone());
+            assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
             for _ in 0..10 {
                 let (_, _) =
                     solver.next_iter(&mut p, &mut state).unwrap().into_parts();

@@ -296,7 +296,8 @@ where
                 .max_iter(split)
                 .run_with_solver()
                 .unwrap()
-                .into_checkpoint();
+                .into_checkpoint()
+                .unwrap();
         let resumed =
             Executor::resume_from_checkpoint(Sphere::new(), checkpoint)
                 .require_evaluated_state()
@@ -342,7 +343,8 @@ where
             .max_iter(6)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
     let bytes = postcard::to_allocvec(&checkpoint).unwrap();
     let restored: basin::Checkpoint<So, PopulationProgress<Vec<f64>>> =
         postcard::from_bytes(&bytes).unwrap();
@@ -433,8 +435,8 @@ impl Solver<Sphere, PopulationProgress<Vec<f64>>> for ExternalPopulation {
     fn init(
         &mut self,
         p: &mut basin::Problem<Sphere>,
-        mut state: PopulationProgress<Vec<f64>>,
-    ) -> Result<PopulationProgress<Vec<f64>>, Infallible> {
+        state: &mut PopulationProgress<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Infallible> {
         state.reset();
         let (members, _) = state.take_members();
         let costs = members
@@ -442,7 +444,7 @@ impl Solver<Sphere, PopulationProgress<Vec<f64>>> for ExternalPopulation {
             .map(|x| p.cost(x))
             .collect::<Result<Vec<_>, _>>()?;
         state.replace(members, costs).unwrap();
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -516,8 +518,8 @@ impl Solver<Sphere, basin::PointState<Vec<f64>>> for PartialRefinement {
     fn init(
         &mut self,
         p: &mut basin::Problem<Sphere>,
-        mut state: basin::PointState<Vec<f64>>,
-    ) -> Result<basin::PointState<Vec<f64>>, Self::Error> {
+        state: &mut basin::PointState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         state.reset();
         let point = vec![if self.calls == 0 { 0.5 } else { 0.0 }];
         let (cost, _, _) = p.cost_and_gradient_and_hessian(&point)?;
@@ -525,7 +527,7 @@ impl Solver<Sphere, basin::PointState<Vec<f64>>> for PartialRefinement {
         p.hessian_product(&point, &point)?;
         state.replace(point, cost);
         self.calls += 1;
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -534,8 +536,9 @@ impl Solver<Sphere, basin::PointState<Vec<f64>>> for PartialRefinement {
     ) -> Result<basin::SolverStep<f64>, Self::Error> {
         unreachable!("the test inner terminates at initialization")
     }
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &basin::Problem<Sphere>,
         _: &basin::PointState<Vec<f64>>,
     ) -> Option<basin::Termination> {
         Some(if self.calls == 3 {

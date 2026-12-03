@@ -586,8 +586,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PopulationProgress<V, F>,
-    ) -> Result<PopulationProgress<V, F>, Self::Error> {
+        state: &mut PopulationProgress<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_box_problem(
             problem.inner(),
             None,
@@ -639,9 +639,9 @@ where
         let (raw, _) =
             evaluate_with_penalty(problem, &work.m, &lo, &hi, gamma, n)?;
         work.m_cost = Some(raw);
-        publish(&work, &mut state, &lo, &hi);
+        publish(&work, state, &lo, &hi);
         self.work = Some(work);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -790,8 +790,9 @@ where
         Ok(crate::SolverStep::completed())
     }
 
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
         _state: &PopulationProgress<V, F>,
     ) -> Option<Termination<F>> {
         let tolerance = self.distribution_tolerance?;

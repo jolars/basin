@@ -164,11 +164,11 @@ impl Solver<Quadratic, OwnedState> for OwnedSolver {
     fn init(
         &mut self,
         problem: &mut Problem<Quadratic>,
-        mut state: OwnedState,
-    ) -> Result<OwnedState, Self::Error> {
+        state: &mut OwnedState,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         self.init_calls += 1;
         state.cost = problem.cost(state.param())?;
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -347,7 +347,7 @@ fn stopped_stepper_extraction_does_not_repeat_final_callbacks() {
         } else {
             let result = stepper.run_to_end_with_solver().unwrap();
             assert_eq!(result.report.code(), TerminationCode::MaxIter);
-            result.into_checkpoint()
+            result.into_checkpoint().unwrap()
         };
         assert_eq!(*log.borrow(), before);
         assert_eq!(*checkpoint.counts(), counts(3));
@@ -389,7 +389,7 @@ fn clean_mid_step_stop_extracts_charged_counts_without_incrementing_iteration()
         result.selected_record().unwrap().counts.cost_evals,
         counts(1).cost_evals
     );
-    let checkpoint = result.into_checkpoint();
+    let checkpoint = result.into_checkpoint().unwrap();
     assert_eq!(checkpoint.state().iter(), 0);
     assert_eq!(*checkpoint.counts(), counts(1));
 }
@@ -412,7 +412,7 @@ fn cancelled_run_can_resume_with_new_execution_policy() {
         assert_eq!(result.counts, counts(pause));
         let resumed = Executor::resume_from_checkpoint(
             Quadratic::default(),
-            result.into_checkpoint(),
+            result.into_checkpoint().unwrap(),
         )
         .max_iter(3)
         .run_with_solver()

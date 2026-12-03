@@ -124,7 +124,8 @@ fn simplex<F: Scalar>() {
                     vec![f(0.), f(1.)],
                 ])
             };
-            let mut state = solver.init(&mut p, seed()).unwrap();
+            let mut state = seed();
+            assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
             let result = solver.next_iter(&mut p, &mut state);
             assert_eq!(result.is_err(), fail.is_some());
             if result.is_ok() {
@@ -163,7 +164,8 @@ fn simplex<F: Scalar>() {
             let prior = trials.last().unwrap().sequence;
             // Fresh initialization resets records and ordinals without changing settings.
             p.inner().call.set(0);
-            let mut state = solver.init(&mut p, seed()).unwrap();
+            let mut state = seed();
+            assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
             assert!(solver.trial_observations().is_empty());
             let _ = solver.next_iter(&mut p, &mut state);
             assert_eq!(solver.trial_observations()[0].sequence, 1);
@@ -420,12 +422,13 @@ fn exact_steps_keep_ordinals_and_fresh_init_resets() {
     });
     let seed = || SimplexProgress::from_simplex(vec![vec![1.], vec![2.]]);
     let mut solver = NelderMead::new().with_trial_diagnostics(true);
-    let mut state = solver.init(&mut p, seed()).unwrap();
+    let mut state = seed();
+    assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
     solver.next_iter(&mut p, &mut state).unwrap();
     let last = solver.trial_observations().last().unwrap().sequence;
     let _ = solver.next_iter(&mut p, &mut state).unwrap();
     assert_eq!(solver.trial_observations()[0].sequence, last + 1);
-    let _ = solver.init(&mut p, seed()).unwrap();
+    assert!(solver.init(&mut p, &mut seed()).unwrap().is_ready());
     assert!(solver.trial_observations().is_empty());
 }
 
@@ -438,12 +441,8 @@ fn serde_diagnostics_are_explicitly_ephemeral() {
         scalar: std::marker::PhantomData,
     });
     let mut nm = NelderMead::new().with_trial_diagnostics(true);
-    let mut state = nm
-        .init(
-            &mut p,
-            SimplexProgress::from_simplex(vec![vec![1.], vec![2.]]),
-        )
-        .unwrap();
+    let mut state = SimplexProgress::from_simplex(vec![vec![1.], vec![2.]]);
+    assert!(nm.init(&mut p, &mut state).unwrap().is_ready());
     nm.next_iter(&mut p, &mut state).unwrap();
     assert!(!nm.trial_observations().is_empty());
     let encoded = postcard::to_allocvec(&(nm, state)).unwrap();

@@ -204,7 +204,7 @@ fn malformed_bounds_are_rejected_without_callbacks() {
         basin::Solver::init(
             &mut solver,
             &mut wrapped,
-            FirstOrderState::new(vec![0.5; 3])
+            &mut FirstOrderState::new(vec![0.5; 3])
         )
         .is_err()
     );
@@ -307,7 +307,7 @@ fn exact_continuation_preserves_curvature_and_accounting() {
         .max_iter(1)
         .run_with_solver()
         .unwrap();
-    let checkpoint = first.into_checkpoint();
+    let checkpoint = first.into_checkpoint().unwrap();
     #[cfg(feature = "serde")]
     let checkpoint: basin::Checkpoint<
         Tnc<basin::Wolfe, Vec<f64>>,
@@ -385,7 +385,8 @@ fn fused_search_preserves_tnc_trajectory_and_exact_continuation() {
         .max_iter(2)
         .run_with_solver()
         .unwrap()
-        .into_checkpoint();
+        .into_checkpoint()
+        .unwrap();
     #[cfg(feature = "serde")]
     let split: basin::Checkpoint<
         Tnc<basin::FusedWolfe, Vec<f64>>,

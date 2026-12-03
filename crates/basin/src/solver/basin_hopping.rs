@@ -264,6 +264,10 @@ fn accept_guard(new_success: bool, incumbent_success: bool) -> bool {
 /// continue, Basin hopping evaluates the original starting point and treats
 /// the relaxation as unsuccessful. Later hops without an objective count as
 /// rejections and skip the acceptance test.
+/// Cancellation and application stops from the initial local solve end
+/// initialization immediately. If the inner result has an objective, Basin
+/// hopping publishes the evaluated point and supports exact continuation.
+/// Otherwise the original starting point remains available for a fresh run.
 ///
 /// # Eval aggregation
 ///
@@ -371,7 +375,6 @@ pub struct BasinHopping<
     // a candidate from a failed local solve is accepted only when the incumbent
     // also came from a failed solve. Set by `init`, updated on every accept.
     incumbent_success: bool,
-    pending_stop: Option<Termination<F>>,
     #[cfg_attr(feature = "serde", serde(default))]
     inner_diagnostics: Option<Vec<crate::core::inner::diagnostics::Record<F>>>,
 }
@@ -407,7 +410,6 @@ where
             nstep: 0,
             naccept: 0,
             incumbent_success: true,
-            pending_stop: None,
             inner_diagnostics: None,
         }
     }
@@ -466,7 +468,6 @@ where
             nstep,
             naccept,
             incumbent_success,
-            pending_stop,
             inner_diagnostics,
         } = self;
         BasinHopping {
@@ -483,7 +484,6 @@ where
             nstep,
             naccept,
             incumbent_success,
-            pending_stop,
             inner_diagnostics,
         }
     }
@@ -520,7 +520,6 @@ where
             nstep: self.nstep,
             naccept: self.naccept,
             incumbent_success: self.incumbent_success,
-            pending_stop: self.pending_stop,
             inner_diagnostics: self.inner_diagnostics,
         }
     }
@@ -544,7 +543,6 @@ where
             nstep: self.nstep,
             naccept: self.naccept,
             incumbent_success: self.incumbent_success,
-            pending_stop: self.pending_stop,
             inner_diagnostics: self.inner_diagnostics,
         }
     }
@@ -672,8 +670,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.rng = ChaCha8Rng::seed_from_u64(self.seed);
         self.step.reset();
@@ -681,7 +679,6 @@ where
         self.nstep = 0;
         self.naccept = 0;
         self.accepted_iterate = true;
-        self.pending_stop = None;
         if let Some(records) = &mut self.inner_diagnostics {
             records.clear();
         }
@@ -700,25 +697,30 @@ where
             },
             |problem| self.inner.run(problem, seeded),
         )?;
-        self.incumbent_success = match result.report.termination {
-            stop @ (Termination::Cancelled | Termination::Application(_)) => {
-                self.pending_stop = Some(stop);
-                false
-            }
-            termination => !termination.is_failure(),
-        };
+        let termination = result.report.termination;
+        let interrupted = matches!(
+            termination,
+            Termination::Cancelled | Termination::Application(_)
+        );
         let current = result
             .state
             .current_record()
             .and_then(|record| Some((record.param, record.cost?)));
+        self.incumbent_success =
+            current.is_some() && !interrupted && !termination.is_failure();
         if let Some((point, cost)) = current {
             state.replace_from(point, cost);
-        } else if self.pending_stop.is_none() {
+        } else if !interrupted {
             let cost = problem.cost(state.param())?;
             state.set_current_cost(cost);
-            self.incumbent_success = false;
         }
-        Ok(state)
+        if interrupted {
+            return Ok(crate::SolverInit::Stopped {
+                termination,
+                resumable: current.is_some(),
+            });
+        }
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -795,10 +797,6 @@ where
         }
 
         Ok(crate::SolverStep::completed())
-    }
-
-    fn terminate(&self, _: &PointState<V, F>) -> Option<Termination<F>> {
-        self.pending_stop.clone()
     }
 
     fn should_check_iterate_change(&self) -> bool {

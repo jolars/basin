@@ -112,8 +112,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: Progress<F>,
-    ) -> Result<Progress<F>, Self::Error> {
+        state: &mut Progress<F>,
+    ) -> Result<basin::SolverInit<F>, Self::Error> {
         self.bfgs.init(problem, state)
     }
 

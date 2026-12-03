@@ -231,11 +231,12 @@ fn fresh_slsqp_rebuilds_diagnostics_and_reevaluates_progress() {
 #[test]
 fn qp_optimality_report_survives_repeated_boundary_checks() {
     use basin::{
-        Executor, Measurement, Slsqp, Solver, Termination, TerminationStage,
+        Executor, Measurement, Problem, Slsqp, Solver, Termination,
+        TerminationStage,
     };
 
     let accuracy = 1e-8;
-    let result = Executor::from_start(
+    let mut result = Executor::from_start(
         Equality,
         Slsqp::new().with_absolute_accuracy_tolerance(accuracy),
         vec![1.0, 0.0],
@@ -263,11 +264,9 @@ fn qp_optimality_report_survives_repeated_boundary_checks() {
     assert_eq!(result.report.termination, expected);
     assert_eq!(result.report.stage, TerminationStage::Boundary);
     assert_eq!(result.report.iteration, 0);
+    let problem = Problem::new(Equality);
     for _ in 0..2 {
-        let stop = <Slsqp<f64, Vec<f64>> as Solver<Equality, _>>::terminate(
-            &result.solver,
-            &result.state,
-        );
+        let stop = result.solver.check_convergence(&problem, &result.state);
         assert_eq!(stop.as_ref(), Some(&expected));
     }
 
@@ -276,7 +275,7 @@ fn qp_optimality_report_survives_repeated_boundary_checks() {
         let report = result.report.clone();
         let counts = result.counts;
         let point = result.state.param().clone();
-        let checkpoint = result.into_checkpoint();
+        let checkpoint = result.into_checkpoint().unwrap();
         let bytes = postcard::to_allocvec(&checkpoint).unwrap();
         let rebuilt = Executor::resume_from_checkpoint(
             Equality,

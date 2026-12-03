@@ -43,9 +43,8 @@ fn ray_preserves_component_ratios_and_projected_pairs_use_actual_displacement()
             .with_projected_search(search);
         let mut p = Problem::new(problem());
         let initial = vec![0.5, 0.5];
-        let mut state = solver
-            .init(&mut p, FirstOrderState::new(initial.clone()))
-            .unwrap();
+        let mut state = FirstOrderState::new(initial.clone());
+        assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
         solver.next_iter(&mut p, &mut state).unwrap();
         let next = state;
         let expected = if ray { vec![1.0, 0.55] } else { vec![1.0, 0.7] };

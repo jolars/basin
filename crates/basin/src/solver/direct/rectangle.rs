@@ -373,7 +373,7 @@ mod tests;
 #[cfg(test)]
 mod stopping_tests {
     use super::*;
-    use crate::{CostFunction, Direct, PointState, Solver};
+    use crate::{CostFunction, Direct, PointState, Problem, Solver};
     use std::convert::Infallible;
 
     struct FlatBox<F>(Vec<F>, Vec<F>);
@@ -413,17 +413,14 @@ mod stopping_tests {
         let mut solver =
             Direct::new().with_absolute_radius_tolerance(F::zero());
         solver.work = Some(work);
+        let problem = Problem::new(FlatBox(vec![F::zero()], vec![F::one()]));
         let state = PointState::new(vec![F::from_f64(0.5).unwrap()]);
-        let termination =
-            <Direct<F> as Solver<FlatBox<F>, _>>::terminate(&solver, &state);
+        let termination = solver.check_convergence(&problem, &state);
         assert!(termination.unwrap().is_converged());
-        let solver = solver
+        let mut solver = solver
             .with_absolute_radius_tolerance(None)
             .with_relative_volume_tolerance(F::zero());
-        assert!(
-            <Direct<F> as Solver<FlatBox<F>, _>>::terminate(&solver, &state)
-                .is_none()
-        );
+        assert!(solver.check_convergence(&problem, &state).is_none());
     }
 
     #[test]

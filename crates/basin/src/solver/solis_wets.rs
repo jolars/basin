@@ -375,13 +375,13 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.reset_model(state.param(), self.rho_init, self.seed);
         let cost = problem.cost(state.param())?;
         state.replace(state.param().clone(), cost);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -456,7 +456,11 @@ where
         self.accepted_iterate
     }
 
-    fn terminate(&self, _state: &PointState<V, F>) -> Option<Termination<F>> {
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        _state: &PointState<V, F>,
+    ) -> Option<Termination<F>> {
         let tolerance = self.step_tolerance?;
         let metric = self.rho;
         (metric.is_finite() && metric <= tolerance).then(|| {
@@ -642,8 +646,8 @@ mod tests {
         let mut solver =
             SolisWets::<_, f64>::new(1).with_initial_step_size(0.5);
         let mut problem = Problem::new(AlwaysImproving::new());
-        let state = PointState::new(vec![0.0, 0.0, 0.0]);
-        let mut state = solver.init(&mut problem, state).unwrap();
+        let mut state = PointState::new(vec![0.0, 0.0, 0.0]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
 
         let x_old = state.param().clone();
         let bias_old = solver.bias().unwrap().clone();
@@ -675,8 +679,8 @@ mod tests {
             let mut solver =
                 SolisWets::<_, f64>::new(seed).with_initial_step_size(0.4);
             let mut problem = Problem::new(Sphere);
-            let state = PointState::new(vec![0.3, -0.2]);
-            let mut state = solver.init(&mut problem, state).unwrap();
+            let mut state = PointState::new(vec![0.3, -0.2]);
+            assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
             let x_old = state.param().clone();
             let bias_old = solver.bias().unwrap().clone();
             let f_old = state.current_record().unwrap().cost.unwrap();
@@ -716,8 +720,8 @@ mod tests {
         let mut solver =
             SolisWets::<_, f64>::new(3).with_initial_step_size(0.5);
         let mut problem = Problem::new(Constant);
-        let state = PointState::new(vec![1.0, 2.0]);
-        let mut state = solver.init(&mut problem, state).unwrap();
+        let mut state = PointState::new(vec![1.0, 2.0]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         // Seed a nonzero bias after initialization so the decay is observable.
         solver.bias = Some(vec![0.8, -0.4]);
 
@@ -738,8 +742,8 @@ mod tests {
     fn expansion_fires_at_threshold_and_resets_counter() {
         let mut solver = SolisWets::<_, f64>::new(5);
         let mut problem = Problem::new(AlwaysImproving::new());
-        let state = PointState::new(vec![0.0; 4]);
-        let mut state = solver.init(&mut problem, state).unwrap();
+        let mut state = PointState::new(vec![0.0; 4]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
 
         for i in 1..=5 {
             let (_, _) = solver
@@ -764,8 +768,8 @@ mod tests {
     fn contraction_fires_at_threshold_and_resets_counter() {
         let mut solver = SolisWets::<_, f64>::new(7);
         let mut problem = Problem::new(Constant);
-        let state = PointState::new(vec![1.0; 3]);
-        let mut state = solver.init(&mut problem, state).unwrap();
+        let mut state = PointState::new(vec![1.0; 3]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
 
         for i in 1..=3 {
             let (_, _) = solver
@@ -790,13 +794,13 @@ mod tests {
         let mut solver =
             SolisWets::<_, f64>::new(11).with_initial_step_size(0.7);
         let mut problem = Problem::new(Sphere);
-        let state = PointState::new(vec![1.5, -0.5]);
-        let mut state = solver.init(&mut problem, state).unwrap();
+        let mut state = PointState::new(vec![1.5, -0.5]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         for _ in 0..10 {
             solver.next_iter(&mut problem, &mut state).unwrap();
         }
         state.replace(state.param().clone(), -1000.0);
-        let state = solver.init(&mut problem, state).unwrap();
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         assert_eq!(
             state.current_record().unwrap().cost.unwrap(),
             problem.inner().cost(state.param()).unwrap()
@@ -812,12 +816,12 @@ mod tests {
         let mut solver =
             SolisWets::<_, f64>::new(13).with_initial_step_size(0.25);
         let mut p = Problem::new(Sphere);
-        let state = solver.seed(&vec![1.0, 2.0]);
-        let state = solver.init(&mut p, state).unwrap();
+        let mut state = solver.seed(&vec![1.0, 2.0]);
+        assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
         assert_eq!(solver.step_size(), 0.25);
         assert_eq!(state.param(), &vec![1.0, 2.0]);
-        let state = solver.seed_scaled(&vec![1.0, 2.0], 0.05);
-        solver.init(&mut p, state).unwrap();
+        let mut state = solver.seed_scaled(&vec![1.0, 2.0], 0.05);
+        assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
         assert_eq!(solver.step_size(), 0.05);
     }
 }

@@ -382,12 +382,12 @@ impl<P: CostFunction<Param = Vec<f64>, Output = f64>>
     fn init(
         &mut self,
         problem: &mut basin::Problem<P>,
-        mut state: basin::PointState<Vec<f64>>,
-    ) -> Result<basin::PointState<Vec<f64>>, Self::Error> {
+        state: &mut basin::PointState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         use basin::State;
         let cost = problem.cost(state.param())?;
         state.replace(state.param().clone(), cost);
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -396,8 +396,9 @@ impl<P: CostFunction<Param = Vec<f64>, Output = f64>>
     ) -> Result<basin::SolverStep<f64>, Self::Error> {
         unreachable!()
     }
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &basin::Problem<P>,
         _: &basin::PointState<Vec<f64>>,
     ) -> Option<basin::Termination> {
         Some(basin::Termination::custom(
@@ -423,8 +424,8 @@ fn stationarity_callback_errors_are_charged_and_propagated() {
         let (error, counts) = if barrier_mode {
             let mut problem = Problem::new(probe_ineq(problem));
             let mut solver = BarrierMethod::with_inner_solver(ClaimedConverged);
-            let mut state =
-                solver.init(&mut problem, solver.seed(&vec![0.0])).unwrap();
+            let mut state = solver.seed(&vec![0.0]);
+            assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
             let error =
                 solver.next_iter(&mut problem, &mut state).err().unwrap();
             (error, *problem.counts())
@@ -432,8 +433,8 @@ fn stationarity_callback_errors_are_charged_and_propagated() {
             let mut problem = Problem::new(probe_eq(problem));
             let mut solver =
                 AugmentedLagrangianMethod::with_inner_solver(ClaimedConverged);
-            let mut state =
-                solver.init(&mut problem, solver.seed(&vec![0.0])).unwrap();
+            let mut state = solver.seed(&vec![0.0]);
+            assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
             let error =
                 solver.next_iter(&mut problem, &mut state).err().unwrap();
             (error, *problem.counts())

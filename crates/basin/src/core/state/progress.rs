@@ -44,7 +44,7 @@
 //! ```
 //! use basin::{
 //!     CostFunction, Executor, FirstOrderState, Gradient, Problem, Solver,
-//!     State, SolverStep};
+//!     State, SolverInit, SolverStep};
 //! use std::convert::Infallible;
 //!
 //! struct Quadratic;
@@ -69,13 +69,13 @@
 //!     fn init(
 //!         &mut self,
 //!         problem: &mut Problem<Quadratic>,
-//!         mut state: FirstOrderState<Vec<f64>>,
-//!     ) -> Result<FirstOrderState<Vec<f64>>, Infallible> {
+//!         state: &mut FirstOrderState<Vec<f64>>,
+//!     ) -> Result<SolverInit<f64>, Infallible> {
 //!         state.reset();
 //!         let x = state.param().clone();
 //!         let (cost, gradient) = problem.cost_and_gradient(&x)?;
 //!         state.replace(x, cost, gradient).unwrap();
-//!         Ok(state)
+//!         Ok(SolverInit::Ready)
 //!     }
 //!     fn next_iter(
 //!         &mut self,

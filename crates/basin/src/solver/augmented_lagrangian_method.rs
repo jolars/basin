@@ -186,7 +186,7 @@ pub struct AugmentedLagrangianMethod<So, V, F: Scalar = f64> {
     /// a zero vector shaped like `b`, then carried across outer iterations.
     lambda: Option<Vec<F>>,
     /// `‖c(x)‖` of the most recent inner solve; `+∞` until the first solve so
-    /// [`terminate`](Solver::terminate) cannot fire at iter 0.
+    /// [`check_convergence`](Solver::check_convergence) cannot fire at iter 0.
     c_norm: F,
     /// `‖c(x)‖` of the previous outer iteration, for the `ρ`-increase test.
     c_norm_prev: F,
@@ -426,8 +426,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: SelectedState<V, F>,
-    ) -> Result<SelectedState<V, F>, Self::Error> {
+        state: &mut SelectedState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.rho = self.rho0;
         self.c_norm = F::infinity();
@@ -458,8 +458,8 @@ where
             cost,
             ViolationReport::new(violation, ViolationMeasure::L2),
         );
-        self.select_incumbent(&mut state);
-        Ok(state)
+        self.select_incumbent(state);
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -599,8 +599,9 @@ where
             && self.c_norm <= self.tol.unwrap_or(F::zero())
     }
 
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
         _state: &SelectedState<V, F>,
     ) -> Option<Termination<F>> {
         if self.stationarity_satisfied()

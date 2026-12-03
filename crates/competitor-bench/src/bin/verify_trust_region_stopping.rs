@@ -273,8 +273,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<Objective<F>>,
-        state: Progress<F>,
-    ) -> Result<Progress<F>, Infallible> {
+        state: &mut Progress<F>,
+    ) -> Result<basin::SolverInit<F>, Infallible> {
         self.solver.init(problem, state)
     }
 

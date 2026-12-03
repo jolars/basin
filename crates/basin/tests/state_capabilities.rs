@@ -53,13 +53,13 @@ impl Solver<Identity, PointState<f64>> for Trajectory {
     fn init(
         &mut self,
         problem: &mut Problem<Identity>,
-        mut state: PointState<f64>,
-    ) -> Result<PointState<f64>, Infallible> {
+        state: &mut PointState<f64>,
+    ) -> Result<basin::SolverInit<f64>, Infallible> {
         self.next = 0;
         state.reset();
         let x = *state.param();
         state.replace(x, problem.cost(&x)?);
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -150,12 +150,12 @@ impl Solver<(), FirstOrderState<Vec<f64>>> for Incomplete {
     fn init(
         &mut self,
         _: &mut Problem<()>,
-        mut state: FirstOrderState<Vec<f64>>,
-    ) -> Result<FirstOrderState<Vec<f64>>, Infallible> {
+        state: &mut FirstOrderState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Infallible> {
         if !self.init {
             state.replace(vec![1.0], 1.0, vec![2.0]).unwrap();
         }
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -342,7 +342,8 @@ fn checkpoint_reattachment_preserves_only_zero_delta_stall_age() {
         .max_iter(2)
         .run_with_solver()
         .unwrap()
-        .into_checkpoint();
+        .into_checkpoint()
+        .unwrap();
         let result = Executor::resume_from_checkpoint(Identity, checkpoint)
             .require_evaluated_state()
             .no_objective_improvement(3, delta)
@@ -359,7 +360,8 @@ fn exact_resume_budgets_cumulative_raw_work() {
             .max_iter(2)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
     let result = Executor::resume_from_checkpoint(Identity, checkpoint)
         .max_evaluations(EvaluationKind::Cost, 5)
         .run_with_solver()
@@ -570,11 +572,11 @@ impl Solver<Quadratic, PointState<f64>> for WorkStep {
     fn init(
         &mut self,
         problem: &mut Problem<Quadratic>,
-        mut state: PointState<f64>,
-    ) -> Result<PointState<f64>, Self::Error> {
+        state: &mut PointState<f64>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         state.reset();
         state.replace(1.0, evaluate_all(problem, 1.0)?);
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -750,11 +752,11 @@ fn owned_and_resumed_budgets_ignore_custom_state_mappings() {
         fn init(
             &mut self,
             problem: &mut Problem<Quadratic>,
-            mut state: Selected,
-        ) -> Result<Selected, Self::Error> {
+            state: &mut Selected,
+        ) -> Result<basin::SolverInit<f64>, Self::Error> {
             let x = *state.param();
             state.select(0, x, evaluate_all(problem, x)?);
-            Ok(state)
+            Ok(basin::SolverInit::Ready)
         }
 
         fn next_iter(
@@ -775,11 +777,13 @@ fn owned_and_resumed_budgets_ignore_custom_state_mappings() {
     assert_eq!(result.counts.cost_evals, 6);
     assert_eq!(result.cost_evals(), 52);
 
-    let resumed =
-        Executor::resume_from_checkpoint(Quadratic, result.into_checkpoint())
-            .max_evaluations(EvaluationKind::Gradient, 4)
-            .run()
-            .unwrap();
+    let resumed = Executor::resume_from_checkpoint(
+        Quadratic,
+        result.into_checkpoint().unwrap(),
+    )
+    .max_evaluations(EvaluationKind::Gradient, 4)
+    .run()
+    .unwrap();
     assert_eq!(resumed.iter(), 1);
     assert_eq!(resumed.counts.total_work(), 52);
     assert_eq!(

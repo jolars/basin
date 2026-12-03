@@ -135,10 +135,17 @@ Use `Executor::resume_from_checkpoint` to continue a saved run. A
 `Checkpoint` holds the solver, state, and cumulative evaluation counts. For a
 completed run, capture it with
 `run_with_solver()?.into_checkpoint()`. For a paused run, consume the stepper
-with `Stepper::into_checkpoint`.
+with `Stepper::into_checkpoint`. Both return `Some(checkpoint)` when the solver
+and state are ready to resume. After an early initialization stop, use
+`can_checkpoint()` to decide whether to resume or start a fresh run from the
+returned state.
 
 ```rust
-let checkpoint = executor.max_iter(400).run_with_solver()?.into_checkpoint();
+let checkpoint = executor
+    .max_iter(400)
+    .run_with_solver()?
+    .into_checkpoint()
+    .expect("the run reached a resumable boundary");
 let result = Executor::resume_from_checkpoint(problem, checkpoint)
     .max_iter(1_000)
     .run()?;

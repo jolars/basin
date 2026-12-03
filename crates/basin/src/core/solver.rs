@@ -1,12 +1,36 @@
 //! The [`Solver`] trait every concrete solver implements. See the trait
 //! contract for the lifecycle (`init` once, then repeated `next_iter`,
-//! with an optional `terminate` hook) and the
+//! with an optional `check_convergence` hook) and the
 //! [`executor`](crate::core::executor) module for the canonical iteration
 //! ordering.
 
 use crate::core::problem::Problem;
 use crate::core::state::State;
 use crate::core::termination::Termination;
+
+/// Outcome of an in-place solver initialization.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use = "initialization can stop the run"]
+pub enum SolverInit<F: crate::Scalar = f64> {
+    /// Publish the initialized state and proceed to the first boundary checks.
+    Ready,
+    /// Publish the available progress and stop before the first boundary checks.
+    Stopped {
+        /// Why initialization ended the run.
+        termination: Termination<F>,
+        /// Whether the solver and state are ready for `next_iter` without
+        /// another call to `init`. Set this to enable exact continuation.
+        resumable: bool,
+    },
+}
+
+impl<F: crate::Scalar> SolverInit<F> {
+    /// Whether this run can proceed to its first boundary checks.
+    pub fn is_ready(&self) -> bool {
+        matches!(self, Self::Ready)
+    }
+}
 
 /// Completion and stopping decisions from one in-place solver step.
 #[derive(Debug)]
@@ -63,21 +87,22 @@ impl<F: crate::Scalar> SolverStep<F> {
 ///   [`Executor`](crate::core::executor::Executor) (or
 ///   [`run_loop_with_control`](crate::core::executor::run_loop_with_control) for composed
 ///   solvers). The executor calls [`init`](Self::init) exactly once
-///   before any [`next_iter`](Self::next_iter) call, and runs
-///   termination checks before each iteration including iter 0. See the
+///   before any [`next_iter`](Self::next_iter) call. An initialization stop
+///   ends the run at iteration zero. Otherwise the executor runs termination
+///   checks before each iteration including iter 0. See the
 ///   [`executor`](crate::core::executor) module docs for the canonical
 ///   loop ordering.
-/// - **Implementor must:** populate every state field termination
-///   criteria might read before returning from
+/// - **Implementor must:** when returning a step-ready state, populate every
+///   field termination criteria might read before returning from
 ///   [`init`](Self::init), including the objective when a check requires it and
 ///   [`GradientState::gradient`](crate::core::state::GradientState::gradient)
 ///   for first-order solvers. After every successful
 ///   [`next_iter`](Self::next_iter), the same fields must again
 ///   correspond to the *current* [`State::param`].
-/// - **Implementor must:** report mid-iteration failures
-///   (line-search bailout, non-descent direction, etc.) via
-///   [`SolverStep::termination`] field rather than panicking; and use [`terminate`](Self::terminate)
-///   only for clean convergence tests on the current state.
+/// - **Implementor must:** report mid-iteration failures such as line-search
+///   bailout through [`SolverStep::termination`]. Use
+///   [`check_convergence`](Self::check_convergence) for solver-owned checks
+///   on the published state at an iteration boundary.
 ///
 /// # Eval counting
 ///
@@ -109,12 +134,12 @@ pub trait Solver<P, S: State> {
     /// `type Error`. See the [trait docs](Self#error-type).
     type Error;
 
-    /// One-time setup before the iteration loop.
+    /// Initialize the supplied state in place before the iteration loop.
     ///
     /// # Contract
     ///
-    /// - **Implementor must:** seed every state field that termination
-    ///   criteria or downstream
+    /// - **Implementor must:** when returning [`SolverInit::Ready`] or a
+    ///   resumable stop, seed every state field that termination criteria or downstream
     ///   [`next_iter`](Self::next_iter) calls will read at iteration zero.
     ///   This includes
     ///   [`GradientState::gradient`](crate::core::state::GradientState::gradient)
@@ -125,20 +150,25 @@ pub trait Solver<P, S: State> {
     ///   [`executor`](crate::core::executor) module docs), so an
     ///   already-optimal initial point must be detectable from the state
     ///   `init` returns.
+    /// - **Implementor may:** return [`SolverInit::Stopped`] with coherent
+    ///   progress, including a seed with only the evaluations available so far.
+    ///   The executor publishes that progress and honors the stop before
+    ///   boundary checks. Publication validation still applies when enabled.
     /// - **Implementor must:** treat each initialization as a fresh run. Reset
     ///   evolving model, component, RNG, and convergence history while retaining
-    ///   configured settings. Reset shared progress and reevaluate its seed,
-    ///   including when handed a state from an earlier run. Exact checkpoints
-    ///   skip initialization and preserve solver, state, and counts together.
-    /// - **Implementor may:** return `Err` to abort the run before the
-    ///   first iteration; the error bubbles out of
-    ///   [`Executor::run`](crate::core::executor::Executor::run).
+    ///   configured settings. Reset shared progress, including when handed a
+    ///   state from an earlier run. Reevaluate the seed for a step-ready
+    ///   outcome. Exact checkpoints skip initialization and preserve solver,
+    ///   state, and counts together.
+    /// - **Implementor may:** return `Err` to hard-abort initialization.
+    ///   [`Executor::run`](crate::core::executor::Executor::run) propagates the
+    ///   error and discards the state without publishing progress.
     fn init(
         &mut self,
         _problem: &mut Problem<P>,
-        state: S,
-    ) -> Result<S, Self::Error> {
-        Ok(state)
+        _state: &mut S,
+    ) -> Result<SolverInit<S::Float>, Self::Error> {
+        Ok(SolverInit::Ready)
     }
 
     /// Advance one iteration.
@@ -201,16 +231,17 @@ pub trait Solver<P, S: State> {
 
     /// Check convergence at an initialized iteration boundary.
     ///
-    /// Stateful checks must be idempotent at the same boundary. The default
-    /// preserves existing implementations by calling [`terminate`](Self::terminate).
+    /// Called after execution controls and application hooks, starting at
+    /// iteration zero. Return `Some` to stop at the current boundary.
+    /// Stateful checks must be idempotent at the same boundary.
     /// Model-dependent checks may still run inside `next_iter` when their
     /// diagnostics become available.
     fn check_convergence(
         &mut self,
         _problem: &Problem<P>,
-        state: &S,
+        _state: &S,
     ) -> Option<Termination<S::Float>> {
-        self.terminate(state)
+        None
     }
 
     /// Check native convergence when the caller supplied a gradient rule.
@@ -224,18 +255,5 @@ pub trait Solver<P, S: State> {
         state: &S,
     ) -> Option<Termination<S::Float>> {
         self.check_convergence(problem, state)
-    }
-
-    /// Optional pre-iteration solver-specific termination test.
-    ///
-    /// Called after [`RunControl`](crate::RunControl) checks but before each [`next_iter`](Self::next_iter) (including
-    /// iter 0, after [`init`](Self::init)). Returning `Some(_)` halts
-    /// the executor. Use for clean convergence tests that depend only
-    /// on the current state; mid-iter failures should be reported via
-    /// [`next_iter`](Self::next_iter)'s return value instead. See the
-    /// [`executor`](crate::core::executor) module docs for the full
-    /// ordering.
-    fn terminate(&self, _state: &S) -> Option<Termination<S::Float>> {
-        None
     }
 }

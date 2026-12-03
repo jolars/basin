@@ -464,8 +464,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_coordinate_box_problem(
             problem.inner(),
             state.param().vec_len(),
@@ -474,6 +474,7 @@ where
         .map_err(crate::core::constraint::evaluation::invalid)?;
         self.init_evaluated(problem, state)
             .map_err(crate::ConstraintSolveError::Evaluation)
+            .map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -482,9 +483,6 @@ where
     ) -> Result<crate::SolverStep<F>, Self::Error> {
         self.next_evaluated(problem, state)
             .map_err(crate::ConstraintSolveError::Evaluation)
-    }
-    fn terminate(&self, state: &PointState<V, F>) -> Option<Termination<F>> {
-        self.terminate_evaluated(state)
     }
 }
 
@@ -522,8 +520,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<RobustLeastSquares<P, L, F, RW, I>>,
-        state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_coordinate_box_problem(
             problem.inner(),
             state.param().vec_len(),
@@ -532,6 +530,7 @@ where
         .map_err(crate::core::constraint::evaluation::invalid)?;
         self.init_evaluated(problem, state)
             .map_err(crate::ConstraintSolveError::Evaluation)
+            .map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -541,17 +540,14 @@ where
         self.next_evaluated(problem, state)
             .map_err(crate::ConstraintSolveError::Evaluation)
     }
-    fn terminate(&self, state: &PointState<V, F>) -> Option<Termination<F>> {
-        self.terminate_evaluated(state)
-    }
 }
 
 impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
     fn init_evaluated<V, E>(
         &mut self,
         problem: &mut E,
-        state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, E::Error>
+        state: &mut PointState<V, F>,
+    ) -> Result<(), E::Error>
     where
         V: Clone + VectorLen + VectorIndex<F>,
         R: Clone + VectorLen + VectorIndex<F>,
@@ -596,10 +592,10 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
     fn init_model<V, E>(
         &mut self,
         problem: &mut E,
-        state: PointState<V, F>,
+        state: &mut PointState<V, F>,
         residual_buffer: &mut Option<R>,
         jacobian_buffer: &mut Option<M>,
-    ) -> Result<PointState<V, F>, E::Error>
+    ) -> Result<(), E::Error>
     where
         V: Clone + VectorLen + VectorIndex<F>,
         R: Clone + VectorLen + VectorIndex<F>,
@@ -611,7 +607,6 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
             trace.reset();
         }
         self.work = None;
-        let mut state = state;
         state.reset();
         let mut param = state.param().clone();
         let n = param.vec_len();
@@ -722,7 +717,7 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         }
         self.work = Some(work);
         state.replace(param, value);
-        Ok(state)
+        Ok(())
     }
 
     fn next_model<V, E>(
@@ -1065,14 +1060,6 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
             let termination = failed();
             crate::SolverStep::new(termination.is_none(), termination)
         })
-    }
-
-    fn terminate_evaluated<V>(
-        &self,
-        _: &PointState<V, F>,
-    ) -> Option<Termination<F>> {
-        self.convergence_test()
-            .map(|test| self.convergence_report(test))
     }
 
     fn convergence_report(

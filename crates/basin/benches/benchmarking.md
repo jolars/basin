@@ -478,12 +478,11 @@ column set match.
   libraries with different evaluation accounting. Nonlinear constraint-vector
   calls also need separate instrumentation; `EvalCounts` has no constraint
   counter.
-- `crates/basin/src/core/executor.rs` and `crates/basin/src/core/solver.rs`: for
-  an executor-overhead comparison, a manual loop must call `Solver::init` before
-  `next_iter`, honor framework and solver stops, and maintain equivalent state
-  bookkeeping. The executor moves the state into `next_iter`; do not presume it
-  clones the solver workspace every iteration. A mid-iteration stop can perform
-  work without incrementing the completed-iteration count.
+- For an executor-overhead comparison, pass the state by mutable reference to
+  `Solver::init` and `next_iter`. Match the executor's publication and stopping
+  order, including initialization stops and any `check_convergence` calls.
+  Increment the iteration count only for a step that reports completion.
+  See [`Executor`](../src/core/executor.rs) and [`Solver`](../src/core/solver.rs).
 - `crates/basin/src/core/inner.rs`: distinguish a shared `Problem` wrapper from
   a fresh wrapper around an adapter. Shared-wrapper counts already include inner
   work; adapter-wrapper counts require the documented roll-up. Match restart,

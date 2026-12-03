@@ -705,8 +705,8 @@ where
 /// Seed the scalar objective and its gradient for the Newton modes.
 fn tr_init<P, V, F>(
     problem: &mut Problem<P>,
-    mut state: FirstOrderState<V, F>,
-) -> Result<FirstOrderState<V, F>, P::Error>
+    state: &mut FirstOrderState<V, F>,
+) -> Result<(), P::Error>
 where
     F: Scalar,
     V: Clone + VectorLen,
@@ -718,7 +718,7 @@ where
     state
         .set_evaluation(cost, grad)
         .expect("gradient dimension differs from parameter");
-    Ok(state)
+    Ok(())
 }
 
 trait TrialEvaluation<P, V, F> {
@@ -1023,10 +1023,10 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         self.reset_run();
-        tr_init(problem, state)
+        tr_init(problem, state).map(|()| crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -1100,10 +1100,10 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         self.reset_run();
-        tr_init(problem, state)
+        tr_init(problem, state).map(|()| crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -1465,9 +1465,8 @@ mod tests {
         ] {
             let mut problem = Problem::new(Quadratic);
             let mut radius = 1.0;
-            let mut state =
-                tr_init(&mut problem, FirstOrderState::new(vec![1.0, 0.0]))
-                    .unwrap();
+            let mut state = FirstOrderState::new(vec![1.0, 0.0]);
+            tr_init(&mut problem, &mut state).unwrap();
             let counts = *problem.counts();
             let (reason, _) = tr_next_iter(
                 &mut radius,
@@ -1741,9 +1740,8 @@ mod tests {
 
         let mut problem = Problem::new(RosenbrockHvOnly);
         let mut solver = TrustRegion::matrix_free();
-        let mut state = solver
-            .init(&mut problem, FirstOrderState::new(vec![-1.2, 1.0]))
-            .unwrap();
+        let mut state = FirstOrderState::new(vec![-1.2, 1.0]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         for _ in 0..3 {
             let (_, _) = solver
                 .next_iter(&mut problem, &mut state)

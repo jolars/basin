@@ -204,18 +204,14 @@ whether to adopt the conditional changes below.
 
 ### Public API decisions
 
-- [ ] **Let initialization report a clean stop.** `Solver::init` can return
-  state or a hard error. Basin hopping saves an inner application stop and
-  reports it from `terminate`, where the outer boundary checks can override
-  it. Reproduce with an inner stop closure that always returns
-  `ApplicationStop` and an outer `max_iter(0)`. Give initialization a
-  structured outcome with an optional stop, define precedence explicitly,
-  and test both owned and borrowed execution. Document changes for custom
-  solvers and decide whether to consolidate the legacy `terminate` hook into
-  `check_convergence` as part of the migration. See
-  [Solver](crates/basin/src/core/solver.rs),
-  [Executor](crates/basin/src/core/executor.rs), and [Basin
-  hopping](crates/basin/src/solver/basin_hopping.rs).
+- [x] **Let initialization report a clean stop.** `Solver::init` updates the
+  state in place and returns `SolverInit`. Both drivers publish progress
+  before honoring an initialization stop, ahead of the first boundary checks.
+  Basin hopping propagates an inner application stop even with `max_iter(0)`.
+  Exact checkpoint capture requires a step-ready solver and state.
+  `check_convergence` is the solver's boundary hook. See the
+  [regression tests](crates/basin/tests/basin_hopping_progress.rs)
+  and [migration guide](web/src/guide/migrating-to-v4/index.md#initialization-outcomes).
 - [ ] **Design opt-in callback limits that return usable progress.** Existing
   evaluation budgets check at boundaries and permit initialization to
   consume more than the limit.

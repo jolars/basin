@@ -108,8 +108,8 @@ impl<F: Scalar> Solver<Objective<F>, Progress<F>> for WithRule<F> {
     fn init(
         &mut self,
         problem: &mut Problem<Objective<F>>,
-        state: Progress<F>,
-    ) -> Result<Progress<F>, Self::Error> {
+        state: &mut Progress<F>,
+    ) -> Result<basin::SolverInit<F>, Self::Error> {
         self.solver.init(problem, state)
     }
 

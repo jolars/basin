@@ -320,7 +320,7 @@ impl<V, F: Scalar> Cobyla<V, F> {
     fn init_with<P>(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: SelectedState<V, F>,
+        state: &mut SelectedState<V, F>,
         m: usize,
         mut constraints: impl FnMut(
             &mut Problem<P>,
@@ -329,7 +329,7 @@ impl<V, F: Scalar> Cobyla<V, F> {
             Vec<F>,
             ConstraintSolveError<P::Error>,
         >,
-    ) -> Result<SelectedState<V, F>, ConstraintSolveError<P::Error>>
+    ) -> Result<(), ConstraintSolveError<P::Error>>
     where
         P: CostFunction<Param = V, Output = F>,
         V: Clone
@@ -361,10 +361,10 @@ impl<V, F: Scalar> Cobyla<V, F> {
             CobylaWork::try_init(x0, m, self.rho_beg, self.rho_end, &mut eval)?
         };
 
-        publish(&work, &mut param, &mut state);
+        publish(&work, &mut param, state);
         self.evaluation_param = Some(param);
         self.work = Some(work);
-        Ok(state)
+        Ok(())
     }
 
     fn next_iter_with<P>(
@@ -452,8 +452,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: SelectedState<V, F>,
-    ) -> Result<SelectedState<V, F>, Self::Error> {
+        state: &mut SelectedState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         self.layout = None;
         let layout = P::Set::layout(
             problem.inner().constraints(),
@@ -465,7 +465,7 @@ where
             P::Set::values(p, x, &layout)
         });
         self.layout = Some(layout);
-        result
+        result.map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -474,8 +474,9 @@ where
     ) -> Result<crate::SolverStep<F>, Self::Error> {
         self.next_iter_with(problem, state)
     }
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
         _state: &SelectedState<V, F>,
     ) -> Option<Termination<F>> {
         self.radius_termination()

@@ -1067,7 +1067,7 @@ macro_rules! fixed_rectangular_fits {
                     .max_iter(1)
                     .run_with_solver()
                     .unwrap()
-                    .into_checkpoint();
+                    .into_checkpoint().unwrap();
                 let resumed = Executor::resume_from_checkpoint($problem, checkpoint)
                     .max_iter(100)
                     .run()

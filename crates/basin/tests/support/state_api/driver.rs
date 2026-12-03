@@ -50,7 +50,7 @@ where
         let mut problem = Problem::new(problem);
         state.fresh();
         solver.reset_convergence();
-        let mut state = solver.init(&mut problem, state)?;
+        assert!(solver.init(&mut problem, &mut state)?.is_ready());
         assert!(state.is_ready(), "solver published incomplete state");
         state.publish(false, *problem.counts());
         Ok(Self {

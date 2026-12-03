@@ -204,14 +204,14 @@ fn bench_nm_step(c: &mut Criterion) {
                     let mut problem =
                         Problem::new(Rosenbrock::<Vec<f64>>::default());
                     let mut solver = NelderMead::new();
-                    let state = solver
-                        .init(
-                            &mut problem,
-                            SimplexProgress::from_simplex(nm::initial_simplex(
-                                n,
-                            )),
-                        )
-                        .unwrap();
+                    let mut state =
+                        SimplexProgress::from_simplex(nm::initial_simplex(n));
+                    assert!(
+                        solver
+                            .init(&mut problem, &mut state)
+                            .unwrap()
+                            .is_ready()
+                    );
                     (problem, solver, state)
                 },
                 |(mut problem, mut solver, mut state)| {

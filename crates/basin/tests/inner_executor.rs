@@ -142,13 +142,13 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: MultiStartState,
-    ) -> Result<MultiStartState, Self::Error> {
+        state: &mut MultiStartState,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         for (v, c) in state.iterates.iter().zip(state.costs.iter_mut()) {
             *c = problem.cost(v)?;
         }
         sort_by_cost(&mut state.iterates, &mut state.costs);
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(

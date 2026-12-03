@@ -18,6 +18,17 @@ pub enum TerminationStage {
         /// Whether this step completed an iteration.
         completed: bool,
     },
+    /// During solver initialization, before any iteration boundary checks.
+    Initialization {
+        /// Whether the solver and state support exact continuation.
+        resumable: bool,
+    },
+}
+
+impl TerminationStage {
+    pub(crate) fn permits_checkpoint(self) -> bool {
+        !matches!(self, Self::Initialization { resumable: false })
+    }
 }
 
 /// An owned explanation of one stopping event, independent of solver history.

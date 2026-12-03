@@ -252,7 +252,7 @@ fn bounded_refresh_survives_checkpoint_and_restarts_on_fresh_run() {
         initial_model.principal_axis_stds,
         reference.solver.distribution().unwrap().principal_axis_stds,
     );
-    let checkpoint = paused.into_checkpoint();
+    let checkpoint = paused.into_checkpoint().unwrap();
     #[cfg(feature = "serde")]
     let checkpoint = {
         let bytes = postcard::to_allocvec(&checkpoint).unwrap();
@@ -301,7 +301,7 @@ fn bounded_injection_retains_refresh_schedule_across_checkpoint() {
             .unwrap()
     };
     let baseline = run(7);
-    let checkpoint = run(2).into_checkpoint();
+    let checkpoint = run(2).into_checkpoint().unwrap();
     let resumed =
         basin::Executor::resume_from_checkpoint(boxed_quadratic(), checkpoint)
             .max_iter(7)

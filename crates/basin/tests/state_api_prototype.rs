@@ -153,12 +153,12 @@ impl Solver<Sphere, FirstOrderState<Vec<f64>>> for ExternalDescent {
     fn init(
         &mut self,
         problem: &mut Problem<Sphere>,
-        mut state: FirstOrderState<Vec<f64>>,
-    ) -> Result<FirstOrderState<Vec<f64>>, Infallible> {
+        state: &mut FirstOrderState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Infallible> {
         let x = state.param().clone();
         let (cost, gradient) = problem.cost_and_gradient(&x)?;
         state.replace(x, cost, gradient).unwrap();
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -833,8 +833,8 @@ impl<P, S: Progress, So: Solver<P, S>> Solver<P, S> for HistoryStop<So> {
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: S,
-    ) -> Result<S, Self::Error> {
+        state: &mut S,
+    ) -> Result<basin::SolverInit<S::Float>, Self::Error> {
         self.solver.init(problem, state)
     }
     fn next_iter(
@@ -996,11 +996,11 @@ impl Solver<FallibleSphere, PointState<Vec<f64>>> for EvaluationScript {
     fn init(
         &mut self,
         problem: &mut Problem<FallibleSphere>,
-        mut state: PointState<Vec<f64>>,
-    ) -> Result<PointState<Vec<f64>>, Self::Error> {
+        state: &mut PointState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         let cost = problem.cost(state.param())?;
         state.replace(state.param().clone(), cost);
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,

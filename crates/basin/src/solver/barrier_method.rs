@@ -218,7 +218,7 @@ pub struct BarrierMethod<So, F: Scalar = f64> {
     centering_mu: Option<F>,
     phase_one_tol: F,
     /// `m · μ` of the most recent inner solve; `+∞` until the first solve
-    /// so [`terminate`](Solver::terminate) cannot fire at iter 0.
+    /// so [`check_convergence`](Solver::check_convergence) cannot fire at iter 0.
     gap: F,
     phase: BarrierPhase,
     accepted_iterate: bool,
@@ -257,8 +257,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<LogBarrier<'p, P, F>>,
-        state: S,
-    ) -> Result<S, Self::Error> {
+        state: &mut S,
+    ) -> Result<crate::SolverInit<S::Float>, Self::Error> {
         self.inner.init(problem, state)
     }
 
@@ -291,10 +291,6 @@ where
                 completed,
             })
         }
-    }
-
-    fn terminate(&self, state: &S) -> Option<Termination<S::Float>> {
-        self.inner.terminate(state)
     }
 
     fn reset_convergence(&mut self) {
@@ -516,8 +512,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         problem
             .inner()
             .validate_linear(state.param().vec_len())
@@ -541,7 +537,7 @@ where
             // Keep cost-based convergence dormant until `next_iter` can
             // report the solver failure through the normal soft-stop path.
             state.replace(state.param().clone(), F::infinity());
-            return Ok(state);
+            return Ok(crate::SolverInit::Ready);
         }
 
         if self.phase == BarrierPhase::PhaseOne {
@@ -550,14 +546,14 @@ where
             // problem, so exposing its true objective or gradient could let a
             // target or stationarity test bypass Phase I entirely.
             state.replace(state.param().clone(), F::infinity());
-            return Ok(state);
+            return Ok(crate::SolverInit::Ready);
         }
 
         // A feasible start is a valid candidate for the original problem.
         let cost = problem.cost(state.param())?;
         state.replace(state.param().clone(), cost);
         self.accepted_iterate = true;
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -828,7 +824,11 @@ where
         self.accepted_iterate && self.stationarity_satisfied()
     }
 
-    fn terminate(&self, _state: &PointState<V, F>) -> Option<Termination<F>> {
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        _state: &PointState<V, F>,
+    ) -> Option<Termination<F>> {
         // Log-barrier duality-gap bound m·μ from the most recent solve.
         if self.phase == BarrierPhase::PhaseTwo
             && self.stationarity_satisfied()

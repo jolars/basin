@@ -88,12 +88,15 @@ fn initial_objective_callbacks_receive_identical_vertices() {
         };
 
         let mut wrapped = Problem::new(problem.clone());
-        let _ = NelderMead::new()
-            .init(
-                &mut wrapped,
-                SimplexProgress::from_simplex(nm::initial_simplex(n)),
-            )
-            .unwrap();
+        assert!(
+            NelderMead::new()
+                .init(
+                    &mut wrapped,
+                    &mut SimplexProgress::from_simplex(nm::initial_simplex(n))
+                )
+                .unwrap()
+                .is_ready()
+        );
         check("basin");
         points.borrow_mut().clear();
 

@@ -72,7 +72,7 @@ fn exact_continuation_creates_a_new_report_before_touching_the_solver() {
     assert!(first.report.termination.is_converged());
     let counts = first.counts;
     let resumed =
-        Executor::resume_from_checkpoint(Fit, first.into_checkpoint())
+        Executor::resume_from_checkpoint(Fit, first.into_checkpoint().unwrap())
             .max_evaluations(EvaluationKind::Residual, 1)
             .run()
             .unwrap();
@@ -195,8 +195,8 @@ where
     fn init(
         &mut self,
         p: &mut Problem<Fit>,
-        s: PointState<Vec<f64>>,
-    ) -> Result<PointState<Vec<f64>>, Self::Error> {
+        s: &mut PointState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         self.0.init(p, s)
     }
 
@@ -223,10 +223,10 @@ impl Solver<Fit, PointState<Vec<f64>>> for LastStep {
     fn init(
         &mut self,
         p: &mut Problem<Fit>,
-        mut s: PointState<Vec<f64>>,
-    ) -> Result<PointState<Vec<f64>>, Self::Error> {
+        s: &mut PointState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         s.replace(s.param().clone(), p.cost(s.param()).unwrap());
-        Ok(s)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -441,10 +441,10 @@ impl Solver<Fit, PointState<Vec<f64>>> for PartialThenComplete {
     fn init(
         &mut self,
         p: &mut Problem<Fit>,
-        mut s: PointState<Vec<f64>>,
-    ) -> Result<PointState<Vec<f64>>, Self::Error> {
+        s: &mut PointState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         s.replace(s.param().clone(), p.cost(s.param())?);
-        Ok(s)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,

@@ -151,7 +151,7 @@ fn skipped_curvature_does_not_replace_custom_seed() {
     .run_with_solver()
     .unwrap();
     assert_eq!(first.solver.inverse_hessian(), Some(&seed()));
-    let (solver, state, counts) = first.into_checkpoint().into_parts();
+    let (solver, state, counts) = first.into_checkpoint().unwrap().into_parts();
     let (x, _, g) = state.current().unwrap();
     let direction = basin::MatVec::matvec(&seed(), g);
     let s: Vec<_> = direction.iter().map(|v| -0.25 * v).collect();
@@ -190,7 +190,7 @@ fn skipped_default_curvature_defers_rescaling_until_the_first_update() {
         first.solver.inverse_hessian(),
         Some(&DenseMatrix::identity(2))
     );
-    let (solver, state, counts) = first.into_checkpoint().into_parts();
+    let (solver, state, counts) = first.into_checkpoint().unwrap().into_parts();
     let (x, _, gradient) = state.current().unwrap();
     let s: Vec<_> = gradient.iter().map(|v| -0.1 * v).collect();
     let next: Vec<_> = x.iter().zip(&s).map(|(x, s)| x + s).collect();
@@ -234,7 +234,7 @@ fn changing_initializer_affects_fresh_solves_but_preserves_the_live_model() {
     // Even at iteration zero, setting a custom seed on a retained solver
     // must preserve the default model's pending first-update rescaling.
     let first = make().max_iter(0).run_with_solver().unwrap();
-    let (solver, state, counts) = first.into_checkpoint().into_parts();
+    let (solver, state, counts) = first.into_checkpoint().unwrap().into_parts();
     let checkpoint = Checkpoint::from_parts(
         solver.with_initial_inverse_hessian(seed()),
         state,
@@ -331,11 +331,13 @@ fn fresh_initializers_follow_the_new_dimension_and_exact_resume_skips_them() {
     assert_eq!(calls.get(), 1);
     assert_eq!(first.counts.cost_evals, 1);
     assert_eq!(first.counts.gradient_evals, 1);
-    let resumed =
-        Executor::resume_from_checkpoint(Sphere, first.into_checkpoint())
-            .max_iter(3)
-            .run_with_solver()
-            .unwrap();
+    let resumed = Executor::resume_from_checkpoint(
+        Sphere,
+        first.into_checkpoint().unwrap(),
+    )
+    .max_iter(3)
+    .run_with_solver()
+    .unwrap();
     assert_eq!(calls.get(), 1);
     let expected = Executor::from_start(Sphere, make_solver(), vec![3.0, -2.0])
         .max_iter(3)
@@ -532,7 +534,8 @@ fn serialized_fixed_seed_preserves_model_then_restarts_from_original_seed() {
             .max_iter(steps)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
         let bytes = postcard::to_allocvec(&checkpoint).unwrap();
         let restored: BfgsCheckpoint = postcard::from_bytes(&bytes).unwrap();
         let resumed = Executor::resume_from_checkpoint(quadratic(), restored)
@@ -588,7 +591,8 @@ fn default_identity_policy_preserves_the_previous_postcard_layout() {
             .max_iter(steps)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
         let previous = PreviousCheckpoint {
             solver: PreviousBfgs {
                 line_search: Constant(0.25),
@@ -663,7 +667,8 @@ fn named_gradient_initializer_survives_serialization_and_fresh_reuse() {
             .max_iter(steps)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
         let bytes = postcard::to_allocvec(&checkpoint).unwrap();
         let restored: BfgsCheckpoint = postcard::from_bytes(&bytes).unwrap();
         let resumed = Executor::resume_from_checkpoint(Sphere, restored)

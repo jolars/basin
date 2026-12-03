@@ -521,8 +521,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PopulationProgress<V, F>,
-    ) -> Result<PopulationProgress<V, F>, Self::Error> {
+        state: &mut PopulationProgress<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_box_problem(
             problem.inner(),
             None,
@@ -609,7 +609,7 @@ where
         state.costs = Evaluation::evaluate(problem, &state.candidates)?;
         self.personal_best_positions = state.candidates.clone();
         self.personal_best_costs = state.costs.clone();
-        self.sort_particles_ascending(&mut state);
+        self.sort_particles_ascending(state);
 
         let best = state
             .costs
@@ -629,7 +629,7 @@ where
                 self.global_best_cost,
             )
             .expect("initialized swarm has matching member shapes");
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -727,8 +727,9 @@ where
         Ok(crate::SolverStep::completed())
     }
 
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
         _state: &PopulationProgress<V, F>,
     ) -> Option<Termination<F>> {
         let cost = self.global_best_cost;

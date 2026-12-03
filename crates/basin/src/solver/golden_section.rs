@@ -20,7 +20,7 @@ use crate::core::termination::Termination;
 /// Brent's parabola step can misbehave. Brent itself falls back to a
 /// golden-section step when its parabola is rejected.
 ///
-/// Convergence test (in `Solver::terminate`): `(b − a) ≤ 2·tol`, where
+/// Convergence test (in `Solver::check_convergence`): `(b − a) ≤ 2·tol`, where
 /// `tol = tol_rel·|x| + tol_abs` and `x` is the current best interior point.
 /// NR-style defaults: `tol_rel = √ε`, `tol_abs = 1e-12`.
 ///
@@ -130,8 +130,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<F, F>,
-    ) -> Result<PointState<F, F>, Self::Error> {
+        state: &mut PointState<F, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_scalar_box_problem(
             problem.inner(),
         )
@@ -168,7 +168,7 @@ where
         } else {
             state.replace(c2, f2);
         }
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -218,7 +218,11 @@ where
         Ok(crate::SolverStep::completed())
     }
 
-    fn terminate(&self, _state: &PointState<F, F>) -> Option<Termination<F>> {
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        _state: &PointState<F, F>,
+    ) -> Option<Termination<F>> {
         let s = self.inner.as_ref()?;
         let two = F::from_f64(2.0).unwrap();
         // Relative term anchored on the current best interior point.

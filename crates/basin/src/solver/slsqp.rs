@@ -878,12 +878,11 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: SelectedFirstOrderState<V, F>,
-    ) -> Result<SelectedFirstOrderState<V, F>, ConstraintSolveError<P::Error>>
-    {
+        state: &mut SelectedFirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, ConstraintSolveError<P::Error>> {
         self.work = None;
         let mut param = state.param().clone();
-        let mut state = state;
+
         state.reset();
         let n = param.vec_len();
         assert!(n > 0, "SLSQP requires at least one parameter");
@@ -983,7 +982,7 @@ where
             .expect("SLSQP gradient dimensions were checked");
         state.select_current();
         self.work = Some(work);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -1144,8 +1143,9 @@ where
         state.select_current();
         Ok(crate::SolverStep::completed())
     }
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
         _state: &SelectedFirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
         self.work

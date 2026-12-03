@@ -86,7 +86,8 @@ fn failed_phase_two_work_is_charged_before_propagating_error() {
     let mut problem = Problem::new(Inequality::new(1));
     let mut solver = solver();
     let seed = solver.seed(&vec![0.0]);
-    let mut state = solver.init(&mut problem, seed).unwrap();
+    let mut state = seed;
+    assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
     let before = *problem.counts();
     problem.inner().fail_gradient.set(true);
     assert_eq!(
@@ -124,7 +125,7 @@ fn exact_continuation_preserves_both_phases_and_counts() {
             coherent(&partial.state);
             let resumed = Executor::resume_from_checkpoint(
                 Inequality::new(2),
-                partial.into_checkpoint(),
+                partial.into_checkpoint().unwrap(),
             )
             .require_evaluated_state()
             .max_iter(8)
@@ -156,7 +157,7 @@ fn fresh_run_resets_phase_schedule_and_accepts_a_new_dimension() {
     assert_eq!(fresh.counts.total_work(), 0);
     let restarted = Executor::resume_from_checkpoint(
         Inequality::new(3),
-        fresh.into_checkpoint(),
+        fresh.into_checkpoint().unwrap(),
     )
     .max_iter(8)
     .run_with_solver()
@@ -210,8 +211,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: basin::FirstOrderState<Vec<f64>>,
-    ) -> Result<basin::FirstOrderState<Vec<f64>>, Self::Error> {
+        state: &mut basin::FirstOrderState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         problem.cost_and_gradient(state.param())?;
         Err(basin::ConstraintSolveError::Evaluation(
             "inner init aborted",
@@ -230,9 +231,8 @@ where
 fn failed_phase_one_adapter_work_is_charged() {
     let mut problem = Problem::new(Inequality::new(1));
     let mut solver = BarrierMethod::with_inner_solver(AbortInner);
-    let mut state = solver
-        .init(&mut problem, basin::PointState::new(vec![3.0]))
-        .unwrap();
+    let mut state = basin::PointState::new(vec![3.0]);
+    assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
     assert_eq!(problem.counts().total_work(), 0);
     assert_eq!(
         solver.next_iter(&mut problem, &mut state).err().unwrap(),
@@ -253,7 +253,8 @@ fn serialized_barrier_checkpoint_retains_phase_and_schedule() {
             .max_iter(split)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
         let bytes = postcard::to_allocvec(&checkpoint).unwrap();
         let restored: basin::Checkpoint<Barrier, basin::PointState<Vec<f64>>> =
             postcard::from_bytes(&bytes).unwrap();

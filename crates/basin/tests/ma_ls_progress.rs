@@ -116,7 +116,8 @@ macro_rules! lifecycle {
                     .max_iter(split)
                     .run_with_solver()
                     .unwrap()
-                    .into_checkpoint();
+                    .into_checkpoint()
+                    .unwrap();
                 #[cfg(feature = "serde")]
                 let checkpoint = {
                     fn restore<
@@ -337,12 +338,12 @@ fn zero_threshold_retains_the_chain_until_its_finite_probe() {
         fn init(
             &mut self,
             problem: &mut Problem<SamplingDomain<Fixture>>,
-            mut state: PointState<Vec<f64>>,
-        ) -> Result<PointState<Vec<f64>>, Infallible> {
+            state: &mut PointState<Vec<f64>>,
+        ) -> Result<basin::SolverInit<f64>, Infallible> {
             let probe = vec![3.0];
             let cost = problem.cost(&probe)?;
             state.replace(probe, cost);
-            Ok(state)
+            Ok(basin::SolverInit::Ready)
         }
         fn next_iter(
             &mut self,
@@ -373,6 +374,89 @@ fn zero_threshold_retains_the_chain_until_its_finite_probe() {
     .unwrap();
 
     assert_eq!(result.selected_record().unwrap().cost.unwrap(), 0.0);
+}
+
+#[test]
+fn initialization_stop_can_improve_a_member_without_retaining_its_chain() {
+    use basin::{
+        MaLsCh, PointState, Problem, ResumableInner, SamplingDomain, Solver,
+        SolverInit, SolverStep, Termination,
+    };
+
+    struct Probe;
+
+    impl ResumableInner<Vec<f64>> for Probe {
+        type State = PointState<Vec<f64>>;
+
+        fn seed_chain(
+            &self,
+            x: &Vec<f64>,
+            _: f64,
+            _: f64,
+            _: u64,
+        ) -> (Self, Self::State) {
+            (Self, PointState::new(x.clone()))
+        }
+
+        fn prepare_resume(&self, _: &mut Self::State) {
+            panic!("a chain that stopped during initialization was retained");
+        }
+    }
+
+    impl Solver<SamplingDomain<Sphere>, PointState<Vec<f64>>> for Probe {
+        type Error = Infallible;
+
+        fn init(
+            &mut self,
+            problem: &mut Problem<SamplingDomain<Sphere>>,
+            state: &mut PointState<Vec<f64>>,
+        ) -> Result<SolverInit<f64>, Infallible> {
+            let point = vec![0.0, 0.0];
+            let cost = problem.cost(&point)?;
+            state.replace(point, cost);
+            Ok(SolverInit::Stopped {
+                termination: Termination::custom(
+                    "probe",
+                    "Evaluated the probe.",
+                    vec![],
+                ),
+                resumable: false,
+            })
+        }
+
+        fn next_iter(
+            &mut self,
+            _: &mut Problem<SamplingDomain<Sphere>>,
+            _: &mut PointState<Vec<f64>>,
+        ) -> Result<SolverStep<f64>, Infallible> {
+            panic!("a stopped probe was stepped");
+        }
+    }
+
+    let problem = || SamplingDomain::new(Sphere::new(2));
+    let result = Executor::new(
+        problem(),
+        MaLsCh::with_inner(71, Probe)
+            .with_pop_size(4)
+            .with_nfrec(1)
+            .with_ls_improvement_threshold(0.0)
+            .with_inner_diagnostics(true),
+        PopulationProgress::from_point(vec![1.0, 1.0]),
+    )
+    .max_iter(1)
+    .run_with_solver()
+    .unwrap();
+    assert_eq!(result.state.best().unwrap().1, 0.0);
+    assert!(result.solver.chain(0).is_none());
+
+    let resumed = Executor::resume_from_checkpoint(
+        problem(),
+        result.into_checkpoint().unwrap(),
+    )
+    .max_iter(2)
+    .run_with_solver()
+    .unwrap();
+    assert!(!resumed.solver.inner_diagnostics()[1].context.resumed);
 }
 
 #[test]
@@ -505,11 +589,11 @@ fn inner_failure_preserves_every_category_and_current_population() {
         fn init(
             &mut self,
             problem: &mut basin::Problem<basin::SamplingDomain<Sphere>>,
-            mut state: basin::PointState<Vec<f64>>,
-        ) -> Result<basin::PointState<Vec<f64>>, Infallible> {
+            state: &mut basin::PointState<Vec<f64>>,
+        ) -> Result<basin::SolverInit<f64>, Infallible> {
             let cost = problem.cost(state.param())?;
             state.replace(state.param().clone(), cost);
-            Ok(state)
+            Ok(basin::SolverInit::Ready)
         }
         fn next_iter(
             &mut self,

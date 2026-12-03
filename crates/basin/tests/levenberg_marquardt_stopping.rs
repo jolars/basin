@@ -657,10 +657,8 @@ impl Residual for Quadratic {
                         .with_absolute_gradient_tolerance(None);
                     let mut problem = Problem::new(Quadratic);
                     for _ in 0..2 {
-                        let mut initial = solver.init(
-                            &mut problem,
-                            PointState::new(($vector_new)(&[0.1, 0.1])),
-                        ).unwrap();
+                        let mut initial = PointState::new(($vector_new)(&[0.1, 0.1]));
+                        assert!(solver.init(&mut problem, &mut initial).unwrap().is_ready());
                         let (_, reason) = solver.next_iter(&mut problem, &mut initial).unwrap().into_parts();
         let mut state = initial;
                         assert!(reason.is_none());

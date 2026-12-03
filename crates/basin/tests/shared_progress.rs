@@ -66,15 +66,15 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<basin::SolverInit<F>, Self::Error> {
         self.steps = 0;
         self.init_calls += 1;
         state.reset();
         let x = state.param().clone();
         let (cost, gradient) = problem.cost_and_gradient(&x)?;
         state.replace(x, cost, gradient).unwrap();
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -181,13 +181,13 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<basin::SolverInit<F>, Self::Error> {
         state.reset();
         let x = state.param().clone();
         let cost = problem.cost(&x)?;
         state.replace(x, cost);
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -449,12 +449,12 @@ impl Solver<FallibleIdentity, PointState<f64>> for Probe {
     fn init(
         &mut self,
         problem: &mut Problem<FallibleIdentity>,
-        mut state: PointState<f64>,
-    ) -> Result<PointState<f64>, Self::Error> {
+        state: &mut PointState<f64>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         state.reset();
         let x = *state.param();
         state.replace(x, problem.cost(&x)?);
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(

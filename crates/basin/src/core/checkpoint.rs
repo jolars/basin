@@ -11,6 +11,8 @@
 //! paused or cleanly stopped run without cloning or serialization. For a
 //! completed run, use [`Executor::run_with_solver`](crate::Executor::run_with_solver)
 //! followed by [`OptimizationResultWithSolver::into_checkpoint`](crate::OptimizationResultWithSolver::into_checkpoint).
+//! Both extraction methods return `None` if initialization stopped before
+//! the solver was ready to step. The returned state can seed a fresh run.
 
 use crate::core::problem::EvalCounts;
 

@@ -377,8 +377,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: PopulationProgress<V, F>,
-    ) -> Result<PopulationProgress<V, F>, Self::Error> {
+        state: &mut PopulationProgress<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_box_problem(
             problem.inner(),
             None,
@@ -504,12 +504,13 @@ where
         Ok(crate::SolverStep::completed())
     }
 
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        problem: &Problem<P>,
         state: &PopulationProgress<V, F>,
     ) -> Option<Termination<F>> {
-        <De<F, Evaluation> as Solver<P, PopulationProgress<V, F>>>::terminate(
-            &self.de, state,
+        <De<F, Evaluation> as Solver<P, PopulationProgress<V, F>>>::check_convergence(
+            &mut self.de, problem, state,
         )
     }
 }

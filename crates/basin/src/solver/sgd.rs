@@ -317,8 +317,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.working_param = Some(state.param().clone());
         self.gradient_buffer = None;
@@ -349,7 +349,7 @@ where
 
         let cost = problem.cost(state.param())?;
         state.replace(state.param().clone(), cost);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -616,8 +616,8 @@ mod tests {
 
         let run_once = |solver: &mut Sgd<Vec<f64>>| {
             let mut p = Problem::new(problem_5_centers());
-            let mut state =
-                solver.init(&mut p, PointState::new(start.clone())).unwrap();
+            let mut state = PointState::new(start.clone());
+            assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
             for _ in 0..15 {
                 let (_, _) =
                     solver.next_iter(&mut p, &mut state).unwrap().into_parts();
@@ -648,8 +648,8 @@ mod tests {
         };
         let mut sgd = Sgd::new(0.01, 3, 99);
         let mut p = Problem::new(problem);
-        let mut state =
-            sgd.init(&mut p, PointState::new(vec![0.0, 0.0])).unwrap();
+        let mut state = PointState::new(vec![0.0, 0.0]);
+        assert!(sgd.init(&mut p, &mut state).unwrap().is_ready());
         // 3 steps: enough to trigger the reshuffle at step 3 (cursor
         // would be 6, and 6 + 3 > 7).
         for _ in 0..3 {
@@ -706,8 +706,8 @@ mod tests {
         let initial_cost = problem.cost(&vec![10.0, 10.0]).unwrap();
         let mut sgd = Sgd::new(0.05, 2, 42);
         let mut p = Problem::new(problem);
-        let mut state =
-            sgd.init(&mut p, PointState::new(vec![10.0, 10.0])).unwrap();
+        let mut state = PointState::new(vec![10.0, 10.0]);
+        assert!(sgd.init(&mut p, &mut state).unwrap().is_ready());
         assert_eq!(state.current_record().unwrap().cost.unwrap(), initial_cost);
         let (_, _) = sgd.next_iter(&mut p, &mut state).unwrap().into_parts();
         assert_eq!(
@@ -731,8 +731,8 @@ mod tests {
         let initial_cost = problem.cost(&vec![10.0, 10.0]).unwrap();
         let mut sgd = Sgd::new(0.05, 2, 42).with_cost_eval_every(1);
         let mut p = Problem::new(problem);
-        let mut state =
-            sgd.init(&mut p, PointState::new(vec![10.0, 10.0])).unwrap();
+        let mut state = PointState::new(vec![10.0, 10.0]);
+        assert!(sgd.init(&mut p, &mut state).unwrap().is_ready());
         let (_, _) = sgd.next_iter(&mut p, &mut state).unwrap().into_parts();
         assert_ne!(
             state.current_record().unwrap().cost.unwrap(),
@@ -751,8 +751,8 @@ mod tests {
         let centroid = problem.centroid();
         let mut sgd = Sgd::new(0.1, 5, 0).with_momentum(0.0);
         let mut p = Problem::new(problem);
-        let mut state =
-            sgd.init(&mut p, PointState::new(vec![1.0, 1.0])).unwrap();
+        let mut state = PointState::new(vec![1.0, 1.0]);
+        assert!(sgd.init(&mut p, &mut state).unwrap().is_ready());
         let (_, reason) =
             sgd.next_iter(&mut p, &mut state).unwrap().into_parts();
         assert!(reason.is_none());

@@ -101,8 +101,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: S,
-    ) -> Result<S, Self::Error> {
+        state: &mut S,
+    ) -> Result<crate::SolverInit<S::Float>, Self::Error> {
         self.inner.init(problem, state)
     }
     fn next_iter(
@@ -112,8 +112,26 @@ where
     ) -> Result<crate::SolverStep<S::Float>, Self::Error> {
         self.inner.next_iter(problem, state)
     }
-    fn terminate(&self, state: &S) -> Option<Termination<S::Float>> {
-        self.inner.terminate(state)
+    fn reset_convergence(&mut self) {
+        self.inner.reset_convergence();
+    }
+    fn should_check_iterate_change(&self) -> bool {
+        self.inner.should_check_iterate_change()
+    }
+    fn check_convergence(
+        &mut self,
+        problem: &Problem<P>,
+        state: &S,
+    ) -> Option<Termination<S::Float>> {
+        self.inner.check_convergence(problem, state)
+    }
+    fn check_convergence_with_gradient_override(
+        &mut self,
+        problem: &Problem<P>,
+        state: &S,
+    ) -> Option<Termination<S::Float>> {
+        self.inner
+            .check_convergence_with_gradient_override(problem, state)
     }
 }
 
@@ -524,8 +542,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: PopulationProgress<V, F>,
-    ) -> Result<PopulationProgress<V, F>, Self::Error> {
+        state: &mut PopulationProgress<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         if let Some(records) = &mut self.inner_diagnostics {
             records.clear();
         }
@@ -642,10 +660,15 @@ where
 
         Ok(crate::SolverStep::completed())
     }
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        problem: &Problem<P>,
         state: &PopulationProgress<V, F>,
     ) -> Option<Termination<F>> {
-        <_ as Solver<P, PopulationProgress<V, F>>>::terminate(&self.cma, state)
+        <_ as Solver<P, PopulationProgress<V, F>>>::check_convergence(
+            &mut self.cma,
+            problem,
+            state,
+        )
     }
 }

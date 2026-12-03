@@ -577,8 +577,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PopulationProgress<V, F>,
-    ) -> Result<PopulationProgress<V, F>, Self::Error> {
+        state: &mut PopulationProgress<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         let mean = state.seed().expect("CmaEs requires a mean seed").clone();
         state.reset();
         self.rng = ChaCha8Rng::seed_from_u64(self.seed);
@@ -596,9 +596,9 @@ where
         work.costs = Evaluation::evaluate(problem, &work.candidates)?;
         sort_population_ascending(&mut work.candidates, &mut work.costs);
         work.m_cost = Some(problem.cost(&work.m)?);
-        publish(&mut work, &mut state);
+        publish(&mut work, state);
         self.work = Some(work);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -755,8 +755,9 @@ where
         Ok(crate::SolverStep::completed())
     }
 
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
         _state: &PopulationProgress<V, F>,
     ) -> Option<Termination<F>> {
         let tolerance = self.distribution_tolerance?;
@@ -973,50 +974,30 @@ mod zero_tolerance_tests {
         let mut solver: CmaEs<Vec<F>, DenseMatrix<F>, F> =
             CmaEs::new(42, F::one())
                 .with_absolute_distribution_size_tolerance(F::zero());
-        let state = solver
-            .init(
-                &mut problem,
-                PopulationProgress::from_point(vec![F::zero()]),
-            )
-            .unwrap();
-        assert!(
-            <CmaEs<_, _, F> as Solver<crate::SamplingDomain<FlatBox<F>>, _>>::terminate(
-                &solver, &state
-            )
-            .is_none()
-        );
+        let mut state = PopulationProgress::from_point(vec![F::zero()]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
+        assert!(solver.check_convergence(&problem, &state).is_none());
         solver.work.as_mut().unwrap().sigma = F::zero();
         assert!(
-            <CmaEs<_, _, F> as Solver<crate::SamplingDomain<FlatBox<F>>, _>>::terminate(
-                &solver, &state
-            )
-            .unwrap()
-            .is_converged()
+            solver
+                .check_convergence(&problem, &state)
+                .unwrap()
+                .is_converged()
         );
         let mut problem =
             Problem::new(FlatBox(vec![-F::one()], vec![F::one()]));
         let mut bounded: BoundedCmaEs<Vec<F>, DenseMatrix<F>, F> =
             BoundedCmaEs::new(42, F::one())
                 .with_absolute_distribution_size_tolerance(F::zero());
-        let state = bounded
-            .init(
-                &mut problem,
-                PopulationProgress::from_point(vec![F::zero()]),
-            )
-            .unwrap();
-        assert!(
-            <BoundedCmaEs<_, _, F> as Solver<FlatBox<F>, _>>::terminate(
-                &bounded, &state
-            )
-            .is_none()
-        );
+        let mut state = PopulationProgress::from_point(vec![F::zero()]);
+        assert!(bounded.init(&mut problem, &mut state).unwrap().is_ready());
+        assert!(bounded.check_convergence(&problem, &state).is_none());
         bounded.work.as_mut().unwrap().sigma = F::zero();
         assert!(
-            <BoundedCmaEs<_, _, F> as Solver<FlatBox<F>, _>>::terminate(
-                &bounded, &state
-            )
-            .unwrap()
-            .is_converged()
+            bounded
+                .check_convergence(&problem, &state)
+                .unwrap()
+                .is_converged()
         );
     }
 
@@ -1034,9 +1015,8 @@ mod zero_tolerance_tests {
         )));
         let mut solver = CmaEs::<Vec<f64>, DenseMatrix>::new(42, 1.0)
             .with_eigen_update_period(3);
-        let mut state = solver
-            .init(&mut problem, PopulationProgress::from_point(vec![0.0; 3]))
-            .unwrap();
+        let mut state = PopulationProgress::from_point(vec![0.0; 3]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         for _ in 0..2 {
             solver.next_iter(&mut problem, &mut state).unwrap();
         }
@@ -1058,9 +1038,8 @@ mod zero_tolerance_tests {
         let mut problem = Problem::new(FlatBox(vec![-1.0; 3], vec![1.0; 3]));
         let mut solver = BoundedCmaEs::<Vec<f64>, DenseMatrix>::new(42, 1.0)
             .with_eigen_update_period(3);
-        let mut state = solver
-            .init(&mut problem, PopulationProgress::from_point(vec![0.0; 3]))
-            .unwrap();
+        let mut state = PopulationProgress::from_point(vec![0.0; 3]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         for _ in 0..2 {
             solver.next_iter(&mut problem, &mut state).unwrap();
         }

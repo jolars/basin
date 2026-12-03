@@ -400,8 +400,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.work = None;
         self.pb_work = None;
@@ -425,7 +425,7 @@ where
 
         state.replace(fill_from(&template, &best_x), best_f);
         self.work = Some(work);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -472,7 +472,11 @@ where
         Ok(crate::SolverStep::new(reason.is_none(), reason))
     }
 
-    fn terminate(&self, _state: &PointState<V, F>) -> Option<Termination<F>> {
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        _state: &PointState<V, F>,
+    ) -> Option<Termination<F>> {
         let tolerance = self.poll_tolerance?;
         let metric = self.poll_size()?;
         (metric.is_finite() && metric <= tolerance).then(|| {
@@ -530,8 +534,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: SelectedState<V, F>,
-    ) -> Result<SelectedState<V, F>, Self::Error> {
+        state: &mut SelectedState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.work = None;
         self.pb_work = None;
@@ -571,7 +575,7 @@ where
         );
         state.select_current();
         self.pb_work = Some(work);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -632,8 +636,9 @@ where
         Ok(crate::SolverStep::new(reason.is_none(), reason))
     }
 
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
         _state: &SelectedState<V, F>,
     ) -> Option<Termination<F>> {
         let tolerance = self.poll_tolerance?;
@@ -665,8 +670,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_box_problem(
             problem.inner(),
             Some(state.param().vec_len()),
@@ -718,7 +723,7 @@ where
 
         state.replace(fill_from(&template, &best_x), best_f);
         self.work = Some(work);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -771,7 +776,11 @@ where
         Ok(crate::SolverStep::new(reason.is_none(), reason))
     }
 
-    fn terminate(&self, _state: &PointState<V, F>) -> Option<Termination<F>> {
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        _state: &PointState<V, F>,
+    ) -> Option<Termination<F>> {
         let tolerance = self.poll_tolerance?;
         let metric = self.poll_size()?;
         (metric.is_finite() && metric <= tolerance).then(|| {

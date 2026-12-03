@@ -50,15 +50,15 @@ impl Solver<Linear, PointState<f64>> for Probe {
     fn init(
         &mut self,
         p: &mut Problem<Linear>,
-        mut s: PointState<f64>,
-    ) -> Result<PointState<f64>, Self::Error> {
+        s: &mut PointState<f64>,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         self.diagnostic = 0.0;
         s.reset();
         s.replace(*s.param(), p.cost(s.param())?);
         if self.scenario == Scenario::InitError {
             return Err("init");
         }
-        Ok(s)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,

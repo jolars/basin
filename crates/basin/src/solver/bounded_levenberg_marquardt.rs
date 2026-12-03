@@ -383,8 +383,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_box_problem(
             problem.inner(),
             Some(state.param().vec_len()),
@@ -393,6 +393,7 @@ where
         .map_err(crate::core::constraint::evaluation::invalid)?;
         self.init_evaluated(problem, state)
             .map_err(crate::ConstraintSolveError::Evaluation)
+            .map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -435,8 +436,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<RobustLeastSquares<P, L, F, RW, I>>,
-        state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_box_problem(
             problem.inner(),
             Some(state.param().vec_len()),
@@ -445,6 +446,7 @@ where
         .map_err(crate::core::constraint::evaluation::invalid)?;
         self.init_evaluated(problem, state)
             .map_err(crate::ConstraintSolveError::Evaluation)
+            .map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -471,8 +473,8 @@ where
     fn init_evaluated<E: BoundedEvaluation<V, M, F, R>>(
         &mut self,
         problem: &mut E,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, E::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<(), E::Error> {
         state.reset();
         // Project the starting iterate strictly into (lower, upper).
         // D is undefined where v_i = 0 (a finite face), so an
@@ -504,7 +506,7 @@ where
         );
         let Some((model_r, j)) = problem.model(&r, j) else {
             self.failed = true;
-            return Ok(state);
+            return Ok(());
         };
 
         // μ₀ = τ · max diag(JᵀJ + diag(c)). The C-correction is
@@ -513,7 +515,7 @@ where
         let g = j.mat_transpose_vec(model_r.as_ref().unwrap_or(&r));
         if !problem.valid_vector(&g) {
             self.failed = true;
-            return Ok(state);
+            return Ok(());
         }
         let mut d_sq = state.param().clone();
         let mut c_diag = state.param().clone();
@@ -533,7 +535,7 @@ where
         self.r_cache = Some(r);
         self.j_cache = Some(j);
         self.model_r_cache = model_r;
-        Ok(state)
+        Ok(())
     }
 
     fn next_evaluated<E: BoundedEvaluation<V, M, F, R>>(

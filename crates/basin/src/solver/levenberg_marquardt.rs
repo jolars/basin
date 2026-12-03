@@ -693,8 +693,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         let mut buffer = self.jacobian_buffer.take();
         let result = self.init_model::<_, M, NormalEquations<G>>(
             problem,
@@ -702,7 +702,7 @@ where
             &mut buffer,
         );
         self.jacobian_buffer = buffer;
-        result
+        result.map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -725,9 +725,9 @@ impl<V, J, F: Scalar, R, C> LevenbergMarquardt<V, J, F, R, C> {
     fn init_model<E, M, Model>(
         &mut self,
         problem: &mut E,
-        mut state: PointState<V, F>,
+        state: &mut PointState<V, F>,
         jacobian_buffer: &mut Option<M>,
-    ) -> Result<PointState<V, F>, E::Error>
+    ) -> Result<(), E::Error>
     where
         E: Evaluation<V, M, F, R>,
         R: NormSquared<F>
@@ -779,7 +779,7 @@ impl<V, J, F: Scalar, R, C> LevenbergMarquardt<V, J, F, R, C> {
         );
         let Some((model_r, j)) = problem.model(&r, j) else {
             self.failed = true;
-            return Ok(state);
+            return Ok(());
         };
 
         let a = Model::prepare(&j, model_r.as_ref().unwrap_or(&r));
@@ -811,7 +811,7 @@ impl<V, J, F: Scalar, R, C> LevenbergMarquardt<V, J, F, R, C> {
         self.model_cache = Some(a);
         self.r_cache = Some(r);
         *jacobian_buffer = Some(j);
-        Ok(state)
+        Ok(())
     }
 
     fn next_iter_model<E, M, Model>(
@@ -1953,13 +1953,15 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
-        self.inner.init_model::<_, M, PivotedQr>(
-            problem,
-            state,
-            &mut self.jacobian_buffer,
-        )
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
+        self.inner
+            .init_model::<_, M, PivotedQr>(
+                problem,
+                state,
+                &mut self.jacobian_buffer,
+            )
+            .map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,

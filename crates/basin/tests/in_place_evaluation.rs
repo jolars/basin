@@ -411,11 +411,13 @@ where
         1,
         "descent must retain its gradient allocation"
     );
-    let resumed =
-        Executor::resume_from_checkpoint(make(false), result.into_checkpoint())
-            .max_iter(8)
-            .run_with_solver()
-            .unwrap();
+    let resumed = Executor::resume_from_checkpoint(
+        make(false),
+        result.into_checkpoint().unwrap(),
+    )
+    .max_iter(8)
+    .run_with_solver()
+    .unwrap();
     let full = Executor::new(
         make(false),
         GradientDescent::new(f(0.1)),
@@ -499,11 +501,13 @@ fn check_continuation<V, F, So>(
         .max_iter(split)
         .run_with_solver()
         .unwrap();
-        let resumed =
-            Executor::resume_from_checkpoint(make(), initial.into_checkpoint())
-                .max_iter(5)
-                .run_with_solver()
-                .unwrap();
+        let resumed = Executor::resume_from_checkpoint(
+            make(),
+            initial.into_checkpoint().unwrap(),
+        )
+        .max_iter(5)
+        .run_with_solver()
+        .unwrap();
         assert_eq!(resumed.counts, expected.counts);
         assert_eq!(
             resumed.state.current_record().unwrap().cost.unwrap(),
@@ -1094,11 +1098,13 @@ fn check_buffer_checkpoint<P, So, S>(
             .max_iter(split)
             .run_with_solver()
             .unwrap();
-        let resumed =
-            Executor::resume_from_checkpoint(problem(), part.into_checkpoint())
-                .max_iter(5)
-                .run_with_solver()
-                .unwrap();
+        let resumed = Executor::resume_from_checkpoint(
+            problem(),
+            part.into_checkpoint().unwrap(),
+        )
+        .max_iter(5)
+        .run_with_solver()
+        .unwrap();
         assert_eq!(resumed.counts, expected.counts);
         assert_eq!(resumed.state.param(), expected.state.param());
         assert_eq!(
@@ -1229,6 +1235,7 @@ fn typed_hessian_buffer_reseeds_after_serialized_checkpoint() {
             .run_with_solver()
             .unwrap()
             .into_checkpoint()
+            .unwrap()
     };
     let problem = vec_probe();
     let calls = problem.calls.clone();
@@ -1394,7 +1401,8 @@ fn sparse_robust_gradient_bits_survive_serialized_checkpoint() {
         .run_with_solver()
         .unwrap()
     };
-    let bytes = postcard::to_allocvec(&run(1).into_checkpoint()).unwrap();
+    let bytes =
+        postcard::to_allocvec(&run(1).into_checkpoint().unwrap()).unwrap();
     let checkpoint: Checkpoint = postcard::from_bytes(&bytes).unwrap();
     let resumed = Executor::resume_from_checkpoint(objective(), checkpoint)
         .max_iter(2)

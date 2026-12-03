@@ -268,6 +268,40 @@ that a step with a stopping reason is partial.
 For manual solver calls, pass `&mut state` and read it after a successful call.
 Use `into_parts()` to extract the completion flag and termination.
 
+## Initialization outcomes
+
+Custom solvers take `state: &mut S` in `init` and return
+`Result<SolverInit<S::Float>, Self::Error>`. Initialize the borrowed state
+and return `Ok(SolverInit::Ready)` to proceed. Wrappers should forward the
+outcome. For manual calls, keep the state and inspect the outcome before
+calling `next_iter`.
+
+Return `SolverInit::Stopped { termination, resumable }` to publish the
+available progress and stop at iteration zero. Initialization stops take
+precedence over cancellation, executor budgets and hooks, and convergence
+checks. The executor publishes counts and selection before reporting
+`TerminationStage::Initialization { resumable }`.
+Initialization and final observers fire when `Executor::into_stepper()`
+returns an already-stopped stepper. With `require_evaluated_state()`, every
+successful publication requires a complete evaluated record.
+
+Set `resumable: true` when the solver and state are ready for `next_iter`
+without another call to `init`. Set `resumable: false` to return progress
+that can seed a fresh run. `OptimizationResultWithSolver::into_checkpoint()` and
+`Stepper::into_checkpoint()` return `Option<Checkpoint<So, S>>`. Check
+`can_checkpoint()` before consuming the result or stepper if you need to
+recover its state for a fresh run. Exact checkpoint sinks receive only
+resumable initialization boundaries.
+
+## Solver boundary checks
+
+Move implementations of `Solver::terminate` to
+`check_convergence(&mut self, problem: &Problem<P>, state: &S)`. Return
+`Option<Termination<S::Float>>`. The executor calls this hook after its
+controls and application hooks at each boundary, starting at iteration zero
+after `SolverInit::Ready`. Wrappers forward `check_convergence` with both the
+problem and the published state.
+
 ## Line searches
 
 Replace `next`, `next_with_outcome`, `next_with_evaluation`, and

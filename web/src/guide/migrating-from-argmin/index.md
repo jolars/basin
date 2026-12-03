@@ -573,9 +573,9 @@ fn main() {
 The solver owns the live RNG, velocities, and personal and global bests.
 `PopulationProgress` owns the observable members, costs, and incumbent metadata.
 For exact continuation, retain both through
-`run_with_solver()?.into_checkpoint()` and use
+`run_with_solver()?.into_checkpoint()` and pass the returned checkpoint to
 `Executor::resume_from_checkpoint`, or serialize them together through
-`ExactCheckpointWriter`. A progress-only snapshot starts a fresh run that
+`CheckpointWriter`. A progress-only snapshot starts a fresh run that
 reevaluates its members and resets particle histories.
 
 ## Simulated annealing is deliberately Basin-native

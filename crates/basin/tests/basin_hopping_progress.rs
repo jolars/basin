@@ -2,10 +2,13 @@
 
 use basin::CountsMirror as _;
 use basin::{
-    BasinHopping, CostFunction, Executor, Gradient, GradientDescent,
-    PointState, State,
+    ApplicationStop, BasinHopping, CancellationToken, CheckpointSink,
+    CostFunction, EvalCounts, Executor, Gradient, GradientDescent,
+    ObservationEvent, ObserverMode, PointState, Problem, RunControl,
+    SelectionChange, State, StepOutcome, Termination, TerminationStage,
+    run_loop_with_control,
 };
-use std::convert::Infallible;
+use std::{cell::RefCell, convert::Infallible, rc::Rc};
 
 struct Sphere;
 
@@ -53,11 +56,13 @@ fn fresh_run_resets_progress_and_restarts_random_walk() {
         .run_with_solver()
         .unwrap();
     assert_eq!(initialized.state.iter(), 0);
-    let restarted =
-        Executor::resume_from_checkpoint(Sphere, initialized.into_checkpoint())
-            .max_iter(8)
-            .run_with_solver()
-            .unwrap();
+    let restarted = Executor::resume_from_checkpoint(
+        Sphere,
+        initialized.into_checkpoint().unwrap(),
+    )
+    .max_iter(8)
+    .run_with_solver()
+    .unwrap();
     let rebuilt = Executor::new(Sphere, solver(), PointState::new(seed))
         .max_iter(8)
         .run_with_solver()
@@ -79,7 +84,8 @@ fn exact_resume_retains_adaptation_and_all_progress() {
             .max_iter(split)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
         let resumed = Executor::resume_from_checkpoint(Sphere, checkpoint)
             .require_evaluated_state()
             .max_iter(11)
@@ -151,7 +157,8 @@ fn custom_strategies_reset_only_for_fresh_runs() {
         .max_iter(3)
         .run_with_solver()
         .unwrap()
-        .into_checkpoint();
+        .into_checkpoint()
+        .unwrap();
     let resumed = Executor::resume_from_checkpoint(Sphere, checkpoint)
         .max_iter(7)
         .run_with_solver()
@@ -315,27 +322,169 @@ fn missing_hop_objective_counts_as_rejection_without_acceptance_test() {
     );
 }
 
-#[test]
-fn inner_application_stop_skips_initial_fallback_evaluation() {
+fn stop_without_objective() -> BasinHopping<MissingObjective, Vec<f64>> {
     let inner = MissingObjective {
         evaluate_initial_seed: false,
     };
-    let result = Executor::from_start(
+    BasinHopping::new(inner, 73)
+        .inner_stop_when_factory(|| |_| Some(ApplicationStop::new("stop")))
+}
+
+#[derive(Clone, Default)]
+struct CheckpointLog(Rc<RefCell<Vec<Option<SelectionChange>>>>);
+
+impl<So> CheckpointSink<So, PointState<Vec<f64>>> for CheckpointLog {
+    fn save(&mut self, _: &So, _: &PointState<Vec<f64>>, _: &EvalCounts) {
+        self.0.borrow_mut().push(None);
+    }
+
+    fn save_with_selection(
+        &mut self,
+        _: &So,
+        state: &PointState<Vec<f64>>,
+        counts: &EvalCounts,
+        change: Option<SelectionChange>,
+    ) {
+        assert_eq!(state.counts(), counts);
+        self.0.borrow_mut().push(change);
+    }
+}
+
+#[test]
+fn inner_application_stop_precedes_owned_budget_without_fallback() {
+    let seed = vec![3.0, -2.0];
+    let checkpoints = CheckpointLog::default();
+    let mut result =
+        Executor::from_start(Sphere, stop_without_objective(), seed.clone())
+            .max_iter(0)
+            .into_local()
+            .checkpoint_with(checkpoints.clone(), ObserverMode::Always)
+            .run_with_solver()
+            .unwrap();
+
+    assert_eq!(
+        result.report.termination,
+        Termination::Application(ApplicationStop::new("stop"))
+    );
+    assert_eq!(
+        result.report.stage,
+        TerminationStage::Initialization { resumable: false }
+    );
+    assert_eq!(result.report.iteration, 0);
+    assert_eq!(result.state.param(), &seed);
+    assert_eq!(result.state.current(), None);
+    assert_eq!(result.counts.cost_evals, 0);
+    assert!(!result.can_checkpoint());
+    assert!(checkpoints.0.borrow().is_empty());
+    result.report.stage = TerminationStage::Boundary;
+    assert!(result.into_checkpoint().is_none());
+}
+
+#[test]
+fn inner_application_stop_precedes_borrowed_budget_without_fallback() {
+    let seed = vec![3.0, -2.0];
+    let mut problem = Problem::new(Sphere);
+    problem.cost(&seed).unwrap();
+    let mut control = RunControl::new().max_iter(0);
+    let result = run_loop_with_control(
+        &mut problem,
+        PointState::new(seed.clone()),
+        &mut stop_without_objective(),
+        &mut control,
+    )
+    .unwrap();
+
+    assert_eq!(
+        result.report.termination,
+        Termination::Application(ApplicationStop::new("stop"))
+    );
+    assert_eq!(
+        result.report.stage,
+        TerminationStage::Initialization { resumable: false }
+    );
+    assert_eq!(result.report.iteration, 0);
+    assert_eq!(result.state.param(), &seed);
+    assert_eq!(result.state.current(), None);
+    assert_eq!(result.state.counts(), &result.counts);
+    assert_eq!(result.counts.cost_evals, 0);
+    assert_eq!(problem.counts().cost_evals, 1);
+}
+
+#[test]
+fn evaluated_initial_stop_publishes_once_and_supports_exact_resume() {
+    let token = CancellationToken::new();
+    token.cancel();
+    let checkpoints = CheckpointLog::default();
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let observed = events.clone();
+    let seed = vec![3.0, -2.0];
+    let mut stepper = Executor::from_start(
         Sphere,
-        BasinHopping::new(inner, 73).inner_stop_when_factory(|| {
-            |_| Some(basin::ApplicationStop::new("stop"))
-        }),
-        vec![3.0, -2.0],
+        solver()
+            .inner_stop_when_factory(|| |_| Some(ApplicationStop::new("stop"))),
+        seed.clone(),
+    )
+    .require_evaluated_state()
+    .with_cancellation_token(token)
+    .into_local()
+    .checkpoint_with(checkpoints.clone(), ObserverMode::SelectionChanged)
+    .observe_solver(
+        move |state, _, event| {
+            assert_eq!(state.current(), Some((&seed, 13.0)));
+            assert_eq!(state.best_counts().unwrap().cost_evals, 1);
+            observed.borrow_mut().push(match event {
+                ObservationEvent::Init => "init",
+                ObservationEvent::SelectionChanged(
+                    SelectionChange::ObjectiveImproved,
+                ) => "selection",
+                ObservationEvent::Final(_) => "final",
+                _ => panic!("unexpected observation: {event:?}"),
+            });
+        },
+        ObserverMode::SelectionChanged,
+    )
+    .into_stepper()
+    .unwrap();
+
+    let report = stepper.finished().unwrap().clone();
+    assert_eq!(
+        report.termination,
+        Termination::Application(ApplicationStop::new("stop"))
+    );
+    assert_eq!(
+        report.stage,
+        TerminationStage::Initialization { resumable: true }
+    );
+    assert_eq!(report.iteration, 0);
+    assert_eq!(
+        stepper.step().unwrap(),
+        StepOutcome::Stopped(report.clone())
+    );
+    assert_eq!(stepper.step().unwrap(), StepOutcome::Stopped(report));
+    assert_eq!(&*events.borrow(), &["init", "selection", "final"]);
+    assert_eq!(
+        &*checkpoints.0.borrow(),
+        &[Some(SelectionChange::ObjectiveImproved)]
+    );
+    assert!(stepper.can_checkpoint());
+
+    let resumed = Executor::resume_from_checkpoint(
+        Sphere,
+        stepper.into_checkpoint().unwrap(),
     )
     .run()
     .unwrap();
-
-    assert!(matches!(
-        result.report.termination,
-        basin::Termination::Application(stop) if stop.code == "stop"
-    ));
-    assert_eq!(result.state.iter(), 0);
-    assert_eq!(result.counts.cost_evals, 0);
+    assert_eq!(
+        resumed.report.termination,
+        Termination::Application(ApplicationStop::new("stop"))
+    );
+    assert_eq!(
+        resumed.report.stage,
+        TerminationStage::Step { completed: false }
+    );
+    assert_eq!(resumed.report.iteration, 0);
+    assert_eq!(resumed.counts.cost_evals, 2);
+    assert_eq!(resumed.counts.gradient_evals, 2);
 }
 
 impl basin::Residual for Sphere {
@@ -384,15 +533,15 @@ impl basin::Solver<Sphere, PointState<Vec<f64>>> for EveryCategory {
     fn init(
         &mut self,
         p: &mut basin::Problem<Sphere>,
-        mut s: PointState<Vec<f64>>,
-    ) -> Result<PointState<Vec<f64>>, Infallible> {
+        s: &mut PointState<Vec<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Infallible> {
         s.reset();
         let x = s.param();
         let (cost, _, _) = p.cost_and_gradient_and_hessian(x)?;
         p.residual_and_jacobian(x)?;
         p.hessian_product(x, x)?;
         s.replace(x.clone(), cost);
-        Ok(s)
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -445,7 +594,8 @@ fn serialization_preserves_inner_solver_and_adaptive_walk() {
         .max_iter(5)
         .run_with_solver()
         .unwrap()
-        .into_checkpoint();
+        .into_checkpoint()
+        .unwrap();
     let bytes = postcard::to_allocvec(&checkpoint).unwrap();
     let restored: basin::Checkpoint<Hopping, PointState<Vec<f64>>> =
         postcard::from_bytes(&bytes).unwrap();

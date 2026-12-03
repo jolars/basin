@@ -148,8 +148,8 @@ where
     fn init(
         &mut self,
         p: &mut Problem<P>,
-        s: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        s: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         self.previous_free = None;
         self.model.init(p, s)
     }
@@ -209,11 +209,5 @@ where
         s: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
         self.model.check_convergence(p, s)
-    }
-    fn terminate(&self, s: &FirstOrderState<V, F>) -> Option<Termination<F>> {
-        <ModelLbfgsb<V, F, S> as Solver<P, FirstOrderState<V, F>>>::terminate(
-            &self.model,
-            s,
-        )
     }
 }

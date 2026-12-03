@@ -609,9 +609,8 @@ where
 {
     let counts = Nonlinear::default();
     let mut problem = Problem::new(counts.clone());
-    let mut initial = solver
-        .init(&mut problem, PointState::new(vec![0.1]))
-        .unwrap();
+    let mut initial = PointState::new(vec![0.1]);
+    assert!(solver.init(&mut problem, &mut initial).unwrap().is_ready());
     let (_, reason) = solver
         .next_iter(&mut problem, &mut initial)
         .unwrap()
@@ -629,9 +628,8 @@ where
         assert_eq!(counts.jacobians.get(), 1);
     }
     assert_ne!(state.param()[0], 0.1);
-    let mut reset = solver
-        .init(&mut problem, PointState::new(vec![0.1]))
-        .unwrap();
+    let mut reset = PointState::new(vec![0.1]);
+    assert!(solver.init(&mut problem, &mut reset).unwrap().is_ready());
     let (_, _) = solver
         .next_iter(&mut problem, &mut reset)
         .unwrap()

@@ -448,7 +448,8 @@ fn fresh_and_exact_continuation_preserve_the_setting_and_result() {
             .max_iter(split)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
         #[cfg(feature = "serde")]
         let checkpoint = {
             let bytes = postcard::to_allocvec(&checkpoint).unwrap();

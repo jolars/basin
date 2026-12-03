@@ -9,7 +9,9 @@
 //! contract elsewhere in the framework cross-links here:
 //!
 //! 1. Convergence history resets, then [`Solver::init`] is called **once**. The
-//!    returned state is what iter-0 sees.
+//!    executor publishes the initialized state and counts. A stop from `init`
+//!    ends the run at [`TerminationStage::Initialization`] before cancellation,
+//!    execution controls, or convergence checks.
 //! 2. Then, repeatedly, before each [`Solver::next_iter`] call
 //!    (including the first):
 //!    1. An executor-attached [`CancellationToken`] is checked, when
@@ -22,7 +24,6 @@
 //!    3. Hooks registered with [`Executor::stop_when_solver`] check the published
 //!       state and solver in registration order.
 //!    4. [`Solver::check_convergence`] evaluates solver-owned convergence.
-//!       Its default delegates to the legacy [`Solver::terminate`] hook.
 //!       The first stop ends the run.
 //! 3. If nothing fired, [`Solver::next_iter`] returns a [`SolverStep`]. The
 //!    executor publishes counts and coherent progress, increments the iteration
@@ -36,9 +37,10 @@
 //!
 //! With [`Executor::require_evaluated_state`], each successful `init` or
 //! `next_iter` return is checked for a complete record before bookkeeping or
-//! observation, including clean mid-step stops. Restored checkpoints are also
-//! validated before observation. Missing records panic as solver contract
-//! violations; hard problem errors bypass publication and validation.
+//! observation, including initialization and mid-step stops. Restored
+//! checkpoints are also validated before observation. Missing records panic as
+//! solver contract violations. Hard problem errors bypass publication and
+//! validation.
 //!
 //! [`Executor::resume_from_checkpoint`] restores the solver, state, and
 //! evaluation counters from a [`Checkpoint`] and skips `init`.
@@ -57,7 +59,7 @@ use crate::core::run_control::{
     HookMode, LocalHooks, RunControl, SendHooks, StopCallback, StoreObserver,
     StoreSink, StoreSolverStop, StoreStop,
 };
-use crate::core::solver::Solver;
+use crate::core::solver::{Solver, SolverInit};
 use crate::core::state::{CountsMirror, State};
 use crate::core::termination::{
     ApplicationStop, Termination, TerminationReport, TerminationStage,
@@ -74,10 +76,10 @@ use std::sync::{
 /// one handle while the executor owns another. Calling [`cancel`](Self::cancel)
 /// is idempotent; a token cannot be reset.
 ///
-/// Cancellation is cooperative: the executor checks after solver
-/// initialization and before each new top-level iteration. It does not
-/// interrupt an active [`Solver::next_iter`] or problem evaluation. For
-/// finer-grained cancellation, return a typed error from the problem method.
+/// Cancellation is cooperative. The executor checks before each top-level
+/// iteration, starting at iteration zero after successful initialization
+/// that returns a ready state. For cancellation during a problem evaluation,
+/// return a typed error from the problem method.
 ///
 /// # Example
 ///
@@ -209,6 +211,7 @@ pub struct OptimizationResultWithSolver<S: State, So> {
     pub counts: EvalCounts,
     /// Why the executor stopped.
     pub report: TerminationReport<S::Float>,
+    checkpointable: bool,
 }
 
 impl<S: State, So> OptimizationResultWithSolver<S, So> {
@@ -237,6 +240,7 @@ impl<S: State, So> OptimizationResultWithSolver<S, So> {
             state,
             solver,
             counts,
+            checkpointable: report.stage.permits_checkpoint(),
             report,
         }
     }
@@ -261,14 +265,23 @@ impl<S: State, So> OptimizationResultWithSolver<S, So> {
         OptimizationResult::new(self.state, self.counts, self.report)
     }
 
+    /// Whether this result supports exact checkpoint continuation.
+    pub fn can_checkpoint(&self) -> bool {
+        self.checkpointable
+    }
+
     /// Consume the result into a checkpoint for exact continuation.
     ///
     /// Moves the solver and state without cloning or serialization and
     /// discards the termination reason. Pass the checkpoint to
     /// [`Executor::resume_from_checkpoint`] with the same problem and newly
-    /// configured execution policy to continue from this boundary.
-    pub fn into_checkpoint(self) -> Checkpoint<So, S> {
-        Checkpoint::from_parts(self.solver, self.state, self.counts)
+    /// configured execution policy to continue from this boundary. Returns
+    /// `None` if initialization stopped before the solver was ready to step.
+    /// Use [`Self::can_checkpoint`] to check before consuming the result.
+    pub fn into_checkpoint(self) -> Option<Checkpoint<So, S>> {
+        self.can_checkpoint().then(|| {
+            Checkpoint::from_parts(self.solver, self.state, self.counts)
+        })
     }
 }
 
@@ -437,7 +450,8 @@ where
     /// [`observe_iter`](Observe::observe_iter) after completed iterations,
     /// including completed stopping steps, gated by each observer's
     /// [`ObserverMode`]; [`observe_final`](Observe::observe_final) once
-    /// when this call first returns [`StepOutcome::Stopped`]. See the
+    /// when this call first stops the run. For an initialization stop, the
+    /// final hook has already fired in [`Executor::into_stepper`]. See the
     /// [`observer`](crate::core::observer) module for the lifecycle.
     ///
     /// Returns `Err` when the underlying problem returns `Err` from any
@@ -591,12 +605,22 @@ where
         ))
     }
 
+    /// Whether the current solver and state support exact continuation.
+    pub fn can_checkpoint(&self) -> bool {
+        self.state.is_some()
+            && self
+                .finished
+                .as_ref()
+                .is_none_or(|report| report.stage.permits_checkpoint())
+    }
+
     /// Consume the stepper into a checkpoint at its current boundary.
     ///
-    /// Returns `Some` after successful initialization, between completed
-    /// steps, or after a clean stop (including cancellation and a mid-step
-    /// stop). A typed error or panic during a solver transition discards
-    /// unpublished state. In that case this method returns `None`.
+    /// Returns `Some` at a step-ready initialization boundary, between
+    /// steps, or after a clean step or boundary stop. Returns `None` if
+    /// initialization stopped before the solver was ready to step, or if a
+    /// typed error or panic discarded the state during a transition. Use
+    /// [`Self::can_checkpoint`] to check before consuming the stepper.
     ///
     /// Moves the solver and state and copies the authoritative counters
     /// without requiring `Clone` or serialization. Extraction performs no
@@ -633,11 +657,13 @@ where
     /// # }
     /// ```
     pub fn into_checkpoint(self) -> Option<Checkpoint<So, S>> {
-        Some(Checkpoint::from_parts(
-            self.solver,
-            self.state?,
-            *self.problem.counts(),
-        ))
+        self.can_checkpoint().then(|| {
+            Checkpoint::from_parts(
+                self.solver,
+                self.state.unwrap(),
+                *self.problem.counts(),
+            )
+        })
     }
 
     /// Consume the stepper and return the final state.
@@ -674,6 +700,35 @@ where
                 state.iter(),
             )
         })
+}
+
+fn publish_initialization<S>(
+    state: &mut S,
+    counts: &EvalCounts,
+    control: &RunControl<S, impl HookMode>,
+    outcome: SolverInit<S::Float>,
+) -> (
+    Option<crate::SelectionChange>,
+    Option<TerminationReport<S::Float>>,
+)
+where
+    S: State + CountsMirror,
+{
+    control.validate(state);
+    state.mirror(counts);
+    let selection = state.publish_selection();
+    let report = match outcome {
+        SolverInit::Ready => None,
+        SolverInit::Stopped {
+            termination,
+            resumable,
+        } => Some(TerminationReport::new(
+            termination,
+            TerminationStage::Initialization { resumable },
+            state.iter(),
+        )),
+    };
+    (selection, report)
 }
 
 /// Drive one transition for both standalone and composed runs.
@@ -724,10 +779,11 @@ where
 /// For an adapter problem, use a separate wrapper and fold its counts into
 /// the outer wrapper with [`EvalCounts::add`] and [`Problem::counts_mut`].
 ///
-/// Execution controls run before solver convergence. Step completion and
-/// termination are independent, as in [`SolverStep`]. This borrowed driver
-/// has no executor-attached cancellation token. See [`RunControl`] for check
-/// ordering and clock semantics.
+/// A stop returned by initialization takes precedence over execution controls
+/// and solver convergence. Otherwise execution controls run before solver
+/// convergence. Step completion and termination are independent, as in
+/// [`SolverStep`]. This borrowed driver has no executor-attached cancellation
+/// token. See [`RunControl`] for check ordering and clock semantics.
 pub fn run_loop_with_control<P, S, So>(
     problem: &mut Problem<P>,
     state: S,
@@ -763,32 +819,37 @@ where
     // multiple `run_loop_with_control` calls (e.g. an outer solver re-driving an
     // inner) without best-so-far bleeding from one run into the next.
     state.reset_best();
-    let mut state = if initialized {
-        state
+    let outcome = if initialized {
+        SolverInit::Ready
     } else {
-        solver.init(problem, state)?
+        solver.init(problem, &mut state)?
     };
-    control.validate(&state);
-    // Mirror init's work onto the state before any termination check.
-    state.mirror(&problem.counts().delta_since(&baseline));
-    state.publish_selection();
-    let reason = loop {
-        if let Some(report) = check_boundary(
-            problem,
-            Some(&baseline),
-            &state,
-            solver,
-            control,
-            |_, _| None,
-        ) {
-            break report;
-        }
-        match step_once(
-            problem, &baseline, &mut state, solver, control, &mut None,
-        )? {
-            StepOutcome::Continue => continue,
-            StepOutcome::Stopped(reason) => break reason,
-        }
+    let (_, init_stop) = publish_initialization(
+        &mut state,
+        &problem.counts().delta_since(&baseline),
+        control,
+        outcome,
+    );
+    let reason = match init_stop {
+        Some(report) => report,
+        None => loop {
+            if let Some(report) = check_boundary(
+                problem,
+                Some(&baseline),
+                &state,
+                solver,
+                control,
+                |_, _| None,
+            ) {
+                break report;
+            }
+            match step_once(
+                problem, &baseline, &mut state, solver, control, &mut None,
+            )? {
+                StepOutcome::Continue => continue,
+                StepOutcome::Stopped(reason) => break reason,
+            }
+        },
     };
     Ok(OptimizationResult::new(
         state,
@@ -1182,8 +1243,9 @@ where
     ///
     /// The mode controls saves after completed iterations or on selection
     /// changes. Selection changes can occur at initialization and during
-    /// partial steps. Each sink saves once when the run stops cleanly,
-    /// regardless of mode. An exact checkpoint carries the solver and state.
+    /// partial steps. Each sink saves once when the run stops at a resumable
+    /// boundary, regardless of mode. An exact checkpoint carries the solver
+    /// and state.
     ///
     /// Sink failures cannot change the optimization result; implementations
     /// must record or report their own failures. Calling this method again
@@ -1203,11 +1265,12 @@ where
 
     /// Convert the executor into a [`Stepper`] for one-iteration-at-a-time
     /// control. On a fresh executor or a legacy state-resume executor,
-    /// `solver.init` runs here so the returned stepper sits at iter 0 with a
-    /// complete state. A solver-aware checkpoint resume skips `init` and uses
-    /// its restored iteration boundary directly. All registered observers'
-    /// `observe_init` hooks fire in either case. Cancellation is first checked
-    /// by the returned stepper's initial [`step`](Stepper::step).
+    /// `solver.init` runs here, publishing the state at iteration zero. A
+    /// solver-aware checkpoint resume skips `init` and uses its restored
+    /// iteration boundary directly. All registered observers' `observe_init`
+    /// hooks fire in either case. If initialization reports a stop, the final
+    /// hooks fire here and the returned stepper is already finished.
+    /// Otherwise the first [`step`](Stepper::step) checks cancellation.
     ///
     /// Initialization callbacks run on the thread calling this method.
     /// To run every callback on a worker, move the executor there before
@@ -1229,25 +1292,28 @@ where
             resume_counts,
         } = self;
         let mut problem = Problem::new(problem);
-        let mut selection = None;
-        let state = if let Some(counts) = resume_counts {
+        let (selection, finished) = if let Some(counts) = resume_counts {
             *problem.counts_mut() = counts;
             control.validate(&state);
-            state
+            (None, None)
         } else {
             state.reset_best();
             solver.reset_convergence();
-            let mut state = solver.init(&mut problem, state)?;
-            control.validate(&state);
-            // Mirror init's work onto the state before any termination
-            // check. Baseline is zero: this is a fresh top-level wrapper.
-            state.mirror(problem.counts());
-            selection = state.publish_selection();
-            state
+            let outcome = solver.init(&mut problem, &mut state)?;
+            publish_initialization(
+                &mut state,
+                problem.counts(),
+                &control,
+                outcome,
+            )
         };
-        if selection.is_some() {
+        let can_checkpoint = finished
+            .as_ref()
+            .is_none_or(|report| report.stage.permits_checkpoint());
+        if can_checkpoint && (finished.is_some() || selection.is_some()) {
             for (sink, mode) in &mut checkpoints {
-                if *mode == ObserverMode::SelectionChanged {
+                if finished.is_some() || *mode == ObserverMode::SelectionChanged
+                {
                     sink.save_with_selection(
                         &solver,
                         &state,
@@ -1267,6 +1333,11 @@ where
                 }
             }
         }
+        if let Some(report) = &finished {
+            for (observer, _) in &mut observers {
+                observer.observe_final(&state, &solver, report);
+            }
+        }
         Ok(Stepper {
             problem,
             state: Some(state),
@@ -1276,7 +1347,7 @@ where
             observers,
             checkpoints,
             cancellation_token,
-            finished: None,
+            finished,
         })
     }
 
@@ -1320,7 +1391,7 @@ where
     /// ).max_iter(3).run_with_solver()?;
     /// assert_eq!(result.iter(), 3);
     /// let counts = result.counts;
-    /// let checkpoint = result.into_checkpoint();
+    /// let checkpoint = result.into_checkpoint().unwrap();
     /// let continued = Executor::resume_from_checkpoint(Sphere, checkpoint)
     ///     .max_iter(10)
     ///     .run_with_solver()?;

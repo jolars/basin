@@ -250,8 +250,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<Probe<'a>>,
-        state: PointState<BasinVector<f64>>,
-    ) -> Result<PointState<BasinVector<f64>>, Infallible> {
+        state: &mut PointState<BasinVector<f64>>,
+    ) -> Result<basin::SolverInit<f64>, Infallible> {
         self.inner.init(problem, state)
     }
 
@@ -341,17 +341,6 @@ where
         >,
     > {
         self.inner.check_convergence(problem, state)
-    }
-
-    fn terminate(
-        &self,
-        state: &PointState<BasinVector<f64>>,
-    ) -> Option<
-        basin::Termination<
-            <PointState<BasinVector<f64>> as basin::State>::Float,
-        >,
-    > {
-        self.inner.terminate(state)
     }
 }
 

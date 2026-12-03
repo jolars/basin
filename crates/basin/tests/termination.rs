@@ -471,10 +471,9 @@ fn max_time_eventually_fires() {
     assert_eq!(result.report.code(), TerminationCode::MaxTime);
 }
 
-/// Solver that always reports converged via the `terminate` hook, used to
-/// verify the per-solver hook still works after framework criteria are
-/// checked.
-struct AlwaysConverged;
+struct AlwaysConverged {
+    reset: bool,
+}
 
 impl Solver<Quadratic, PointState<Vec<f64>>> for AlwaysConverged {
     type Error = std::convert::Infallible;
@@ -486,11 +485,17 @@ impl Solver<Quadratic, PointState<Vec<f64>>> for AlwaysConverged {
         Ok(basin::SolverStep::completed())
     }
 
-    fn terminate(
-        &self,
+    fn reset_convergence(&mut self) {
+        self.reset = true;
+    }
+
+    fn check_convergence(
+        &mut self,
+        _: &Problem<Quadratic>,
         _state: &PointState<Vec<f64>>,
     ) -> Option<basin::Termination<<PointState<Vec<f64>> as basin::State>::Float>>
     {
+        assert!(self.reset);
         Some(basin::Termination::custom(
             "external.SolverConverged",
             "External solver stopping predicate: SolverConverged.",
@@ -500,17 +505,28 @@ impl Solver<Quadratic, PointState<Vec<f64>>> for AlwaysConverged {
 }
 
 #[test]
-fn solver_terminate_hook_is_honored() {
-    let result = Executor::new(
-        Quadratic,
-        AlwaysConverged,
-        PointState::new(vec![1.0, 2.0]),
-    )
-    .run()
-    .unwrap();
+fn boundary_check_runs_for_direct_and_wrapped_solvers() {
+    fn check(
+        solver: impl Solver<
+            Quadratic,
+            PointState<Vec<f64>>,
+            Error = std::convert::Infallible,
+        >,
+    ) {
+        let result =
+            Executor::new(Quadratic, solver, PointState::new(vec![1.0, 2.0]))
+                .run()
+                .unwrap();
 
-    assert_eq!(result.report.code(), TerminationCode::SolverConverged);
-    assert_eq!(result.iter(), 0);
+        assert_eq!(result.report.code(), TerminationCode::SolverConverged);
+        assert_eq!(result.iter(), 0);
+    }
+
+    check(AlwaysConverged { reset: false });
+    check(basin::ClosureInner::new(
+        AlwaysConverged { reset: false },
+        |x: &Vec<f64>, _: f64| PointState::new(x.clone()),
+    ));
 }
 
 /// Solver that completes one full iteration, then reports a mid-iter

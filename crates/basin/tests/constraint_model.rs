@@ -206,7 +206,7 @@ fn malformed_bounds_abort_before_callbacks() {
             calls: Cell::new(0),
         });
         let error = Cobyla::new()
-            .init(&mut p, SelectedState::new(vec![0.0]))
+            .init(&mut p, &mut SelectedState::new(vec![0.0]))
             .unwrap_err();
         assert_eq!(
             error,
@@ -215,7 +215,7 @@ fn malformed_bounds_abort_before_callbacks() {
         assert_eq!(p.inner().calls.get(), 0);
         assert_eq!(p.counts().total_work(), 0);
         let error = Bobyqa::new()
-            .init(&mut p, PointState::new(vec![0.0]))
+            .init(&mut p, &mut PointState::new(vec![0.0]))
             .unwrap_err();
         assert_eq!(error, ConstraintSolveError::InvalidConstraints(expected));
         assert_eq!(p.inner().calls.get(), 0);
@@ -289,7 +289,7 @@ fn malformed_output_and_callback_errors_preserve_attempt_counts() {
             calls: Cell::new(0),
         });
         let e = Cobyla::new()
-            .init(&mut p, SelectedState::new(vec![1.0]))
+            .init(&mut p, &mut SelectedState::new(vec![1.0]))
             .unwrap_err();
         if fail {
             assert_eq!(e, ConstraintSolveError::Evaluation(CallbackError(37)))
@@ -319,9 +319,12 @@ fn zero_count_blocks_never_invoke_callbacks() {
         fail: true,
         calls: Cell::new(0),
     });
-    Cobyla::new()
-        .init(&mut p, SelectedState::new(vec![1.0]))
-        .unwrap();
+    assert!(
+        Cobyla::new()
+            .init(&mut p, &mut SelectedState::new(vec![1.0]))
+            .unwrap()
+            .is_ready()
+    );
     assert_eq!(p.inner().calls.get(), 0);
     assert_eq!(p.counts().residual_evals, 0);
 }
@@ -334,7 +337,8 @@ fn a_changed_declaration_is_a_typed_error() {
         calls: Cell::new(0),
     });
     let mut solver = Cobyla::new();
-    let mut state = solver.init(&mut p, SelectedState::new(vec![1.0])).unwrap();
+    let mut state = SelectedState::new(vec![1.0]);
+    assert!(solver.init(&mut p, &mut state).unwrap().is_ready());
     p.inner().count.set(2);
     assert!(matches!(
         solver.next_iter(&mut p, &mut state),
@@ -417,7 +421,7 @@ fn malformed_linear_shapes_are_errors_before_matrix_multiplication() {
         ));
     let mut p = Problem::new(Constrained::new(Quadratic, constraints));
     let e = Cobyla::new()
-        .init(&mut p, SelectedState::new(vec![0.0; 2]))
+        .init(&mut p, &mut SelectedState::new(vec![0.0; 2]))
         .unwrap_err();
     assert!(matches!(
         e,
@@ -722,9 +726,15 @@ fn slsqp_skips_zero_count_values_and_jacobians() {
         fail: true,
         calls: Cell::new(0),
     });
-    Slsqp::new()
-        .init(&mut problem, basin::SelectedFirstOrderState::new(vec![1.0]))
-        .unwrap();
+    assert!(
+        Slsqp::new()
+            .init(
+                &mut problem,
+                &mut basin::SelectedFirstOrderState::new(vec![1.0])
+            )
+            .unwrap()
+            .is_ready()
+    );
     assert_eq!(problem.inner().calls.get(), 0);
     assert_eq!(problem.counts().residual_evals, 0);
     assert_eq!(problem.counts().jacobian_evals, 0);

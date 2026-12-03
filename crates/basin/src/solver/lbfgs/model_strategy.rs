@@ -306,8 +306,8 @@ where
     fn init(
         &mut self,
         p: &mut Problem<P>,
-        s: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        s: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         self.work = RunWorkspace::default();
         self.solver.init(p, s)
     }
@@ -332,12 +332,6 @@ where
         s: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
         self.solver.check_convergence(p, s)
-    }
-    fn terminate(&self, s: &FirstOrderState<V, F>) -> Option<Termination<F>> {
-        <Lbfgsb<V, F, S> as Solver<P, FirstOrderState<V, F>>>::terminate(
-            &self.solver,
-            s,
-        )
     }
 }
 
@@ -403,9 +397,8 @@ mod tests {
             lower: vec![-1.0],
             upper: vec![1.0],
         });
-        let mut state = solver
-            .init(&mut problem, FirstOrderState::new(vec![0.4]))
-            .unwrap();
+        let mut state = FirstOrderState::new(vec![0.4]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         solver.next_iter(&mut problem, &mut state).unwrap();
         assert_eq!(solver.solver.history.as_ref().unwrap().ws.len(), 1);
         let _ = solver.next_iter(&mut problem, &mut state).unwrap();

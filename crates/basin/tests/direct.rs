@@ -452,7 +452,7 @@ fn checkpoint_continuation_and_fresh_reset() {
     };
     let full = run().max_iter(12).run_with_solver().unwrap();
     let partial = run().max_iter(4).run_with_solver().unwrap();
-    let checkpoint = partial.into_checkpoint();
+    let checkpoint = partial.into_checkpoint().unwrap();
     #[cfg(feature = "serde")]
     let checkpoint = {
         let bytes = postcard::to_allocvec(&checkpoint).unwrap();
@@ -468,9 +468,11 @@ fn checkpoint_continuation_and_fresh_reset() {
         .unwrap();
     assert_eq!(full.state, resumed.state);
     assert_eq!(full.counts, resumed.counts);
-    let (mut solver, state, _) = resumed.into_checkpoint().into_parts();
+    let (mut solver, state, _) =
+        resumed.into_checkpoint().unwrap().into_parts();
     let mut problem = Problem::new(quadratic(2));
-    let reset = solver.init(&mut problem, state).unwrap();
+    let mut reset = state;
+    assert!(solver.init(&mut problem, &mut reset).unwrap().is_ready());
     assert_eq!(reset.iter(), 0);
     assert_eq!(reset.param(), &[0.0, 0.0]);
     assert_eq!(

@@ -305,9 +305,8 @@ fn changing_updates_between_iterations_restarts_from_the_current_gradient() {
         })
         .with_update(original);
         let mut problem = Problem::new(quadratic());
-        let mut state = solver
-            .init(&mut problem, FirstOrderState::new(vec![2.0, -1.0]))
-            .unwrap();
+        let mut state = FirstOrderState::new(vec![2.0, -1.0]);
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         let (_, reason) = solver
             .next_iter(&mut problem, &mut state)
             .unwrap()

@@ -70,7 +70,9 @@
 //!    selection and its original timestamp.
 //! 4. [`observe_final`](Observe::observe_final) fires once when the run
 //!    stops cleanly with a [`TerminationReport`]. The state shows the iter
-//!    count of the last fully-completed iteration.
+//!    count of the last fully-completed iteration. An initialization stop
+//!    fires the final hook during [`Executor::into_stepper`](crate::Executor::into_stepper),
+//!    after the initialization and any selection hooks.
 //!
 //! # Edge cases
 //!
@@ -252,8 +254,9 @@ pub enum ObservationEvent<'a, F: crate::Scalar = f64> {
     Iter,
     /// A newly published selection.
     SelectionChanged(crate::SelectionChange),
-    /// A clean stop, including a partial-step stop. Hard errors do not emit
-    /// an event. Repeated stepping after termination does not repeat it.
+    /// A clean stop, including an initialization or partial-step stop. Hard
+    /// errors do not emit an event. Repeated stepping after termination does
+    /// not repeat it.
     Final(&'a TerminationReport<F>),
 }
 

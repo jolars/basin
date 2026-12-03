@@ -516,8 +516,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: SelectedPopulationProgress<V, F>,
-    ) -> Result<SelectedPopulationProgress<V, F>, Self::Error> {
+        state: &mut SelectedPopulationProgress<V, F>,
+    ) -> Result<basin::SolverInit<F>, Self::Error> {
         state.reset();
         let seeds = if state.parameters().len() == 0 {
             self.script[0].clone()
@@ -538,8 +538,8 @@ where
         );
         self.position = 1;
         let members = self.evaluate_repaired(problem, seeds)?;
-        publish(problem, &mut state, members, self.evaluate_infeasible)?;
-        Ok(state)
+        publish(problem, state, members, self.evaluate_infeasible)?;
+        Ok(basin::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -668,8 +668,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: SelectedPopulationProgress<V, F>,
-    ) -> Result<SelectedPopulationProgress<V, F>, Self::Error> {
+        state: &mut SelectedPopulationProgress<V, F>,
+    ) -> Result<basin::SolverInit<F>, Self::Error> {
         self.outer.init(problem, state)
     }
     fn next_iter(

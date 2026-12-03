@@ -1,5 +1,6 @@
 //! Composition adapter: drive an inner solver from inside an outer
-//! solver's [`next_iter`](crate::core::solver::Solver::next_iter).
+//! solver's [`init`](crate::core::solver::Solver::init) or
+//! [`next_iter`](crate::core::solver::Solver::next_iter).
 //!
 //! [`InnerExecutor`] stores a configured inner solver and reusable execution
 //! controls. It borrows the outer problem and uses [`run_loop_with_control`](crate::run_loop_with_control).
@@ -87,7 +88,10 @@ pub trait InitialState<V> {
 /// - **Caller must:** initialize a newly seeded chain once unless
 ///   [`seeded_chain_is_initialized`](Self::seeded_chain_is_initialized) returns
 ///   `true`. Resume stored chains without calling [`Solver::init`], so fresh
-///   initialization can reset all evolving machinery consistently.
+///   initialization can reset all evolving machinery consistently. A
+///   [`SolverInit::Stopped`](crate::SolverInit::Stopped) outcome with
+///   `resumable: false` can supply an evaluated candidate. Seed a new chain
+///   when that candidate next enters local search.
 /// - **Caller must:** restart controls, convergence history, and per-segment
 ///   accounting for each segment. This is an explicit local-search contract;
 ///   exact checkpoint continuation instead retains convergence and counts.
@@ -243,6 +247,7 @@ where
 ///    Inner convergence permits outer work to continue. Limits, targets, and
 ///    stalls require a policy that consumes partial progress. Failures retain
 ///    the nested report; cancellation and application stops propagate.
+///    During outer initialization, propagate them through [`SolverInit`](crate::SolverInit).
 ///    An algorithm may explicitly reject a failed local candidate and continue,
 ///    as basin hopping does. Inner convergence never certifies outer convergence.
 ///

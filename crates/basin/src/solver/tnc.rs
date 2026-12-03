@@ -489,8 +489,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         let n = state.param().vec_len();
         validate_coordinate_box_problem(problem.inner(), n, true)
             .map_err(invalid)?;
@@ -518,7 +518,7 @@ where
         state
             .set_evaluation(cost, g)
             .map_err(|_| invalid(crate::ConstraintError::LayoutChanged))?;
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -794,8 +794,9 @@ where
         Ok(SolverStep::completed())
     }
 
-    fn terminate(
-        &self,
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
         state: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
         let (x, cost, g) = state.current()?;

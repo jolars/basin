@@ -240,9 +240,8 @@ fn manual(
 ) -> (SelectedFirstOrderState<Vec<f64>>, TerminationCode) {
     let mut problem = Problem::new(obj);
     let mut solver = Slsqp::new().with_absolute_accuracy_tolerance(ACCURACY);
-    let mut state = solver
-        .init(&mut problem, SelectedFirstOrderState::new(start))
-        .unwrap();
+    let mut state = SelectedFirstOrderState::new(start);
+    assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
     state.mirror(problem.counts());
     state.update_best();
     loop {

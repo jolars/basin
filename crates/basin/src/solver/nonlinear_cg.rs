@@ -451,8 +451,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.line_search.reset();
         self.direction = None;
@@ -465,7 +465,7 @@ where
         state
             .set_evaluation(cost, gradient)
             .expect("gradient must match parameter dimension");
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -538,13 +538,6 @@ where
     fn check_convergence_with_gradient_override(
         &mut self,
         _: &Problem<P>,
-        state: &FirstOrderState<V, F>,
-    ) -> Option<Termination<F>> {
-        <Self as Solver<P, FirstOrderState<V, F>>>::terminate(self, state)
-    }
-
-    fn terminate(
-        &self,
         state: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
         gradient_stationarity(state, F::zero())

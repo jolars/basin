@@ -266,8 +266,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: S,
-    ) -> Result<S, Self::Error> {
+        state: &mut S,
+    ) -> Result<basin::SolverInit<S::Float>, Self::Error> {
         // Delegate so the inner state's cost gets populated; the outer reads it.
         self.0.init(problem, state)
     }

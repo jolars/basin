@@ -503,8 +503,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         let (lower, upper) = problem
             .inner()
             .box_bounds()
@@ -545,7 +545,7 @@ where
             .set_evaluation(cost, grad)
             .expect("gradient dimension differs from parameter");
         history.work = Some(work);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn reset_convergence(&mut self) {
@@ -1387,8 +1387,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, Self::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.trace.observations.clear();
         self.trace.sequence = 0;
@@ -1399,7 +1399,7 @@ where
         state
             .set_evaluation(cost, grad)
             .expect("gradient dimension differs from parameter");
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(

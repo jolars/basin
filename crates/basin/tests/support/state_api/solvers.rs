@@ -224,15 +224,15 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, P::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<basin::SolverInit<F>, P::Error> {
         self.matrix = Some(M::identity(state.param().vec_len()));
         self.scaled = false;
         self.search = (self.make_search)();
         let x = state.param().clone();
         let (cost, gradient) = problem.cost_and_gradient(&x)?;
         state.replace(x, cost, gradient).unwrap();
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -371,15 +371,15 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, P::Error> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<basin::SolverInit<F>, P::Error> {
         self.pairs.clear();
         self.theta = F::one();
         self.search = (self.make_search)();
         let x = state.param().clone();
         let (cost, gradient) = problem.cost_and_gradient(&x)?;
         state.replace(x, cost, gradient).unwrap();
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -484,8 +484,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: SimplexState<V, F>,
-    ) -> Result<SimplexState<V, F>, P::Error> {
+        state: &mut SimplexState<V, F>,
+    ) -> Result<basin::SolverInit<F>, P::Error> {
         let (points, _) = state.take_members();
         self.scratch = vec![points[0].clone(); 3];
         let costs = points
@@ -493,7 +493,7 @@ where
             .map(|x| problem.cost(x))
             .collect::<Result<Vec<_>, _>>()?;
         state.replace_members(points, costs).unwrap();
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -636,14 +636,14 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, P::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<basin::SolverInit<F>, P::Error> {
         self.neighbor = (self.make_neighbor)();
         self.rng = ChaCha8Rng::seed_from_u64(self.seed);
         self.age = 0;
         let cost = problem.cost(state.param())?;
         state.replace(state.param().clone(), cost);
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(

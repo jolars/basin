@@ -94,7 +94,7 @@ where
     let expected = make_run().max_iter(4).run_with_solver().unwrap();
     let resumed = Executor::resume_from_checkpoint(
         Quadratic { make },
-        first.into_checkpoint(),
+        first.into_checkpoint().unwrap(),
     )
     .max_iter(4)
     .run_with_solver()

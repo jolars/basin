@@ -397,7 +397,7 @@ pub use crate::core::problem::{
 pub use crate::core::run_control::{
     HookMode, LocalHooks, RunControl, SendHooks,
 };
-pub use crate::core::solver::{Solver, SolverStep};
+pub use crate::core::solver::{Solver, SolverInit, SolverStep};
 pub use crate::core::state::{
     AcceptanceState, ConstraintViolationState, CountsMirror, CurrentRef,
     EvaluatedGradientState, EvaluatedState, FirstOrderState,

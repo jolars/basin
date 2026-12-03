@@ -632,21 +632,25 @@ fn builds_the_gram_only_when_a_step_needs_it() {
         .run_with_solver()
         .unwrap();
     assert_eq!(gram_builds.get(), 0);
-    let rejected =
-        Executor::resume_from_checkpoint(fit(), seed.into_checkpoint())
-            .max_iter(1)
-            .run_with_solver()
-            .unwrap();
+    let rejected = Executor::resume_from_checkpoint(
+        fit(),
+        seed.into_checkpoint().unwrap(),
+    )
+    .max_iter(1)
+    .run_with_solver()
+    .unwrap();
     assert_eq!(rejected.param(), &[0.1]);
     assert_eq!(rejected.counts.residual_evals, 2);
     assert_eq!(rejected.counts.jacobian_evals, 1);
     assert_eq!(gram_builds.get(), 1);
 
-    let accepted =
-        Executor::resume_from_checkpoint(fit(), rejected.into_checkpoint())
-            .max_iter(2)
-            .run()
-            .unwrap();
+    let accepted = Executor::resume_from_checkpoint(
+        fit(),
+        rejected.into_checkpoint().unwrap(),
+    )
+    .max_iter(2)
+    .run()
+    .unwrap();
     assert!((accepted.param()[0] - 1.3375).abs() < 1e-14);
     assert_eq!(accepted.counts.residual_evals, 3);
     assert_eq!(accepted.counts.jacobian_evals, 2);
@@ -874,7 +878,7 @@ fn reports_gram_overflow_when_another_step_is_needed() {
 
     let resumed = Executor::resume_from_checkpoint(
         TrialIssue::GramOverflow,
-        accepted.into_checkpoint(),
+        accepted.into_checkpoint().unwrap(),
     )
     .run()
     .unwrap();
@@ -921,7 +925,8 @@ fn fresh_run_and_checkpoint_preserve_model_lifecycle() {
             .max_iter(split)
             .run_with_solver()
             .unwrap()
-            .into_checkpoint();
+            .into_checkpoint()
+            .unwrap();
         #[cfg(feature = "serde")]
         let checkpoint = round_trip(&checkpoint);
         let resumed = Executor::resume_from_checkpoint(Nonlinear, checkpoint)

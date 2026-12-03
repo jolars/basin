@@ -11,7 +11,7 @@ use crate::core::termination::Termination;
 /// parabolic step is unacceptable. Brent (1973), as transcribed in
 /// Numerical Recipes §10.2.
 ///
-/// Convergence test (in `Solver::terminate`):
+/// Convergence test (in `Solver::check_convergence`):
 /// `|x − m| + 0.5·(b − a) ≤ 2·tol`, where `m = (a+b)/2`,
 /// `tol = tol_rel·|x| + tol_abs`. NR-style defaults: `tol_rel = √ε`,
 /// `tol_abs = 1e-12`.
@@ -113,8 +113,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PointState<F, F>,
-    ) -> Result<PointState<F, F>, Self::Error> {
+        state: &mut PointState<F, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_scalar_box_problem(
             problem.inner(),
         )
@@ -149,7 +149,7 @@ where
             e: F::zero(),
         });
         state.replace(x, fx);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -253,7 +253,11 @@ where
         Ok(crate::SolverStep::completed())
     }
 
-    fn terminate(&self, _state: &PointState<F, F>) -> Option<Termination<F>> {
+    fn check_convergence(
+        &mut self,
+        _: &Problem<P>,
+        _state: &PointState<F, F>,
+    ) -> Option<Termination<F>> {
         let s = self.inner.as_ref()?;
         let half = F::from_f64(0.5).unwrap();
         let two = F::from_f64(2.0).unwrap();

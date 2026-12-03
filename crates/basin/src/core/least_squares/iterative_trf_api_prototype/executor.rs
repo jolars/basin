@@ -42,15 +42,15 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<RawCallbacks<P, f64>>,
-        mut state: crate::PointState<Vec<f64>>,
-    ) -> Result<crate::PointState<Vec<f64>>, Self::Error> {
+        state: &mut crate::PointState<Vec<f64>>,
+    ) -> Result<crate::SolverInit<f64>, Self::Error> {
         let x = state.param().clone();
         let model = linearize(problem, x.clone())?.unwrap();
         state.replace(x, model.cost);
         self.residual = model.residual;
         self.factors = model.factors;
         self.scratch = OperatorScratch::default();
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(

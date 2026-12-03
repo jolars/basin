@@ -211,9 +211,8 @@ mod tests {
             upper: vec![f(8.); 2],
         });
         let mut solver = Lbfgsb::new().with_trial_diagnostics(true);
-        let mut s = solver
-            .init(&mut p, FirstOrderState::new(vec![f(4.), f(3.)]))
-            .unwrap();
+        let mut s = FirstOrderState::new(vec![f(4.), f(3.)]);
+        assert!(solver.init(&mut p, &mut s).unwrap().is_ready());
         solver.next_iter(&mut p, &mut s).unwrap();
         assert!(
             solver

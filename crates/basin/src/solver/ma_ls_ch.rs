@@ -479,8 +479,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: PopulationProgress<V, F>,
-    ) -> Result<PopulationProgress<V, F>, Self::Error> {
+        state: &mut PopulationProgress<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::validate_sampling(problem.inner(), None)?;
         if let Some(records) = &mut self.inner_diagnostics {
             records.clear();
@@ -504,10 +504,10 @@ where
             self.history.last_ls_cost.push(F::infinity());
             self.history.ls_application_count.push(0);
         }
-        sort_parallel_arrays(&mut state, &mut self.history);
+        sort_parallel_arrays(state, &mut self.history);
 
         self.rng = Some(rng);
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn next_iter(
@@ -684,12 +684,14 @@ where
         history.last_ls_cost[c_ls] = pre_segment_cost;
         history.ls_application_count[c_ls] =
             history.ls_application_count[c_ls].saturating_add(1);
-        // Keep the chain only when the segment cleared δ_LS_min.
+        // Keep a resumable chain only when the segment cleared δ_LS_min.
         // Rmalschains removes exhausted chains (`m_memory->remove`), so
         // a future pick reseeds at a fresh scale instead of resuming a
         // converged operator that would burn the whole segment budget
         // making no progress.
-        if pre_segment_cost - state.costs[c_ls] >= self.ls_improvement_threshold
+        if inner_result.report.stage.permits_checkpoint()
+            && pre_segment_cost - state.costs[c_ls]
+                >= self.ls_improvement_threshold
         {
             history.chains[c_ls] = Some((ls, inner_result.state));
         }

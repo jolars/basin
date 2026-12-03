@@ -228,9 +228,10 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, Self::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         self.init_evaluated(problem, state)
+            .map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -251,8 +252,8 @@ where
     fn init_evaluated<E: Evaluation<V, M, F, R>>(
         &mut self,
         problem: &mut E,
-        mut state: PointState<V, F>,
-    ) -> Result<PointState<V, F>, E::Error> {
+        state: &mut PointState<V, F>,
+    ) -> Result<(), E::Error> {
         state.reset();
         if let Some(trace) = &mut self.trace {
             trace.reset();
@@ -283,12 +284,12 @@ where
                     "invalid_model",
                 );
             }
-            return Ok(state);
+            return Ok(());
         };
         self.r_cache = Some(r);
         self.j_cache = Some(j);
         self.model_r_cache = model_r;
-        Ok(state)
+        Ok(())
     }
 
     fn next_evaluated<E: Evaluation<V, M, F, R>>(

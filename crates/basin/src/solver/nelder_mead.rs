@@ -645,8 +645,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: SimplexProgress<V, F>,
-    ) -> Result<SimplexProgress<V, F>, Self::Error> {
+        state: &mut SimplexProgress<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         state.reset();
         self.convergence.reset();
         self.trace.trials.clear();
@@ -654,9 +654,9 @@ where
         let n = state.vertices.len() - 1;
         self.params = Some(Self::resolve(self.config, n));
         self.scratch = vec![state.vertices[0].clone(); 3];
-        init_costs_and_sort(problem, &mut state)?;
+        init_costs_and_sort(problem, state)?;
         self.convergence.capture_initial_cost_spread(state.costs());
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn reset_convergence(&mut self) {
@@ -706,8 +706,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: SimplexProgress<V, F>,
-    ) -> Result<SimplexProgress<V, F>, Self::Error> {
+        state: &mut SimplexProgress<V, F>,
+    ) -> Result<crate::SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_coordinate_box_problem(
             problem.inner(),
             state.vertices[0].vec_len(),
@@ -728,9 +728,9 @@ where
             v.clamp_in_place(problem.inner().lower(), problem.inner().upper());
         }
         self.scratch = vec![state.vertices[0].clone(); 3];
-        init_costs_and_sort(problem, &mut state)?;
+        init_costs_and_sort(problem, state)?;
         self.convergence.capture_initial_cost_spread(state.costs());
-        Ok(state)
+        Ok(crate::SolverInit::Ready)
     }
 
     fn reset_convergence(&mut self) {

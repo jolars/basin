@@ -169,9 +169,8 @@ fn relaxed_robust_callback_errors_retain_counts() {
     let mut solver = RelaxedInner::new(LevenbergMarquardt::new());
     problem.counts_mut().cost_evals = 7;
     problem.counts_mut().hessian_evals = 3;
-    let mut state = solver
-        .init(&mut problem, PointState::new(vec![0.0]))
-        .unwrap();
+    let mut state = PointState::new(vec![0.0]);
+    assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
     assert_eq!(problem.counts().residual_evals, 1);
     assert_eq!(problem.counts().jacobian_evals, 1);
     location.fail.store(true, Ordering::Relaxed);
@@ -191,7 +190,7 @@ fn relaxed_robust_initial_error_retains_attempted_combined_counts() {
     location.fail.store(true, Ordering::Relaxed);
     let mut problem = Problem::new(objective(location.clone(), 0.1));
     let error = RelaxedInner::new(LevenbergMarquardt::new())
-        .init(&mut problem, PointState::new(vec![0.0]))
+        .init(&mut problem, &mut PointState::new(vec![0.0]))
         .unwrap_err();
     assert_eq!(error, ConstraintSolveError::Evaluation("residual failed"));
     assert_eq!(problem.counts().residual_evals, 1);

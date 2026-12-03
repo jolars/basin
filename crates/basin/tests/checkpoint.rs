@@ -83,10 +83,10 @@ impl Solver<(), TestState> for CountingSolver {
     fn init(
         &mut self,
         _problem: &mut Problem<()>,
-        state: TestState,
-    ) -> Result<TestState, Self::Error> {
+        _state: &mut TestState,
+    ) -> Result<basin::SolverInit<f64>, Self::Error> {
         self.init_calls += 1;
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(

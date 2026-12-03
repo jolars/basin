@@ -266,8 +266,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        mut state: FirstOrderState<V, F>,
-    ) -> Result<FirstOrderState<V, F>, E> {
+        state: &mut FirstOrderState<V, F>,
+    ) -> Result<crate::SolverInit<F>, E> {
         self.reset_run();
         self.workspace = None;
         state.reset();
@@ -293,36 +293,33 @@ where
         state
             .set_evaluation(cost, gradient)
             .expect("gradient dimension differs from parameter");
-        Ok(state)
-    }
-
-    fn terminate(&self, _: &FirstOrderState<V, F>) -> Option<Termination<F>> {
-        self.workspace.is_none().then(|| {
-            Termination::numerical_failure(
-                "The trust region could not initialize a finite cost and gradient.",
-            )
-        })
+        Ok(crate::SolverInit::Ready)
     }
 
     fn check_convergence(
         &mut self,
-        _: &Problem<P>,
+        problem: &Problem<P>,
         state: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
-        self.terminate(state).or_else(|| {
-            check_absolute_gradient_infinity(
-                state,
-                default_gradient_infinity_tolerance(),
-            )
-        })
+        self.check_convergence_with_gradient_override(problem, state)
+            .or_else(|| {
+                check_absolute_gradient_infinity(
+                    state,
+                    default_gradient_infinity_tolerance(),
+                )
+            })
     }
 
     fn check_convergence_with_gradient_override(
         &mut self,
         _: &Problem<P>,
-        state: &FirstOrderState<V, F>,
+        _: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
-        self.terminate(state)
+        self.workspace.is_none().then(|| {
+            Termination::numerical_failure(
+                "The trust region could not initialize a finite cost and gradient.",
+            )
+        })
     }
 
     fn next_iter(

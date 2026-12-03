@@ -905,8 +905,8 @@ where
     fn init(
         &mut self,
         problem: &mut Problem<P>,
-        state: S,
-    ) -> Result<S, Self::Error> {
+        state: &mut S,
+    ) -> Result<crate::SolverInit<S::Float>, Self::Error> {
         self.solver.init(problem, state)
     }
     fn next_iter(
@@ -919,9 +919,6 @@ where
         self.step.invalidate_cache();
         self.cost.invalidate_cache();
         Ok(step)
-    }
-    fn terminate(&self, state: &S) -> Option<Termination<S::Float>> {
-        self.solver.terminate(state)
     }
     fn should_check_iterate_change(&self) -> bool {
         self.solver.should_check_iterate_change()
@@ -1207,10 +1204,10 @@ mod tests {
         fn init(
             &mut self,
             _: &mut Problem<()>,
-            mut state: PointState<Vec<f64>>,
-        ) -> Result<PointState<Vec<f64>>, Self::Error> {
+            state: &mut PointState<Vec<f64>>,
+        ) -> Result<crate::SolverInit<f64>, Self::Error> {
             state.replace(vec![2.0], 0.0);
-            Ok(state)
+            Ok(crate::SolverInit::Ready)
         }
 
         fn next_iter(

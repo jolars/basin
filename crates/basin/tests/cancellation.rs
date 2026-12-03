@@ -191,10 +191,10 @@ impl Solver<Quadratic, ScriptedState> for ScriptedSolver {
     fn init(
         &mut self,
         problem: &mut Problem<Quadratic>,
-        mut state: ScriptedState,
-    ) -> Result<ScriptedState, Infallible> {
+        state: &mut ScriptedState,
+    ) -> Result<basin::SolverInit<f64>, Infallible> {
         state.cost = problem.cost(&state.param)?;
-        Ok(state)
+        Ok(basin::SolverInit::Ready)
     }
 
     fn next_iter(
