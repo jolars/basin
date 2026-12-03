@@ -212,24 +212,10 @@ whether to adopt the conditional changes below.
   `check_convergence` is the solver's boundary hook. See the
   [regression tests](crates/basin/tests/basin_hopping_progress.rs)
   and [migration guide](web/src/guide/migrating-to-v4/index.md#initialization-outcomes).
-- [ ] **Design opt-in callback limits that return usable progress.** Existing
-  evaluation budgets check at boundaries and permit initialization to
-  consume more than the limit.
-  [EGObox](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L156-L193)
-  raises a callback error and saves feasible trials separately.
-  [Rustima](https://github.com/zongseung/rustima/blob/be4cb2e7ac950d61d140946d0ca07c76fe8d5fc6/rustima/crates/rustima-core/src/optimizer/lbfgsb.rs#L225-L266)
-  copies the accepted point before each L-BFGS-B step because a callback
-  error discards the state. Isolated ports of both adapters passed their
-  existing tests on the 4.0 draft with these workarounds intact. Design a
-  clean stop through the evaluation and solver contracts with access to
-  coherent published progress. Specify how it works during initialization,
-  line search, and nested or batched work. Preserve boundary-budget behavior
-  and distinguish Basin request counts from application-defined work. In a
-  Rustima-style fused probe, one real callback plus a refused attempt
-  produced two cost and two gradient requests. Offer an exact checkpoint
-  only if the solver and state still describe the same boundary. See [run
-  controls](crates/basin/src/core/run_control.rs) and the existing item on
-  internal evaluation accounting in [Deferred design](#deferred-design).
+- [x] **Support opt-in callback limits that return usable progress.** The
+  `Executor::run_with_callback_stop` and `run_loop_with_callback_stop`
+  return saved progress and final request counts when a callback declines
+  more work. See the [integration tests](crates/basin/tests/callback_stops.rs).
 - [ ] **Require one selection publication hook.** The default
   `publish_selection` calls the required `update_best` and returns `None`. A
   custom state can publish an improved record and silently miss both

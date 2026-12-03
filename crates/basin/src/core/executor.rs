@@ -307,6 +307,31 @@ impl<S: State, So> OptimizationResultWithSolver<S, So> {
     }
 }
 
+/// Outcome from a run that opted into recognizing callback stop errors.
+#[non_exhaustive]
+pub enum CallbackStopOutcome<S: State, Progress> {
+    /// The solver finished through its usual termination path.
+    Finished(OptimizationResult<S>),
+    /// The driver recognized a callback error as an application stop.
+    CallbackStopped(CallbackStop<Progress, S::Float>),
+}
+
+/// Progress and request counts after a recognized callback stop.
+///
+/// A solver may have changed its working state before the callback returned.
+/// To continue exactly, resume from a checkpoint saved before the interruption.
+#[non_exhaustive]
+pub struct CallbackStop<Progress, F: Scalar = f64> {
+    /// Snapshot of the last published progress, captured before the interrupted
+    /// step. This is `None` when a callback interrupted initialization.
+    pub progress: Option<Progress>,
+    /// Raw request counts through the interruption, including failed attempts.
+    /// Borrowed runs report the difference from their counts at entry.
+    pub counts: EvalCounts,
+    /// Application stop reason, stage, and completed iteration count.
+    pub report: TerminationReport<F>,
+}
+
 /// Outcome of a single [`Stepper::step`] call.
 ///
 /// `Stopped` carries the same [`TerminationReport`] the executor would
@@ -466,11 +491,12 @@ where
         if let Some(report) = &self.finished {
             return Ok(StepOutcome::Stopped(report.clone()));
         }
-        self.step_active::<true>()
+        self.step_active::<true>(|_| ())
     }
 
     fn step_active<const RETAIN_REPORT: bool>(
         &mut self,
+        before_step: impl FnOnce(&S),
     ) -> Result<StepOutcome<S::Float>, So::Error> {
         let starting_iter = self.state().iter();
         let mut selection = None;
@@ -507,10 +533,12 @@ where
             }
 
             let guard = DiscardOnFailure(&mut self.state);
+            let state = guard.0.as_mut().unwrap();
+            before_step(state);
             let outcome = step_once(
                 &mut self.problem,
                 &EvalCounts::default(),
-                guard.0.as_mut().unwrap(),
+                state,
                 &mut self.solver,
                 &mut self.control,
                 &mut selection,
@@ -586,23 +614,29 @@ where
     pub fn run_to_end_with_solver(
         mut self,
     ) -> Result<OptimizationResultWithSolver<S, So>, So::Error> {
-        let reason = if let Some(reason) = self.finished.take() {
-            reason
-        } else {
-            loop {
-                if let StepOutcome::Stopped(reason) =
-                    self.step_active::<false>()?
-                {
-                    break reason;
-                }
-            }
-        };
+        let reason = self.run_steps(|_| ())?;
         Ok(OptimizationResultWithSolver::new(
             self.state.take().expect("state slot is Some on stop"),
             self.solver,
             *self.problem.counts(),
             reason,
         ))
+    }
+
+    fn run_steps(
+        &mut self,
+        mut before_step: impl FnMut(&S),
+    ) -> Result<TerminationReport<S::Float>, So::Error> {
+        if let Some(reason) = self.finished.take() {
+            return Ok(reason);
+        }
+        loop {
+            if let StepOutcome::Stopped(reason) =
+                self.step_active::<false>(&mut before_step)?
+            {
+                return Ok(reason);
+            }
+        }
     }
 
     /// Whether the current solver and state support exact continuation.
@@ -675,6 +709,38 @@ where
     pub fn into_state(self) -> S {
         self.state.expect("state slot is Some at drop")
     }
+}
+
+fn classify_callback_stop<S: State, Progress, E>(
+    error: E,
+    classify: impl FnOnce(&E) -> Option<ApplicationStop>,
+    counts: EvalCounts,
+    snapshot: Option<(u64, Progress)>,
+) -> Result<CallbackStopOutcome<S, Progress>, E> {
+    let Some(stop) = classify(&error) else {
+        return Err(error);
+    };
+    let (progress, stage, iter) = match snapshot {
+        Some((iter, progress)) => (
+            Some(progress),
+            TerminationStage::Step { completed: false },
+            iter,
+        ),
+        None => (
+            None,
+            TerminationStage::Initialization { resumable: false },
+            0,
+        ),
+    };
+    Ok(CallbackStopOutcome::CallbackStopped(CallbackStop {
+        progress,
+        counts,
+        report: TerminationReport::new(
+            Termination::Application(stop),
+            stage,
+            iter,
+        ),
+    }))
 }
 
 fn check_boundary<P, S, So>(
@@ -797,14 +863,62 @@ where
     run_segment_with_control(problem, state, solver, control, false)
 }
 
+/// Run a borrowed solver with opt-in recognition of callback stop errors.
+///
+/// See [`Executor::run_with_callback_stop`] for how to reserve work, classify
+/// errors, and capture progress. Counts are relative to entry, as in
+/// [`run_loop_with_control`]. After a callback stop, the borrowed solver may
+/// be partially updated. Use a fresh run or restore an earlier checkpoint.
+pub fn run_loop_with_callback_stop<P, S, So, Progress>(
+    problem: &mut Problem<P>,
+    state: S,
+    solver: &mut So,
+    control: &mut RunControl<S, impl HookMode>,
+    mut capture: impl FnMut(&S) -> Progress,
+    classify: impl FnOnce(&So::Error) -> Option<ApplicationStop>,
+) -> Result<CallbackStopOutcome<S, Progress>, So::Error>
+where
+    S: State + CountsMirror,
+    So: Solver<P, S>,
+{
+    let baseline = *problem.counts();
+    let mut snapshot = None;
+    match run_segment(problem, state, solver, control, false, |state| {
+        snapshot = Some((state.iter(), capture(state)));
+    }) {
+        Ok(result) => Ok(CallbackStopOutcome::Finished(result)),
+        Err(error) => classify_callback_stop(
+            error,
+            classify,
+            problem.counts().delta_since(&baseline),
+            snapshot,
+        ),
+    }
+}
+
 // Local-search chains retain algorithm machinery, but deliberately restart
 // controls, convergence history, and per-segment accounting.
 pub(crate) fn run_segment_with_control<P, S, So>(
+    problem: &mut Problem<P>,
+    state: S,
+    solver: &mut So,
+    control: &mut RunControl<S, impl HookMode>,
+    initialized: bool,
+) -> Result<OptimizationResult<S>, So::Error>
+where
+    S: State + CountsMirror,
+    So: Solver<P, S>,
+{
+    run_segment(problem, state, solver, control, initialized, |_| ())
+}
+
+fn run_segment<P, S, So>(
     problem: &mut Problem<P>,
     mut state: S,
     solver: &mut So,
     control: &mut RunControl<S, impl HookMode>,
     initialized: bool,
+    mut before_step: impl FnMut(&S),
 ) -> Result<OptimizationResult<S>, So::Error>
 where
     S: State + CountsMirror,
@@ -843,6 +957,7 @@ where
             ) {
                 break report;
             }
+            before_step(&state);
             match step_once(
                 problem, &baseline, &mut state, solver, control, &mut None,
             )? {
@@ -1280,6 +1395,13 @@ where
     /// initial cost/gradient evaluation `Err`-ed). Observers do *not* fire
     /// on that error path.
     pub fn into_stepper(self) -> Result<Stepper<P, S, So, H>, So::Error> {
+        self.initialize(|error, _| error)
+    }
+
+    fn initialize<E>(
+        self,
+        on_error: impl FnOnce(So::Error, &EvalCounts) -> E,
+    ) -> Result<Stepper<P, S, So, H>, E> {
         let Self {
             problem,
             mut state,
@@ -1299,7 +1421,9 @@ where
         } else {
             state.reset_best();
             solver.reset_convergence();
-            let outcome = solver.init(&mut problem, &mut state)?;
+            let outcome = solver
+                .init(&mut problem, &mut state)
+                .map_err(|error| on_error(error, problem.counts()))?;
             publish_initialization(
                 &mut state,
                 problem.counts(),
@@ -1362,6 +1486,84 @@ where
     /// [`problem`](crate::core::problem) module docs).
     pub fn run(self) -> Result<OptimizationResult<S>, So::Error> {
         self.into_stepper()?.run_to_end()
+    }
+
+    /// Recognize a callback error as an application stop and return published progress.
+    ///
+    /// To enforce a work limit, reserve work in your problem callback before
+    /// performing it and return a dedicated error when the reservation fails.
+    /// `classify` maps that propagated solver error to [`ApplicationStop`].
+    /// Return `None` to propagate an error unchanged. Evaluation budgets set
+    /// with [`Self::max_evaluations`] still check at iteration boundaries.
+    ///
+    /// `capture` runs after the boundary checks, before each attempted step.
+    /// Return an independent snapshot of the progress you need, such as a
+    /// cloned parameter and its objective. The stored snapshot retains its
+    /// publication counts. The outcome reports raw counts through the refusal,
+    /// including every request submitted in a batch. A batch supplies the
+    /// error it propagated to the solver.
+    ///
+    /// If initialization is interrupted, the outcome has no snapshot.
+    /// Observers and checkpoint sinks see only successful publications. The
+    /// returned snapshot can seed a fresh run. Exact continuation uses an
+    /// earlier checkpoint.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use basin::{ApplicationStop, CallbackStopOutcome, CostFunction, Executor, NelderMead, State};
+    /// use std::cell::Cell;
+    ///
+    /// #[derive(Debug)]
+    /// struct WorkLimit;
+    /// struct Sphere { remaining: Cell<u64> }
+    ///
+    /// impl CostFunction for Sphere {
+    ///     type Param = Vec<f64>;
+    ///     type Output = f64;
+    ///     type Error = WorkLimit;
+    ///
+    ///     fn cost(&self, x: &Vec<f64>) -> Result<f64, WorkLimit> {
+    ///         self.remaining.set(self.remaining.get().checked_sub(1).ok_or(WorkLimit)?);
+    ///         Ok(x.iter().map(|x| x * x).sum())
+    ///     }
+    /// }
+    /// let problem = Sphere { remaining: Cell::new(3) };
+    /// let outcome = Executor::from_start(problem, NelderMead::new(), vec![2.0, 1.0])
+    ///     .run_with_callback_stop(
+    ///         |state| state.selected_record().map(|point| point.param.clone()),
+    ///         |&WorkLimit| Some(ApplicationStop::new("work_limit")),
+    ///     ).unwrap();
+    /// let CallbackStopOutcome::CallbackStopped(stop) = outcome else { panic!("expected a callback stop") };
+    /// assert_eq!(stop.counts.cost_evals, 4);
+    /// assert!(stop.progress.flatten().is_some());
+    /// ```
+    pub fn run_with_callback_stop<Progress>(
+        self,
+        mut capture: impl FnMut(&S) -> Progress,
+        classify: impl FnOnce(&So::Error) -> Option<ApplicationStop>,
+    ) -> Result<CallbackStopOutcome<S, Progress>, So::Error> {
+        let mut stepper = match self
+            .initialize(|error, counts| (error, *counts))
+        {
+            Ok(stepper) => stepper,
+            Err((error, counts)) => {
+                return classify_callback_stop(error, classify, counts, None);
+            }
+        };
+        let mut snapshot = None;
+        let result = stepper.run_steps(|state| {
+            snapshot = Some((state.iter(), capture(state)));
+        });
+        let counts = *stepper.counts();
+        match result {
+            Ok(report) => Ok(CallbackStopOutcome::Finished(
+                OptimizationResult::new(stepper.into_state(), counts, report),
+            )),
+            Err(error) => {
+                classify_callback_stop(error, classify, counts, snapshot)
+            }
+        }
     }
 
     /// Drive the iteration loop to completion, retaining the final solver,

@@ -347,8 +347,9 @@ pub use crate::core::convergence::{
     ConfiguredSolver, NativeConvergenceDiagnostics, NativeConvergenceTest,
 };
 pub use crate::core::executor::{
-    CancellationToken, Executor, OptimizationResult,
-    OptimizationResultWithSolver, StepOutcome, Stepper, run_loop_with_control,
+    CallbackStop, CallbackStopOutcome, CancellationToken, Executor,
+    OptimizationResult, OptimizationResultWithSolver, StepOutcome, Stepper,
+    run_loop_with_callback_stop, run_loop_with_control,
 };
 pub use crate::core::inner::{
     InitialState, InnerExecutor, ResumableInner, WarmStart,

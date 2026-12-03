@@ -42,6 +42,11 @@
 //!   [`CancellationToken`](crate::core::executor::CancellationToken) to the
 //!   executor instead.
 //!
+//! Use [`Executor::run_with_callback_stop`](crate::Executor::run_with_callback_stop)
+//! or [`run_loop_with_callback_stop`](crate::run_loop_with_callback_stop) to
+//! recognize a particular propagated error as an application stop and return
+//! a snapshot of the latest published progress.
+//!
 //! Problems that never fail in this way pick
 //! `type Error = std::convert::Infallible;` (or
 //! [`!`](https://doc.rust-lang.org/std/primitive.never.html) on nightly).
