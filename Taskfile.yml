@@ -196,6 +196,28 @@ tasks:
       - cargo bench --features nalgebra,ndarray,faer,problems --bench solver_backends
       - cd web && pnpm collect:benchmarks
 
+  bench:trf:
+    desc: "Run the TRF backend benchmarks and refresh the website data."
+    cmds:
+      - |
+        set -eu
+        mkdir -p target
+        CRITERION_HOME="$(mktemp -d "$PWD/target/trf-criterion.XXXXXXXX")"
+        export CRITERION_HOME
+        echo "Criterion results: $CRITERION_HOME"
+        trf_features="nalgebra_v0_35,ndarray_v0_17,faer_v0_24"
+        cargo bench --locked -p basin --bench trf_backends --features "$trf_features"
+        trf_openblas_lib="${OPENBLAS_LP64_LIB:-}"
+        trf_link_flags="-l openblas"
+        if [ -n "$trf_openblas_lib" ]; then
+          trf_link_flags="-L $trf_openblas_lib $trf_link_flags"
+          export LD_LIBRARY_PATH="$trf_openblas_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        fi
+        RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$trf_link_flags" \
+          cargo bench --locked -p basin --bench trf_backends \
+          --features "$trf_features,nalgebra-lapack,ndarray-blas" -- '/(nalgebra-lapack|ndarray-blas)$'
+        pnpm --dir web collect:benchmarks --trf "$CRITERION_HOME"
+
   bench:competitors:
     desc: "Measure competitor convergence traces and refresh the website data."
     env:

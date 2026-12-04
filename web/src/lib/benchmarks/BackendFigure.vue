@@ -2,11 +2,11 @@
 import { computed } from "vue";
 import BackendChart from "#lib/BackendChart.vue";
 import {
-    BACKEND_BENCHMARKS as data,
     BACKEND_COLORS,
     BACKEND_LABELS,
     PROBLEM_LABELS,
     SOLVER_LABELS,
+    backendBenchmarksFor,
     backendsFor,
     type Solver,
 } from "#lib/data/benchmarks.ts";
@@ -14,7 +14,9 @@ import {
 let { solver, problem } = defineProps<{ solver: Solver; problem: string }>();
 
 const results = computed(() =>
-    data.results.filter((r) => r.solver === solver && r.problem === problem),
+    backendBenchmarksFor(solver).results.filter(
+        (r) => r.solver === solver && r.problem === problem,
+    ),
 );
 const dims = computed(() =>
     [...new Set(results.value.map((r) => r.n))].sort((a, b) => a - b),

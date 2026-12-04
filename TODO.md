@@ -553,7 +553,7 @@ epsilon:
   Analyzer's block-arrowhead pricing problem to check that a structured
   solve can retain reflection. Verify the near-box case and joint toy
   economy against Vic3's existing Basin fork.
-- [ ] **Add a backend benchmark for dense TRF.** Use the same dense
+- [x] **Add a backend benchmark for dense TRF.** Use the same dense
   least-squares problems and accuracy targets to compare solve times for
   `Vec` with `DenseMatrix`, nalgebra, ndarray, and faer. Publish the results
   on the [backend benchmarks

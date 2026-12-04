@@ -103,3 +103,14 @@ The [benchmark harness](../crates/basin/benches/solver_backends.rs) defines the
 solver configurations and fixtures. The
 [collection script](scripts/collect-benchmarks.ts) selects the published cases
 from `target/criterion/` and writes the data used by the figures.
+
+Refresh the dense Trust Region Reflective chart from the development shell:
+
+```sh
+task bench:trf
+```
+
+The task measures the pure-Rust and LP64 OpenBLAS configurations in one session
+and saves the TRF results with their own date, machine, and OpenBLAS thread
+settings. For individual runs, see the
+[TRF benchmark commands](../crates/basin/benches/benchmarking.md#dense-trf-backends).

@@ -10,6 +10,8 @@
  *
  * Run with: `npm run collect:benchmarks` (uses tsx). Run the bench first:
  *   cargo bench --features nalgebra,ndarray,faer,problems --bench solver_backends
+ * Run `task bench:trf` to collect the separate dense TRF snapshot from the
+ * pure-Rust and LAPACK builds in a fresh Criterion directory.
  *
  * The pipeline is deliberately off CI: timings are machine-specific and
  * shared runners are noisy. Refresh locally and commit the regenerated JSON.
@@ -27,17 +29,21 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = resolve(scriptDir, "..", "..");
-const criterionDir = join(repoRoot, "target", "criterion");
+const trf = process.argv[2] === "--trf";
+const trfDir = process.argv[3];
+if (trf && !trfDir) throw new Error("--trf requires a Criterion directory");
+const criterionDir =
+    trf && trfDir ? resolve(trfDir) : join(repoRoot, "target", "criterion");
 const outFile = resolve(
     scriptDir,
     "..",
     "src",
     "lib",
     "data",
-    "backend-benchmarks.json",
+    trf ? "trf-backend-benchmarks.json" : "backend-benchmarks.json",
 );
 
-/** Iteration budget the bench runs each solve for (`MAX_ITERS`). */
+/** Iteration cap for each solve (`MAX_ITERS`). */
 const ITERATIONS = 200;
 
 const SOLVER_ORDER = [
@@ -49,8 +55,17 @@ const SOLVER_ORDER = [
     "lm",
     "gn",
     "slsqp",
+    "trf",
 ] as const;
-const BACKEND_ORDER = ["vec", "nalgebra", "ndarray", "faer"] as const;
+const BACKEND_ORDER = [
+    "vec",
+    "nalgebra",
+    "ndarray",
+    "faer",
+    "nalgebra-lapack",
+    "ndarray-blas",
+] as const;
+const TRF_DIMS = [2, 8, 32, 64];
 
 type Solver = (typeof SOLVER_ORDER)[number];
 type Backend = (typeof BACKEND_ORDER)[number];
@@ -61,16 +76,24 @@ type Backend = (typeof BACKEND_ORDER)[number];
  * `src/lib/data/benchmarks.ts` and the bench groups in `solver_backends.rs`.
  * `count` is the expected `dims × backends` rows for that case.
  */
-const CASE_ORDER: { solver: Solver; problem: string; count: number }[] = [
-    { solver: "slsqp", problem: "rosenbrock", count: 5 * 4 },
-    { solver: "gd", problem: "rosenbrock", count: 5 * 4 },
-    { solver: "nm", problem: "ackley", count: 5 * 4 },
-    { solver: "lbfgs", problem: "styblinski", count: 5 * 4 },
-    { solver: "bfgs", problem: "levy", count: 5 * 3 },
-    { solver: "cmaes", problem: "rastrigin", count: 5 * 3 },
-    { solver: "lm", problem: "sparselsq", count: 5 * 2 },
-    { solver: "gn", problem: "sparselsq", count: 5 * 2 },
-];
+const CASE_ORDER: { solver: Solver; problem: string; count: number }[] = trf
+    ? [
+          {
+              solver: "trf",
+              problem: "denselsq",
+              count: TRF_DIMS.length * BACKEND_ORDER.length,
+          },
+      ]
+    : [
+          { solver: "slsqp", problem: "rosenbrock", count: 5 * 4 },
+          { solver: "gd", problem: "rosenbrock", count: 5 * 4 },
+          { solver: "nm", problem: "ackley", count: 5 * 4 },
+          { solver: "lbfgs", problem: "styblinski", count: 5 * 4 },
+          { solver: "bfgs", problem: "levy", count: 5 * 3 },
+          { solver: "cmaes", problem: "rastrigin", count: 5 * 3 },
+          { solver: "lm", problem: "sparselsq", count: 5 * 2 },
+          { solver: "gn", problem: "sparselsq", count: 5 * 2 },
+      ];
 
 const caseIndex = (solver: Solver, problem: string) =>
     CASE_ORDER.findIndex((c) => c.solver === solver && c.problem === problem);
@@ -90,8 +113,10 @@ type BenchResult = {
 if (!existsSync(criterionDir)) {
     console.error(`✗ no criterion output at ${criterionDir}`);
     console.error(
-        "  run the bench first:\n" +
-            "  cargo bench --features nalgebra,ndarray,faer,problems --bench solver_backends",
+        trf
+            ? "  run task bench:trf"
+            : "  run the bench first:\n" +
+                  "  cargo bench --features nalgebra,ndarray,faer,problems --bench solver_backends",
     );
     process.exit(1);
 }
@@ -110,7 +135,7 @@ function findEstimates(dir: string, out: string[] = []): string[] {
 }
 
 const GROUP_RE =
-    /^(gd|nm|lbfgs|bfgs|cmaes|lm|gn|slsqp)_(rosenbrock|ackley|styblinski|levy|rastrigin|sparselsq)_n(\d+)$/;
+    /^(gd|nm|lbfgs|bfgs|cmaes|lm|gn|slsqp|trf)_(rosenbrock|ackley|styblinski|levy|rastrigin|sparselsq|denselsq)_n(\d+)$/;
 
 const results: BenchResult[] = [];
 
@@ -155,7 +180,28 @@ for (const estimatesPath of findEstimates(criterionDir)) {
     });
 }
 
-if (results.length === 0) {
+if (trf) {
+    const missing = new Set(
+        TRF_DIMS.flatMap((n) =>
+            BACKEND_ORDER.map((backend) => `${n}/${backend}`),
+        ),
+    );
+    for (const { n, backend, ns, lowNs, highNs } of results) {
+        const key = `${n}/${backend}`;
+        if (!missing.delete(key)) {
+            throw new Error(`Unexpected or duplicate TRF measurement ${key}`);
+        }
+        if (
+            ![ns, lowNs, highNs].every(Number.isFinite) ||
+            !(0 < lowNs && lowNs <= ns && ns <= highNs)
+        ) {
+            throw new Error(`Invalid TRF timing estimate for ${key}`);
+        }
+    }
+    if (missing.size > 0) {
+        throw new Error(`Missing TRF measurements: ${[...missing].join(", ")}`);
+    }
+} else if (results.length === 0) {
     console.error(
         "✗ found criterion output but no solver_backends groups—run:\n" +
             "  cargo bench --features nalgebra,ndarray,faer,problems --bench solver_backends",
@@ -172,12 +218,21 @@ results.sort(
         BACKEND_ORDER.indexOf(a.backend) - BACKEND_ORDER.indexOf(b.backend),
 );
 
+const threadSettings = [
+    "OPENBLAS_NUM_THREADS",
+    "GOTO_NUM_THREADS",
+    "OMP_NUM_THREADS",
+]
+    .filter((name) => process.env[name])
+    .map((name) => `${name}=${process.env[name]}`)
+    .join(", ");
 const data = {
     generatedAt: new Date().toISOString().slice(0, 10),
     env: {
         os: process.platform,
         arch: process.arch,
         cpu: cpus()[0]?.model.trim() ?? "unknown",
+        ...(trf && { openBlasThreadSettings: threadSettings || "default" }),
     },
     iterations: ITERATIONS,
     results,

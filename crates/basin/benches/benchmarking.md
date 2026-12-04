@@ -12,6 +12,7 @@ older comments still call `competitor-bench` by its former name, `lm-bench`.
   | Gradient-descent step versus full run         | `crates/basin/benches/rosenbrock.rs` (custom timing loop, not Criterion)           |
   | Same solver across backends and sizes         | `crates/basin/benches/solver_backends.rs`                                          |
   | LM matrix kernels versus full solve           | `crates/basin/benches/lm_backends.rs`                                              |
+  | Dense TRF full solve across backends          | `crates/basin/benches/trf_backends.rs`                                             |
   | LM versus `levenberg-marquardt`               | `crates/competitor-bench/benches/compare.rs` and `src/bin/verify.rs` in that crate |
   | GD or Nelder-Mead versus argmin               | `crates/competitor-bench/benches/gd_nm.rs` and `src/bin/verify_gd_nm.rs`           |
   | Private COBYLA driver and allocation guards   | `crates/competitor-bench/benches/cobyla.rs` and `tests/cobyla_allocations.rs`      |
@@ -75,6 +76,39 @@ Extend a nearby harness when needed. Keep native competitors and instrumentation
 in `competitor-bench` or an isolated investigation workspace. Profile the actual
 production implementation; avoid a copied kernel that can drift from it, and do
 not expose private internals as new public API solely for a probe.
+
+## Dense TRF backends
+
+From the repository root in the development shell, run the pure-Rust comparison
+with the locked backend versions:
+
+```sh
+cargo bench --locked -p basin --bench trf_backends \
+  --features nalgebra_v0_35,ndarray_v0_17,faer_v0_24
+```
+
+For the LAPACK comparison, link the LP64 OpenBLAS provided by the development
+shell and enable both optional features:
+
+```sh
+RUSTFLAGS="-L $OPENBLAS_LP64_LIB -l openblas" \
+LD_LIBRARY_PATH="$OPENBLAS_LP64_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+cargo bench --locked -p basin --bench trf_backends \
+  --features nalgebra_v0_35,ndarray_v0_17,faer_v0_24,nalgebra-lapack,ndarray-blas \
+  -- '/(nalgebra-lapack|ndarray-blas)$'
+```
+
+Use a Criterion filter such as `-- 'trf_denselsq_n32/'` to select one size, or
+`-- --test` for one run per registered benchmark. The harness checks the
+solution and reports iterations, evaluation counts, and errors before timing.
+Timing includes solver construction and all evaluations. It excludes preparation
+of the input data and start vectors.
+
+`task bench:trf` runs both builds and refreshes the website's TRF data. The
+task uses the environment's OpenBLAS thread settings. Set
+`OMP_NUM_THREADS=1` for a single-thread comparison with the development
+shell's OpenMP build of OpenBLAS. Basin's solver runs serially in either
+configuration.
 
 ## BFGS stationarity
 

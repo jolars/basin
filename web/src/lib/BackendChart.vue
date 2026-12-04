@@ -16,17 +16,18 @@ let {
 const W = 380;
 const H = 264;
 const padL = 50;
-// Right margin gives the end-of-line labels room to ride past the last point.
-const padR = 78;
 const padT = 16;
 const padB = 38;
-const innerW = W - padL - padR;
 const innerH = H - padT - padB;
 const axisY = padT + innerH;
+const labelWidth = (text: string) => text.length * 6.7 + 6;
 
 // Log–log layout: x = log10(n), y = log10(time). Derived once from the
 // static data (re-derives if props ever change).
 const g = computed(() => {
+    // Include room for the label offset and background at the last point.
+    const padR = Math.max(78, ...series.map((s) => labelWidth(s.label) + 10));
+    const innerW = W - padL - padR;
     const xs = [...dims].sort((a, b) => a - b);
     const xMin = Math.log10(xs[0]);
     const xMax = Math.log10(xs[xs.length - 1]);
@@ -105,7 +106,7 @@ const g = computed(() => {
         axisY,
     );
     const labels = ends.map((e, i) => {
-        const w = e.text.length * 6.7 + 6;
+        const w = labelWidth(e.text);
         if (Math.abs(ys[i] - e.ey) <= 1.5) {
             // Uncrowded: ride the line, tilted to its slope.
             const x = e.ex + Math.cos(e.ang) * off;
@@ -135,7 +136,7 @@ const g = computed(() => {
         };
     });
 
-    return { xTicks, yTicks, lines, labels };
+    return { xTicks, yTicks, lines, labels, innerW };
 });
 </script>
 
@@ -153,7 +154,7 @@ const g = computed(() => {
                 class="stroke-stone-200 dark:stroke-stone-700"
                 stroke-width="1"
                 :x1="padL"
-                :x2="padL + innerW"
+                :x2="padL + g.innerW"
                 :y1="t.y"
                 :y2="t.y"
             ></line>
@@ -202,7 +203,7 @@ const g = computed(() => {
             class="stroke-stone-300 dark:stroke-stone-600"
             stroke-width="1"
             :x1="padL"
-            :x2="padL + innerW"
+            :x2="padL + g.innerW"
             :y1="axisY"
             :y2="axisY"
         ></line>
@@ -218,7 +219,7 @@ const g = computed(() => {
         </text>
         <text
             class="fill-stone-500 dark:fill-stone-400"
-            :x="padL + innerW / 2"
+            :x="padL + g.innerW / 2"
             :y="H - 4"
             text-anchor="middle"
         >

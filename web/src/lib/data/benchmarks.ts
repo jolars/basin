@@ -7,6 +7,7 @@
  * typed-data-module idiom of `solvers.ts` and `problems.ts`.
  */
 import rawData from "./backend-benchmarks.json";
+import trfData from "./trf-backend-benchmarks.json";
 
 /** Solvers exercised by the curated backend cases, plus `newuoa` and
  * `cobyla`, which appear only on the competitor page. */
@@ -19,10 +20,17 @@ export type Solver =
     | "lm"
     | "slsqp"
     | "gn"
+    | "trf"
     | "newuoa"
     | "cobyla";
 /** Linear-algebra backends. */
-export type Backend = "vec" | "nalgebra" | "ndarray" | "faer";
+export type Backend =
+    | "vec"
+    | "nalgebra"
+    | "ndarray"
+    | "faer"
+    | "nalgebra-lapack"
+    | "ndarray-blas";
 
 export interface BenchResult {
     solver: Solver;
@@ -40,12 +48,19 @@ export interface BackendBenchmarks {
     /** ISO date (YYYY-MM-DD) the results were measured. */
     generatedAt: string;
     env: { os: string; arch: string; cpu: string };
-    /** Fixed iteration budget each solve ran for. */
+    /** Iteration cap for each solve. */
     iterations: number;
     results: BenchResult[];
 }
 
 export const BACKEND_BENCHMARKS = rawData as BackendBenchmarks;
+export const TRF_BACKEND_BENCHMARKS = trfData as BackendBenchmarks & {
+    env: { openBlasThreadSettings: string };
+};
+
+export function backendBenchmarksFor(solver: Solver): BackendBenchmarks {
+    return solver === "trf" ? TRF_BACKEND_BENCHMARKS : BACKEND_BENCHMARKS;
+}
 
 export const SOLVER_ORDER: Solver[] = [
     "gd",
@@ -56,8 +71,16 @@ export const SOLVER_ORDER: Solver[] = [
     "lm",
     "gn",
     "slsqp",
+    "trf",
 ];
-export const BACKEND_ORDER: Backend[] = ["vec", "nalgebra", "ndarray", "faer"];
+export const BACKEND_ORDER: Backend[] = [
+    "vec",
+    "nalgebra",
+    "ndarray",
+    "faer",
+    "nalgebra-lapack",
+    "ndarray-blas",
+];
 
 export const SOLVER_LABELS: Record<Solver, string> = {
     gd: "Gradient Descent",
@@ -68,6 +91,7 @@ export const SOLVER_LABELS: Record<Solver, string> = {
     lm: "Levenberg–Marquardt",
     gn: "Gauss–Newton",
     slsqp: "SLSQP",
+    trf: "Trust Region Reflective",
     newuoa: "NEWUOA",
     cobyla: "COBYLA",
 };
@@ -82,6 +106,7 @@ export const PROBLEM_LABELS: Record<string, string> = {
     levy: "Levy",
     rastrigin: "Rastrigin",
     sparselsq: "Sparse least-squares",
+    denselsq: "Dense linear least squares",
 };
 
 /** One curated (solver, problem) benchmark case. */
@@ -99,7 +124,7 @@ export interface Case {
  * ran on are derived from the data via {@link backendsFor} (never hardcoded),
  * so a missing backend simply doesn't render. Keep in sync with `CASE_ORDER`
  * in `scripts/collect-benchmarks.ts` and the bench groups in
- * `solver_backends.rs`.
+ * `solver_backends.rs` and `trf_backends.rs`.
  */
 export const CASES: Case[] = [
     {
@@ -133,6 +158,11 @@ export const CASES: Case[] = [
         blurb: "Stochastic, multimodal; a per-generation symmetric eigendecomposition. No ndarray (no eigensolver); Vec works via a hand-rolled cyclic-Jacobi solver.",
     },
     {
+        solver: "trf",
+        problem: "denselsq",
+        blurb: "Dense linear least squares with analytic Jacobians. Compares four pure-Rust backends and two LAPACK configurations.",
+    },
+    {
         solver: "lm",
         problem: "sparselsq",
         blurb: "Sparse least-squares: damped normal equations with a sparse JᵀJ and sparse Cholesky. Only nalgebra and faer carry sparse matrices, so Vec/ndarray are out.",
@@ -149,7 +179,7 @@ export const CASES: Case[] = [
  * data. */
 export function backendsFor(solver: Solver, problem: string): Backend[] {
     return BACKEND_ORDER.filter((b) =>
-        BACKEND_BENCHMARKS.results.some(
+        backendBenchmarksFor(solver).results.some(
             (r) =>
                 r.solver === solver && r.problem === problem && r.backend === b,
         ),
@@ -161,16 +191,19 @@ export const BACKEND_LABELS: Record<Backend, string> = {
     nalgebra: "nalgebra",
     ndarray: "ndarray",
     faer: "faer",
+    "nalgebra-lapack": "nalgebra-lapack",
+    "ndarray-blas": "ndarray-blas",
 };
 
 /** Line and legend colors per backend: mid-tone hues legible on both light and
- * dark backgrounds (indigo, sky, amber, and rose). Shared by the chart lines
- * and the legend so they never drift. */
+ * dark backgrounds. Shared by the chart lines and labels. */
 export const BACKEND_COLORS: Record<Backend, string> = {
     vec: "#6366f1",
     nalgebra: "#0ea5e9",
     ndarray: "#f59e0b",
     faer: "#f43f5e",
+    "nalgebra-lapack": "#0d9488",
+    "ndarray-blas": "#a855f7",
 };
 
 /** Format a nanosecond duration with an appropriate unit. */

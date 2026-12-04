@@ -6,7 +6,7 @@ description: 'Choose a Basin linear-algebra backend using measured solve times f
 
 <script setup lang="ts">
     import BackendFigure from "#lib/benchmarks/BackendFigure.vue";
-    import { BACKEND_BENCHMARKS as data } from "#lib/data/benchmarks.ts";
+    import { BACKEND_BENCHMARKS as data, TRF_BACKEND_BENCHMARKS as trf } from "#lib/data/benchmarks.ts";
 </script>
 
 # Backends
@@ -20,10 +20,9 @@ factorizations. Read the spread between backends within each figure. Different
 figures use different algorithms and problems, so their times do not compare
 solver quality.
 
-These results were measured on {{ data.generatedAt }}. Absent lines describe the
-coverage of this saved run, rather than the current capabilities of a backend.
-The API documentation records each solver's supported parameter and matrix
-types.
+The Trust Region Reflective comparison gives its measurement date below. The
+other results were measured on {{ data.generatedAt }}. The API documentation
+lists the supported parameter and matrix types for each solver.
 
 ## Vector methods
 
@@ -105,6 +104,20 @@ has a smaller effect on solve time.
 
 This is an unconstrained test of SLSQP's optimization path. It does not measure
 the cost of evaluating or enforcing constraints.
+
+### Trust Region Reflective
+
+TRF solves a dense linear least-squares problem in `f64`, with 16 residuals
+per parameter, an analytic Jacobian, and a known solution. Each run starts
+at zero and must meet the same accuracy targets for the parameters and
+residuals. Basin's solver runs serially. The two LAPACK configurations
+delegate the factorization to OpenBLAS when the model meets the backend's
+size threshold. Both use their small-model fallback at two parameters.
+
+<BackendFigure solver="trf" problem="denselsq" />
+
+Measured on {{ trf.generatedAt }} using an {{ trf.env.cpu }}. OpenBLAS
+thread settings for this run were <code>{{ trf.env.openBlasThreadSettings }}</code>.
 
 ## Sparse least squares
 

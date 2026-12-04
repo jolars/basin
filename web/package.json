@@ -23,7 +23,7 @@
         "format:check": "biome check --linter-enabled=false . && prettier --check \"**/*.vue\"",
         "lint": "biome lint .",
         "check:snippets": "tsx scripts/check-snippets.ts",
-        "collect:benchmarks": "tsx scripts/collect-benchmarks.ts",
+        "collect:benchmarks": "node --import tsx scripts/collect-benchmarks.ts",
         "collect:competitors": "tsx scripts/collect-competitors.ts"
     },
     "devDependencies": {
