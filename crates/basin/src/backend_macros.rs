@@ -126,6 +126,25 @@ macro_rules! nalgebra_versions {
 pub(crate) use nalgebra_versions;
 
 #[cfg(feature = "ndarray_all")]
+macro_rules! ndarray_version {
+    ($version:ident, $backend:path, $blas_feature:literal, $ndarray:ident, $body:tt) => {
+        mod $version {
+            use $backend as $ndarray;
+            #[allow(unused_macros)]
+            macro_rules! if_ndarray_blas {
+                ($item:item) => {
+                    #[cfg(feature = $blas_feature)]
+                    $item
+                };
+            }
+            $crate::backend_macros::items!($body);
+        }
+    };
+}
+#[cfg(feature = "ndarray_all")]
+pub(crate) use ndarray_version;
+
+#[cfg(feature = "ndarray_all")]
 macro_rules! ndarray_versions {
     ($module:ident($ndarray:ident); $($body:item)*) => {
         mod $module {
@@ -135,20 +154,17 @@ macro_rules! ndarray_versions {
     };
     ($ndarray:ident, $body:tt) => {
         #[cfg(feature = "ndarray_v0_15")]
-        mod v0_15 {
-            use ::ndarray_0_15 as $ndarray;
-            $crate::backend_macros::items!($body);
-        }
+        $crate::backend_macros::ndarray_version!(
+            v0_15, ::ndarray_0_15, "ndarray_v0_15-blas", $ndarray, $body
+        );
         #[cfg(feature = "ndarray_v0_16")]
-        mod v0_16 {
-            use ::ndarray_0_16 as $ndarray;
-            $crate::backend_macros::items!($body);
-        }
+        $crate::backend_macros::ndarray_version!(
+            v0_16, ::ndarray_0_16, "ndarray_v0_16-blas", $ndarray, $body
+        );
         #[cfg(feature = "ndarray_v0_17")]
-        mod v0_17 {
-            use ::ndarray as $ndarray;
-            $crate::backend_macros::items!($body);
-        }
+        $crate::backend_macros::ndarray_version!(
+            v0_17, ::ndarray, "ndarray_v0_17-blas", $ndarray, $body
+        );
     };
 }
 #[cfg(feature = "ndarray_all")]

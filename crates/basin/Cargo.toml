@@ -87,9 +87,9 @@ ndarray_v0_17 = ["ndarray_all", "dep:ndarray"]
 ndarray-blas = ["ndarray_v0_17-blas"]
 # Deprecated compatibility spelling; use `ndarray-blas`.
 ndarray_latest-blas = ["ndarray-blas"]
-ndarray_v0_15-blas = ["ndarray_v0_15", "ndarray_0_15/blas"]
-ndarray_v0_16-blas = ["ndarray_v0_16", "ndarray_0_16/blas"]
-ndarray_v0_17-blas = ["ndarray_v0_17", "ndarray/blas"]
+ndarray_v0_15-blas = ["ndarray_v0_15", "ndarray_0_15/blas", "dep:lapack"]
+ndarray_v0_16-blas = ["ndarray_v0_16", "ndarray_0_16/blas", "dep:lapack"]
+ndarray_v0_17-blas = ["ndarray_v0_17", "ndarray/blas", "dep:lapack"]
 faer = ["faer_v0_24"]
 # Deprecated compatibility spelling; use `faer`.
 faer_latest = ["faer"]

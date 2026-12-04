@@ -387,6 +387,9 @@ pub(crate) mod dense_svd;
     feature = "nalgebra_v0_33-lapack",
     feature = "nalgebra_v0_34-lapack",
     feature = "nalgebra_v0_35-lapack",
+    feature = "ndarray_v0_15-blas",
+    feature = "ndarray_v0_16-blas",
+    feature = "ndarray_v0_17-blas",
 ))]
 mod lapack_svd;
 mod linalg;

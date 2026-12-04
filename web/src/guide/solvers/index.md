@@ -22,6 +22,10 @@ returned point on your own problem.
 
 ## Constraints and derivatives
 
+For ndarray fits, trust-region reflective can use LAPACK SVD with
+`ndarray-blas` and a linked LP64 BLAS/LAPACK provider.
+[TrustRegionReflective API reference](https://docs.rs/basin/latest/basin/solver/trust_region_reflective/struct.TrustRegionReflective.html)
+
 Choose a solver that handles every constraint block your problem declares. Box
 bounds, linear constraints, and nonlinear constraints are different
 capabilities. An unconstrained solver ignores constraint declarations.

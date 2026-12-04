@@ -734,6 +734,34 @@ impl<F: Scalar> super::MatrixIndex<F> for Array2<F> {
     fn matrix_entry(&self, row: usize, col: usize) -> F {
         self[(row, col)]
     }
+
+    if_ndarray_blas! {
+        fn thin_svd_kernel() -> Option<super::dense_svd::ThinSvdKernel<F>> {
+            use super::dense_svd::ThinSvdKernel;
+            use std::any::Any;
+
+            let f32_kernel: ThinSvdKernel<f32> = thin_svd::<f32>;
+            let f64_kernel: ThinSvdKernel<f64> = thin_svd::<f64>;
+            let kernels: [&dyn Any; 2] = [&f32_kernel, &f64_kernel];
+            kernels.into_iter().find_map(|kernel| {
+                kernel.downcast_ref::<ThinSvdKernel<F>>().copied()
+            })
+        }
+    }
+}
+
+if_ndarray_blas! {
+    fn thin_svd<F: super::lapack_svd::Gesdd>(
+        rows: usize,
+        cols: usize,
+        matrix: &[F],
+    ) -> Option<super::dense_svd::DenseSvd<F>> {
+        // Keep the portable SVD for small models that cannot amortize LAPACK setup.
+        if cols < 8 || (cols < 16 && rows / cols < 6) {
+            return None;
+        }
+        super::lapack_svd::factor(rows, cols, matrix)
+    }
 }
 
 impl<F: Scalar> super::DenseMatrixFromFn<F> for Array1<F> {

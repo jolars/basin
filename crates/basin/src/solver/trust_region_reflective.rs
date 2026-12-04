@@ -52,6 +52,9 @@ use step::{Model, interior, number, update_radius};
 /// With the corresponding `nalgebra_v0_XX-lapack` feature, Basin first tries
 /// LAPACK's economy-size SVD when the augmented matrix has at least 32
 /// columns and at least five rows per column.
+/// With the corresponding `ndarray_v0_XX-blas` feature, Basin first tries
+/// LAPACK's economy-size SVD for augmented matrices with at least 16 columns,
+/// or at least eight columns and six rows per column.
 /// On the portable path, augmented matrices with at least twelve free columns
 /// and four rows per column first try Householder QR. The reflectors transform
 /// the augmented residual, and a one-sided Jacobi SVD factors the triangular
@@ -153,6 +156,9 @@ use step::{Model, interior, number, update_radius};
 /// All use [`MatrixIndex`] to read the Jacobian. Faer's thin SVD is available
 /// under each supported faer version feature. The default `Vec` path uses
 /// the portable factorization without optional features.
+/// For ndarray, `ndarray-blas` enables LAPACK SVD for the current supported
+/// release. The versioned BLAS features enable it for their respective
+/// releases and require a linked LP64 BLAS/LAPACK provider.
 /// Sparse Jacobians are not supported. Custom dense types can implement
 /// `MatrixIndex`, `VectorIndex`, and `VectorLen`.
 /// Robust objectives additionally require [`ScaleRowsInPlace`] on custom

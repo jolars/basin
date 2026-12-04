@@ -570,8 +570,9 @@ epsilon:
   - [x] **`nalgebra-lapack`.** Benchmarked economy-size LAPACK `xGESDD` and
     enabled it for augmented models with at least 32 free coordinates and
     at least five rows per column.
-  - [ ] **ndarray.** Evaluate an opt-in LAPACK SVD alongside the portable path
-    used by `ndarray` and `ndarray-blas`.
+  - [x] **ndarray.** Benchmarked economy-size LAPACK `xGESDD` and enabled it
+    with the matching BLAS feature for augmented models with at least 16
+    columns, or at least eight columns and six rows per column.
   - [x] **faer.** Benchmarked `Mat::thin_svd` and enabled it for augmented
     models with at least four free coordinates.
 - [x] **Benchmark QR compression for tall dense TRF models.** The portable

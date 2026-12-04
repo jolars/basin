@@ -113,7 +113,12 @@ Native arrays use `[F; N]` parameters and `[F; M]` residuals with an analytic
 Both `f32` and `f64` work without optional backend features.
 
 The solver uses a backend's thin SVD where available and a portable
-factorization otherwise. Sparse Jacobians are unsupported. Use
+factorization otherwise. With `ndarray-blas` or the matching versioned BLAS
+feature, it tries LAPACK SVD when the augmented model has at least 16 free
+coordinates, or at least eight free coordinates and six rows per column.
+This path needs a linked LP64 BLAS/LAPACK provider.
+
+Sparse Jacobians are unsupported. Use
 `Executor::run_with_solver` to retain the solver and inspect native convergence
 diagnostics, including whether an all-fixed problem caused termination.
 

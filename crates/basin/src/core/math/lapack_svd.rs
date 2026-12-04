@@ -34,8 +34,7 @@ pub(super) fn factor<F: Gesdd>(
     cols: usize,
     matrix: &[F],
 ) -> Option<DenseSvd<F>> {
-    // Restrict LAPACK to the tall, larger models where setup paid off.
-    if cols < 32 || rows / cols < 5 || matrix.len() != rows.checked_mul(cols)? {
+    if cols == 0 || rows < cols || matrix.len() != rows.checked_mul(cols)? {
         return None;
     }
 
@@ -107,9 +106,7 @@ pub(super) fn factor<F: Gesdd>(
 mod tests {
     use super::*;
 
-    fn check_trust_step<F: Gesdd>() {
-        let rows = 160;
-        let cols = 32;
+    fn check_trust_step<F: Gesdd>(rows: usize, cols: usize) {
         let half = F::from_f64(0.5).unwrap();
         let one = F::one();
         for deficient in [false, true] {
@@ -156,7 +153,9 @@ mod tests {
 
     #[test]
     fn thin_svd_recovers_full_rank_and_minimum_norm_steps() {
-        check_trust_step::<f32>();
-        check_trust_step::<f64>();
+        for (rows, cols) in [(32, 16), (48, 8), (160, 32)] {
+            check_trust_step::<f32>(rows, cols);
+            check_trust_step::<f64>(rows, cols);
+        }
     }
 }

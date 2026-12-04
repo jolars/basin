@@ -1559,9 +1559,28 @@ nalgebra_checks!(nalgebra_0_35, nalgebra, nalgebra_sparse);
 
 #[cfg(feature = "ndarray_all")]
 macro_rules! ndarray_checks {
-    ($module:ident, $dependency:ident) => {
+    ($module:ident, $dependency:ident, $blas_feature:literal) => {
         mod $module {
             use $dependency as backend;
+            #[test]
+            fn trf_lapack_is_version_specific() {
+                fn check<F: basin::Scalar>() {
+                    use basin::MatrixIndex;
+
+                    let kernel = backend::Array2::<F>::thin_svd_kernel();
+                    assert_eq!(kernel.is_some(), cfg!(feature = $blas_feature));
+                    if let Some(factor) = kernel {
+                        assert!(factor(48, 7, &[F::one(); 48 * 7]).is_none());
+                        assert!(factor(40, 8, &[F::one(); 40 * 8]).is_none());
+                        assert!(factor(48, 8, &[F::one(); 48 * 8]).is_some());
+                        assert!(factor(32, 16, &[F::one(); 32 * 16]).is_some());
+                    }
+                }
+
+                check::<f32>();
+                check::<f64>();
+            }
+
             #[test]
             fn f32_dense_and_solvers() {
                 dense_checks!(
@@ -1600,11 +1619,11 @@ macro_rules! ndarray_checks {
 }
 
 #[cfg(feature = "ndarray_v0_15")]
-ndarray_checks!(ndarray_0_15, ndarray_0_15);
+ndarray_checks!(ndarray_0_15, ndarray_0_15, "ndarray_v0_15-blas");
 #[cfg(feature = "ndarray_v0_16")]
-ndarray_checks!(ndarray_0_16, ndarray_0_16);
+ndarray_checks!(ndarray_0_16, ndarray_0_16, "ndarray_v0_16-blas");
 #[cfg(feature = "ndarray_v0_17")]
-ndarray_checks!(ndarray_0_17, ndarray);
+ndarray_checks!(ndarray_0_17, ndarray, "ndarray_v0_17-blas");
 
 #[cfg(feature = "faer_all")]
 macro_rules! faer_checks {

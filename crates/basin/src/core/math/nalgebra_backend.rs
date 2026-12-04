@@ -1292,8 +1292,12 @@ if_nalgebra_lapack! {
         cols: usize,
         matrix: &[F],
     ) -> Option<DenseSvd<F>> {
-        super::lapack_svd::factor(rows, cols, matrix)
-            .or_else(|| thin_svd_nalgebra(rows, cols, matrix))
+        if cols >= 32 && rows / cols >= 5 {
+            if let Some(svd) = super::lapack_svd::factor(rows, cols, matrix) {
+                return Some(svd);
+            }
+        }
+        thin_svd_nalgebra(rows, cols, matrix)
     }
 }
 
