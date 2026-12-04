@@ -222,8 +222,8 @@ fn main() {
 ```
 
 An endpoint root is a successful zero-iteration result. Reversed or same-sign
-brackets, non-finite values, and callback errors are distinct `BrentRootError`
-variants; reaching the iteration limit is a clean `RootResult` with
+brackets, non-finite values, and callback errors are distinct `RootError`
+variants. Reaching the iteration limit is a clean `RootResult` with
 `RootTerminationReason::MaxIter`.
 
 ## L-BFGS and L-BFGS-B

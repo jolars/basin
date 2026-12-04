@@ -284,12 +284,9 @@ whether to adopt the conditional changes below.
   wrapper and a borrowed history as integration fixtures. See the [history
   test](crates/basin/tests/starter_observers.rs) and [EGObox stopping
   adapter](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L499-L568).
-- [ ] **Unify root-finding errors.** Brent alone returns `BrentRootError`, which
-  duplicates four variants of `RootError`. Return the common error type and
-  decide whether to keep the old name as a deprecated alias. Check matching
-  on typed callback errors and invalid brackets. See
-  [Brent](crates/basin/src/root/brent.rs) and
-  [RootError](crates/basin/src/root/error.rs).
+- [x] **Unify root-finding errors.** `BrentRoot::solve` returns `RootError`
+  and preserves typed callback errors and invalid bracket details. See the
+  [migration guide](web/src/guide/migrating-to-v4/index.md#root-finding-errors).
 - [ ] **Name tolerance setters after their tests.** LM and Gauss–Newton use
   `with_absolute_gradient_tolerance` for the infinity norm, while the shared
   setter with that name uses the Euclidean norm. LM's

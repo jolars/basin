@@ -93,10 +93,10 @@ Check `converged()` or `reason()` before treating the estimate as a solution.
 
 ### Handle typed errors
 
-Brent returns `BrentRootError<E, F>`, where `E` is the callback's error type.
+Brent returns the shared `RootError<E, F>`, where `E` is the callback's error
+type.
 Its variants distinguish an invalid interval, a missing sign change, a
 non-finite function value, and an application error preserved in `Evaluation`.
-The other root solvers use `RootError<E, F>`.
 
 ## Implementation
 

@@ -1,6 +1,6 @@
-use std::fmt;
-
 use crate::core::math::Scalar;
+
+use super::RootError;
 
 /// Why a root-finding run stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,83 +116,6 @@ impl<F: Scalar> RootResult<F> {
     }
 }
 
-/// Failure to initialize or evaluate a Brent root-finding run.
-#[derive(Debug, PartialEq)]
-#[non_exhaustive]
-pub enum BrentRootError<E, F = f64> {
-    /// The callback returned an application error.
-    Evaluation(E),
-    /// The interval is non-finite, empty, or reversed.
-    InvalidInterval {
-        /// Supplied lower endpoint.
-        lower: F,
-        /// Supplied upper endpoint.
-        upper: F,
-    },
-    /// The finite endpoint values have the same nonzero sign.
-    NotBracketed {
-        /// Supplied lower endpoint.
-        lower: F,
-        /// Supplied upper endpoint.
-        upper: F,
-        /// Function value at `lower`.
-        f_lower: F,
-        /// Function value at `upper`.
-        f_upper: F,
-    },
-    /// The callback returned `NaN` or infinity.
-    NonFiniteValue {
-        /// Point that was evaluated.
-        x: F,
-        /// Non-finite value returned at `x`.
-        value: F,
-    },
-}
-
-impl<E, F> fmt::Display for BrentRootError<E, F>
-where
-    E: fmt::Display,
-    F: fmt::Debug,
-{
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Evaluation(error) => {
-                write!(formatter, "root function failed: {error}")
-            }
-            Self::InvalidInterval { lower, upper } => write!(
-                formatter,
-                "root interval must be finite and ordered, got [{lower:?}, {upper:?}]"
-            ),
-            Self::NotBracketed {
-                lower,
-                upper,
-                f_lower,
-                f_upper,
-            } => write!(
-                formatter,
-                "root is not bracketed on [{lower:?}, {upper:?}]: endpoint values are {f_lower:?} and {f_upper:?}"
-            ),
-            Self::NonFiniteValue { x, value } => write!(
-                formatter,
-                "root function returned non-finite value {value:?} at {x:?}"
-            ),
-        }
-    }
-}
-
-impl<E, F> std::error::Error for BrentRootError<E, F>
-where
-    E: std::error::Error + 'static,
-    F: fmt::Debug + 'static,
-{
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Evaluation(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
 /// Brent's bracketed method for a scalar equation `f(x) = 0`.
 ///
 /// Each step chooses between bisection, the secant method, and inverse
@@ -205,14 +128,14 @@ where
 /// therefore passed to [`new`](Self::new), rather than represented as
 /// [`BoxBounds`](crate::BoxBounds). Clean iteration-limit exits
 /// return a [`RootResult`]; invalid brackets, non-finite values, and callback
-/// failures return [`BrentRootError`].
+/// failures return [`RootError`].
 ///
 /// # Function contract
 ///
 /// The callback must be a deterministic scalar function that is continuous on
 /// the interval. Its values at the endpoints must be finite and have opposite
 /// signs, unless an endpoint is exactly zero. Errors returned by the callback
-/// are preserved in [`BrentRootError::Evaluation`].
+/// are preserved in [`RootError::Evaluation`].
 ///
 /// # Backends
 ///
@@ -297,7 +220,7 @@ impl<F: Scalar> BrentRoot<F> {
     pub fn solve<Function, E>(
         &self,
         mut function: Function,
-    ) -> Result<RootResult<F>, BrentRootError<E, F>>
+    ) -> Result<RootResult<F>, RootError<E, F>>
     where
         Function: FnMut(F) -> Result<F, E>,
     {
@@ -306,7 +229,7 @@ impl<F: Scalar> BrentRoot<F> {
             || self.lower >= self.upper
             || !(self.upper - self.lower).is_finite()
         {
-            return Err(BrentRootError::InvalidInterval {
+            return Err(RootError::InvalidInterval {
                 lower: self.lower,
                 upper: self.upper,
             });
@@ -314,9 +237,9 @@ impl<F: Scalar> BrentRoot<F> {
 
         let mut function_evals = 1;
         let mut a = self.lower;
-        let mut fa = function(a).map_err(BrentRootError::Evaluation)?;
+        let mut fa = function(a).map_err(RootError::Evaluation)?;
         if !fa.is_finite() {
-            return Err(BrentRootError::NonFiniteValue { x: a, value: fa });
+            return Err(RootError::NonFiniteValue { x: a, value: fa });
         }
         if fa == F::zero() {
             return Ok(RootResult::new(
@@ -330,9 +253,9 @@ impl<F: Scalar> BrentRoot<F> {
 
         function_evals += 1;
         let mut b = self.upper;
-        let mut fb = function(b).map_err(BrentRootError::Evaluation)?;
+        let mut fb = function(b).map_err(RootError::Evaluation)?;
         if !fb.is_finite() {
-            return Err(BrentRootError::NonFiniteValue { x: b, value: fb });
+            return Err(RootError::NonFiniteValue { x: b, value: fb });
         }
         if fb == F::zero() {
             return Ok(RootResult::new(
@@ -344,7 +267,7 @@ impl<F: Scalar> BrentRoot<F> {
             ));
         }
         if same_nonzero_sign(fa, fb) {
-            return Err(BrentRootError::NotBracketed {
+            return Err(RootError::NotBracketed {
                 lower: self.lower,
                 upper: self.upper,
                 f_lower: fa,
@@ -426,9 +349,9 @@ impl<F: Scalar> BrentRoot<F> {
                 b - tolerance
             };
             function_evals += 1;
-            fb = function(b).map_err(BrentRootError::Evaluation)?;
+            fb = function(b).map_err(RootError::Evaluation)?;
             if !fb.is_finite() {
-                return Err(BrentRootError::NonFiniteValue { x: b, value: fb });
+                return Err(RootError::NonFiniteValue { x: b, value: fb });
             }
             if fb == F::zero() {
                 return Ok(RootResult::new(

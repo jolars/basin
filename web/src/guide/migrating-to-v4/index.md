@@ -1,5 +1,15 @@
 # Migrating to Basin 4.0
 
+## Root-finding errors
+
+`BrentRoot::solve` now returns `Result<RootResult<F>, RootError<E, F>>`, the
+same result type as the other scalar root solvers. Replace imports, type
+annotations, and match patterns that use `BrentRootError` with `RootError`.
+The corresponding variants keep their fields, and `RootError::Evaluation(error)`
+holds the original callback error. Use a wildcard arm for other variants when
+matching the non-exhaustive `RootError`. Formatted error messages now use
+`RootError`'s wording.
+
 ## L-BFGS and L-BFGS-B construction
 
 **`Lbfgs::new()` now selects unconstrained L-BFGS and ignores declared box

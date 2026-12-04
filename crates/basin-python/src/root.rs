@@ -1,4 +1,4 @@
-use basin::{BrentRoot, BrentRootError};
+use basin::{BrentRoot, RootError};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
@@ -45,7 +45,7 @@ pub(crate) fn root_scalar(
         let result =
             solver.solve(|x| function.scalar(x)).map_err(
                 |error| match error {
-                    BrentRootError::Evaluation(error) => error,
+                    RootError::Evaluation(error) => error,
                     _ => PyValueError::new_err(error.to_string()),
                 },
             )?;

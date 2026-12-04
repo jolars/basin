@@ -17,7 +17,7 @@
 //!
 //! Results keep the signed value, final bracket, termination reason, and
 //! evaluation counts. An iteration limit is a clean result, while invalid
-//! inputs and application errors return typed errors. Each stage starts fresh
+//! inputs and application errors return [`RootError`]. Each stage starts fresh
 //! and counts its own work, including reevaluating bracket endpoints.
 
 /// Bisection for a bracketed scalar root.
@@ -26,7 +26,7 @@ pub mod bisection;
 pub mod brent;
 
 mod common;
-/// Errors shared by bisection, secant, Newton, Halley, and TOMS 748.
+/// Errors shared by all scalar root solvers.
 pub mod error;
 /// Safeguarded Halley iteration.
 pub mod halley;
@@ -38,7 +38,7 @@ pub mod secant;
 pub mod toms748;
 
 pub use bisection::BisectionRoot;
-pub use brent::{BrentRoot, BrentRootError, RootResult, RootTerminationReason};
+pub use brent::{BrentRoot, RootResult, RootTerminationReason};
 pub use error::RootError;
 pub use halley::HalleyRoot;
 pub use newton::NewtonRoot;

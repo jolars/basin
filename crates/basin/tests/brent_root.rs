@@ -1,6 +1,7 @@
 use std::convert::Infallible;
+use std::error::Error;
 
-use basin::{BrentRoot, BrentRootError, RootTerminationReason};
+use basin::{BrentRoot, RootError, RootTerminationReason};
 
 #[test]
 fn finds_an_interior_root() {
@@ -54,7 +55,7 @@ fn rejects_an_invalid_interval_before_evaluation() {
 
     assert!(matches!(
         error,
-        BrentRootError::InvalidInterval {
+        RootError::InvalidInterval {
             lower: 2.0,
             upper: 1.0
         }
@@ -68,7 +69,7 @@ fn rejects_an_interval_whose_width_overflows() {
         .solve(Ok::<_, Infallible>)
         .unwrap_err();
 
-    assert!(matches!(error, BrentRootError::InvalidInterval { .. }));
+    assert!(matches!(error, RootError::InvalidInterval { .. }));
 }
 
 #[test]
@@ -79,10 +80,11 @@ fn rejects_same_sign_endpoints_without_multiplying_them() {
 
     assert!(matches!(
         error,
-        BrentRootError::NotBracketed {
+        RootError::NotBracketed {
             lower: -1.0,
             upper: 1.0,
-            ..
+            f_lower: 1.0e200,
+            f_upper: 1.0e200,
         }
     ));
 }
@@ -95,7 +97,7 @@ fn rejects_non_finite_function_values() {
 
     assert!(matches!(
         error,
-        BrentRootError::NonFiniteValue { x: -1.0, value } if value.is_nan()
+        RootError::NonFiniteValue { x: -1.0, value } if value.is_nan()
     ));
 }
 
@@ -116,7 +118,11 @@ fn preserves_typed_evaluation_errors() {
         .solve(|_| Err::<f64, _>(EvaluationError))
         .unwrap_err();
 
-    assert!(matches!(error, BrentRootError::Evaluation(EvaluationError)));
+    assert!(matches!(error, RootError::Evaluation(EvaluationError)));
+    assert_eq!(
+        error.source().unwrap().downcast_ref::<EvaluationError>(),
+        Some(&EvaluationError)
+    );
 }
 
 #[test]

@@ -156,10 +156,9 @@
 //! so the happy path stays zero-cost.
 //!
 //! The direct scalar [`root`] APIs follow the same typed-error principle without
-//! using optimization state: callback failures are wrapped in
-//! [`BrentRootError::Evaluation`] or [`RootError::Evaluation`], structural
-//! bracket failures have distinct variants, and an iteration-limit exit is a
-//! clean [`RootResult`].
+//! using optimization state. [`RootError::Evaluation`] wraps callback failures,
+//! distinct variants report structural bracket failures, and an iteration-limit
+//! exit is a clean [`RootResult`].
 //!
 //! The [`problem`](crate::core::problem) module docs carry the per-trait detail.
 //!
@@ -422,8 +421,8 @@ pub use crate::line_search::{
     MoreThuente, ProjectedArmijo, Wolfe,
 };
 pub use crate::root::{
-    BisectionRoot, BrentRoot, BrentRootError, HalleyRoot, NewtonRoot,
-    RootError, RootResult, RootTerminationReason, SecantRoot, Toms748Root,
+    BisectionRoot, BrentRoot, HalleyRoot, NewtonRoot, RootError, RootResult,
+    RootTerminationReason, SecantRoot, Toms748Root,
 };
 pub use crate::solver::Bfgs;
 pub use crate::solver::lbfgs::{Lbfgs, Lbfgsb};
