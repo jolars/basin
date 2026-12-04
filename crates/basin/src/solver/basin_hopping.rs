@@ -206,7 +206,7 @@ fn accept_guard(new_success: bool, incumbent_success: bool) -> bool {
 ///
 /// [`init`](Solver::init) performs one initial local minimization of the
 /// starting point, so the first hop perturbs an already-relaxed iterate.
-/// The global best is tracked by the framework ([`State::update_best`]); the
+/// The global best is tracked by the framework ([`State::publish_selection`]); the
 /// solver only maintains the Metropolis *current* iterate.
 ///
 /// # Termination

@@ -112,12 +112,12 @@ impl<'a, V, F: Scalar> SelectedRef<'a, V, F> {
     }
 }
 
-/// Reason a publication changed the selected point.
+/// Why a state published a new selected record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SelectionChange {
-    /// The first eligible objective or a strict improvement.
-    ObjectiveImproved,
+    /// The first eligible objective incumbent or a strict improvement.
+    NewObjectiveBest,
     /// A point explicitly selected by the solver's policy.
     SolverSelected,
 }
@@ -159,32 +159,28 @@ pub trait State {
     /// Some constructors supply it immediately, while an empty population
     /// such as [`PopulationProgress::empty`] must first be initialized.
     fn param(&self) -> &Self::Param;
-    /// Refresh the incumbent using this state's selection rule. Most
-    /// states retain strict objective improvements; population states can
-    /// also consider exposed samples, and constrained states can mirror
-    /// the solver's selected incumbent.
+    /// Publish a new [`selected_record`](Self::selected_record) and return its reason.
     ///
-    /// Called by the [`Executor`](crate::core::executor::Executor) after
-    /// every successful
-    /// [`Solver::init`](crate::core::solver::Solver::init) /
-    /// [`Solver::next_iter`](crate::core::solver::Solver::next_iter),
-    /// once the state's counters have been mirrored. Solvers do not
-    /// call this directly.
-    fn update_best(&mut self);
+    /// Return [`SelectionChange::NewObjectiveBest`] for the first eligible
+    /// objective incumbent or a strict improvement. Return
+    /// [`SelectionChange::SolverSelected`] when the solver's selection policy
+    /// chooses the point, such as when it prioritizes constraint feasibility.
+    /// Return `None` if the selection stays the same or the state has no
+    /// selection to publish.
+    ///
+    /// The executor calls this after each successful initialization or step,
+    /// including partial steps and clean stops. Counts and completed iteration
+    /// bookkeeping are available when this hook runs. The executor uses the
+    /// returned reason to notify observers and checkpoint sinks.
+    fn publish_selection(&mut self) -> Option<SelectionChange>;
 
-    /// Publish any new selection and report why it changed.
-    fn publish_selection(&mut self) -> Option<SelectionChange> {
-        self.update_best();
-        None
-    }
-    /// Reset the best-so-far slots to their pre-init defaults
-    /// (`best_cost = +∞`, all best counters zero).
+    /// Clear the selected record and any pending selection for a fresh run.
     ///
     /// Called by fresh [`Executor`](crate::Executor) and
     /// [`run_loop_with_control`](crate::core::executor::run_loop_with_control) paths at run entry so a
     /// reused state tracks per-run best. Checkpoint continuation preserves
     /// the saved selection history.
-    fn reset_best(&mut self);
+    fn reset_selection(&mut self);
 }
 
 /// States that carry a gradient at the current [`param`](State::param).

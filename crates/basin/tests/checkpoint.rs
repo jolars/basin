@@ -47,9 +47,11 @@ impl State for TestState {
         &self.param
     }
 
-    fn update_best(&mut self) {}
+    fn publish_selection(&mut self) -> Option<basin::SelectionChange> {
+        None
+    }
 
-    fn reset_best(&mut self) {}
+    fn reset_selection(&mut self) {}
 }
 
 impl CountsMirror for TestState {

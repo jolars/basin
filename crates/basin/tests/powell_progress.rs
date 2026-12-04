@@ -84,7 +84,7 @@ macro_rules! lifecycle {
                 counts.hessian_product_evals = 13;
                 state.replace(vec![2.0; 2], 12.0);
                 state.mirror(&counts);
-                state.update_best();
+                state.publish_selection();
                 assert_eq!(state.cost_evals(), 2);
                 assert_eq!(state.counts(), &counts);
                 assert_eq!(state.best_counts(), Some(&counts));
@@ -94,7 +94,7 @@ macro_rules! lifecycle {
                 );
                 state.increment_iter();
                 state.mirror(&EvalCounts::default());
-                state.update_best();
+                state.publish_selection();
                 assert_eq!(state.best_counts(), Some(&counts));
                 assert_eq!(state.selected_record().unwrap().iter, 0);
             }

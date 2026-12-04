@@ -175,7 +175,7 @@ fn explicit_selection_stamps_once_and_keeps_its_own_record() {
     first.hessian_evals = 5;
     first.hessian_product_evals = 6;
     state.mirror(&first);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(
         state.best(),
         Some((
@@ -201,7 +201,7 @@ fn explicit_selection_stamps_once_and_keeps_its_own_record() {
     let mut second = first;
     second.cost_evals = 7;
     state.mirror(&second);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(
         state.current(),
         Some((
@@ -230,8 +230,8 @@ fn explicit_selection_stamps_once_and_keeps_its_own_record() {
         counts.cost_evals = 8;
         counts
     });
-    state.update_best();
-    state.update_best();
+    state.publish_selection();
+    state.publish_selection();
     assert_eq!(
         state.best(),
         Some((

@@ -34,9 +34,6 @@ struct MultiStartState {
     costs: Vec<f64>,
     iter: u64,
     cost_evals: u64,
-    best_cost: f64,
-    best_iter: u64,
-    best_cost_evals: u64,
 }
 
 impl MultiStartState {
@@ -47,9 +44,6 @@ impl MultiStartState {
             costs: vec![f64::INFINITY; n],
             iter: 0,
             cost_evals: 0,
-            best_cost: f64::INFINITY,
-            best_iter: 0,
-            best_cost_evals: 0,
         }
     }
 }
@@ -76,19 +70,10 @@ impl State for MultiStartState {
             basin::CurrentRef::new(&self.iterates[0], Some(self.costs[0]), None)
         })
     }
-    fn update_best(&mut self) {
-        let curr = self.costs[0];
-        if curr < self.best_cost {
-            self.best_cost = curr;
-            self.best_iter = self.iter;
-            self.best_cost_evals = self.cost_evals;
-        }
+    fn publish_selection(&mut self) -> Option<basin::SelectionChange> {
+        None
     }
-    fn reset_best(&mut self) {
-        self.best_cost = f64::INFINITY;
-        self.best_iter = 0;
-        self.best_cost_evals = 0;
-    }
+    fn reset_selection(&mut self) {}
 }
 
 impl CountsMirror for MultiStartState {

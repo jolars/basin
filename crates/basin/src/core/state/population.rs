@@ -401,9 +401,6 @@ impl<V: Clone, F: Scalar> State for PopulationProgress<V, F> {
             .or_else(|| self.seed())
             .expect("population has no members")
     }
-    fn update_best(&mut self) {
-        self.publish_selection();
-    }
     fn publish_selection(&mut self) -> Option<crate::SelectionChange> {
         let current = self.current.as_ref()?;
         let index = match current {
@@ -423,9 +420,9 @@ impl<V: Clone, F: Scalar> State for PopulationProgress<V, F> {
             }
         }
         Incumbent::consider(&mut self.best, point, cost, self.iter, self.counts)
-            .then_some(crate::SelectionChange::ObjectiveImproved)
+            .then_some(crate::SelectionChange::NewObjectiveBest)
     }
-    fn reset_best(&mut self) {
+    fn reset_selection(&mut self) {
         self.best = None;
     }
 }

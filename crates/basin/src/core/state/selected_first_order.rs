@@ -133,14 +133,11 @@ impl<V: Clone, F: Scalar> State for SelectedFirstOrderState<V, F> {
     fn param(&self) -> &V {
         self.progress.param()
     }
-    fn update_best(&mut self) {
-        self.publish_selection();
-    }
     fn publish_selection(&mut self) -> Option<crate::SelectionChange> {
         self.progress.publish_selection()
     }
-    fn reset_best(&mut self) {
-        self.progress.reset_best();
+    fn reset_selection(&mut self) {
+        self.progress.reset_selection();
     }
 }
 impl<V: Clone, F: Scalar> CountsMirror for SelectedFirstOrderState<V, F> {

@@ -211,7 +211,7 @@ fn proposal_metadata_uses_publication_counts_and_iteration() {
         counts.cost_evals = 1;
         counts
     });
-    state.update_best();
+    state.publish_selection();
     state.accept_proposal(vec![0.0], 0.0);
     let mut counts = EvalCounts::default();
     counts.cost_evals = 2;
@@ -222,7 +222,7 @@ fn proposal_metadata_uses_publication_counts_and_iteration() {
     counts.hessian_product_evals = 7;
     state.increment_iter();
     state.mirror(&counts);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.last_accepted_iter(), 1);
     assert_eq!(state.best_counts(), Some(&counts));
     assert_eq!(state.selected_record().unwrap().iter, 1);
@@ -233,15 +233,15 @@ fn proposal_metadata_uses_publication_counts_and_iteration() {
         counts.cost_evals = 3;
         counts
     });
-    state.update_best();
-    state.update_best();
+    state.publish_selection();
+    state.publish_selection();
     assert_eq!(state.last_accepted_iter(), 1);
     assert_eq!(state.best_counts(), Some(&counts));
     // Mid-step publication stamps the completed boundary, without adding an iteration.
     state.accept_proposal(vec![-1.0], -1.0);
     counts.cost_evals = 4;
     state.mirror(&counts);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.last_accepted_iter(), 2);
     assert_eq!(state.best_counts(), Some(&counts));
     assert_eq!(state.selected_record().unwrap().iter, 2);

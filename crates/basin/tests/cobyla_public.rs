@@ -573,7 +573,7 @@ fn reused_solver_resizes_scratch_and_keeps_best_snapshot_independent() {
         let mut problem = Problem::new(Sphere(m));
         let mut state = SelectedState::new(vec![1.0; n]);
         assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
-        state.update_best();
+        state.publish_selection();
         let snapshot = state.selected_record().unwrap().param.clone();
         let snapshot_cost = state.selected_record().unwrap().cost.unwrap();
         // Solver callbacks reuse their own parameter buffer. The selected
@@ -588,7 +588,7 @@ fn reused_solver_resizes_scratch_and_keeps_best_snapshot_independent() {
             snapshot_cost
         );
         assert_eq!(state.param().len(), n);
-        state.update_best();
+        state.publish_selection();
         assert_eq!(state.selected_record().unwrap().param, state.param());
         assert_eq!(
             state.selected_record().unwrap().cost.unwrap(),

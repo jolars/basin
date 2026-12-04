@@ -103,7 +103,7 @@ where
     fn observe_selection(&mut self, state: &S, change: crate::SelectionChange) {
         self.line(
             match change {
-                crate::SelectionChange::ObjectiveImproved => {
+                crate::SelectionChange::NewObjectiveBest => {
                     "objective improved"
                 }
                 crate::SelectionChange::SolverSelected => "solver selected",

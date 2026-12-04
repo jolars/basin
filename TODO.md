@@ -222,16 +222,12 @@ whether to adopt the conditional changes below.
   return saved progress and final request counts when a callback declines
   more work. See the [integration
   tests](crates/basin/tests/callback_stops.rs).
-- [ ] **Require one selection publication hook.** The default
-  `publish_selection` calls the required `update_best` and returns `None`. A
-  custom state can publish an improved record and silently miss both
-  `NewBest` and `SelectionChanged` observers. Require
-  `publish_selection() -> Option<SelectionChange>` and retire `update_best`.
-  Document how to report an objective improvement, a solver-selected point,
-  or no change. Test custom-state observers and checkpoint sinks, including
-  publication on initialization and partial steps. See
-  [State](crates/basin/src/core/state.rs) and
-  [Executor](crates/basin/src/core/executor.rs).
+- [x] **Require one selection publication hook.** Custom states implement
+  `publish_selection() -> Option<SelectionChange>` and `reset_selection()`.
+  The [regression test](crates/basin/tests/owned_execution.rs) covers observer
+  and checkpoint notifications from a custom state during initialization and
+  partial and completed steps. See the [migration
+  guide](web/src/guide/migrating-to-v4/index.md#checked-progress-records).
 - [ ] **Use authoritative counts in result getters.** A legal custom
   `CountsMirror` that maps cost to total work can report
   `result.cost_evals() == 3` and `result.counts.cost_evals == 2` for the

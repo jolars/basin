@@ -435,7 +435,7 @@ fn evaluated_initial_stop_publishes_once_and_supports_exact_resume() {
             observed.borrow_mut().push(match event {
                 ObservationEvent::Init => "init",
                 ObservationEvent::SelectionChanged(
-                    SelectionChange::ObjectiveImproved,
+                    SelectionChange::NewObjectiveBest,
                 ) => "selection",
                 ObservationEvent::Final(_) => "final",
                 _ => panic!("unexpected observation: {event:?}"),
@@ -464,7 +464,7 @@ fn evaluated_initial_stop_publishes_once_and_supports_exact_resume() {
     assert_eq!(&*events.borrow(), &["init", "selection", "final"]);
     assert_eq!(
         &*checkpoints.0.borrow(),
-        &[Some(SelectionChange::ObjectiveImproved)]
+        &[Some(SelectionChange::NewObjectiveBest)]
     );
     assert!(stepper.can_checkpoint());
 

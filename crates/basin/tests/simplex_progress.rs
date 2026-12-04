@@ -117,7 +117,7 @@ fn simplex_replacements_preserve_historical_pairs_and_raw_metadata() {
     counts.hessian_evals = 6;
     counts.hessian_product_evals = 7;
     state.mirror(&counts);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.current(), Some((&vec![1.0], 1.0)));
     assert_eq!(state.best_counts(), Some(&counts));
     let vertices_ptr = state.vertices().as_ptr();
@@ -136,7 +136,7 @@ fn simplex_replacements_preserve_historical_pairs_and_raw_metadata() {
         counts.cost_evals = 4;
         counts
     });
-    state.update_best();
+    state.publish_selection();
     coherent(&state);
     assert_eq!(state.current(), Some((&vec![3.0], 9.0)));
     assert_eq!(state.best(), Some((&vec![1.0], 1.0)));
@@ -149,11 +149,11 @@ fn simplex_replacements_preserve_historical_pairs_and_raw_metadata() {
     final_counts.cost_evals = 6;
     state.mirror(&final_counts);
     // This boundary models a clean mid-step stop, with no completed iteration.
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.selected_record().unwrap().iter, 1);
     assert_eq!(state.best_counts(), Some(&final_counts));
     state.increment_iter();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.selected_record().unwrap().iter, 1);
     state.reset();
     assert!(state.best().is_none());
@@ -169,7 +169,7 @@ fn invalid_replacements_preserve_the_complete_previous_state() {
     state
         .replace(vec![vec![1.0], vec![2.0]], vec![1.0, 4.0])
         .unwrap();
-    state.update_best();
+    state.publish_selection();
     let before = state.clone();
     for (vertices, costs) in [
         (vec![], vec![]),
@@ -190,27 +190,27 @@ fn nonfinite_costs_and_ties_have_stable_selection_semantics() {
     state
         .replace(vec![vec![0.0], vec![1.0]], vec![f64::NAN, f64::INFINITY])
         .unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.current().unwrap().1, f64::INFINITY);
     assert!(state.costs()[1].is_nan());
     assert!(state.best().is_none());
     state
         .replace(vec![vec![1.0], vec![-1.0]], vec![1.0, 1.0])
         .unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.best(), Some((&vec![1.0], 1.0)));
     state.increment_iter();
     state
         .replace(vec![vec![-1.0], vec![1.0]], vec![1.0, 1.0])
         .unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.current(), Some((&vec![-1.0], 1.0)));
     assert_eq!(state.best(), Some((&vec![1.0], 1.0)));
     assert_eq!(state.selected_record().unwrap().iter, 0);
     state
         .replace(vec![vec![0.0], vec![1.0]], vec![f64::NEG_INFINITY, 1.0])
         .unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.best(), Some((&vec![0.0], f64::NEG_INFINITY)));
 }
 

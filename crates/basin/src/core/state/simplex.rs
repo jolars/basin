@@ -312,9 +312,6 @@ impl<V: Clone, F: Scalar> State for SimplexProgress<V, F> {
             .first()
             .expect("simplex storage has been moved out")
     }
-    fn update_best(&mut self) {
-        self.publish_selection();
-    }
     fn publish_selection(&mut self) -> Option<crate::SelectionChange> {
         if self.vertices.is_empty() || self.vertices.len() != self.costs.len() {
             return None;
@@ -326,9 +323,9 @@ impl<V: Clone, F: Scalar> State for SimplexProgress<V, F> {
             self.iter,
             self.counts,
         )
-        .then_some(crate::SelectionChange::ObjectiveImproved)
+        .then_some(crate::SelectionChange::NewObjectiveBest)
     }
-    fn reset_best(&mut self) {
+    fn reset_selection(&mut self) {
         self.best = None;
     }
 }

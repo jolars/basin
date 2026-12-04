@@ -6,8 +6,8 @@ use std::rc::Rc;
 use basin::{
     CancellationToken, CheckpointSink, CostFunction, CountsMirror, EvalCounts,
     Executor, Gradient, Hessian, HessianProduct, Jacobian, Observe,
-    ObserverMode, OptimizationResultWithSolver, Problem, Residual, Solver,
-    State, StepOutcome, TerminationCode,
+    ObserverMode, OptimizationResultWithSolver, Problem, Residual,
+    SelectionChange, Solver, State, StepOutcome, TerminationCode,
 };
 
 #[derive(Default)]
@@ -126,12 +126,14 @@ impl State for OwnedState {
             )
         })
     }
-    fn update_best(&mut self) {
+    fn publish_selection(&mut self) -> Option<SelectionChange> {
         if self.cost < self.best.1 {
             self.best = (*self.point, self.cost, self.iter, self.counts);
+            return Some(SelectionChange::NewObjectiveBest);
         }
+        None
     }
-    fn reset_best(&mut self) {
+    fn reset_selection(&mut self) {
         self.best = (*self.point, f64::INFINITY, 0, EvalCounts::default());
     }
 }
@@ -150,6 +152,7 @@ struct OwnedSolver {
     init_calls: u64,
     resets: u64,
     steps: u64,
+    partial_first_step: bool,
     stop_mid_step: bool,
     workspace: Box<[u8; 32]>,
 }
@@ -188,7 +191,9 @@ impl Solver<Quadratic, OwnedState> for OwnedSolver {
                     .then_some(basin::Termination::Application(
                         basin::ApplicationStop::new("user_requested"),
                     ));
-            basin::SolverStep::new(termination.is_none(), termination)
+            let completed = termination.is_none()
+                && !(self.partial_first_step && self.steps == 1);
+            basin::SolverStep::new(completed, termination)
         })
     }
 }
@@ -214,6 +219,19 @@ impl Observe<OwnedState> for Recorder {
     }
     fn observe_iter(&mut self, state: &OwnedState) {
         self.0.borrow_mut().push(("iter", state.iter()));
+    }
+    fn observe_selection(
+        &mut self,
+        state: &OwnedState,
+        change: SelectionChange,
+    ) {
+        assert_eq!(change, SelectionChange::NewObjectiveBest);
+        let record = state.selected_record().unwrap();
+        assert_eq!(record.iter, state.iter());
+        assert_eq!(*record.counts, state.counts);
+        self.0
+            .borrow_mut()
+            .push(("selection", record.counts.cost_evals));
     }
     fn observe_final(
         &mut self,
@@ -392,6 +410,51 @@ fn clean_mid_step_stop_extracts_charged_counts_without_incrementing_iteration()
     let checkpoint = result.into_checkpoint().unwrap();
     assert_eq!(checkpoint.state().iter(), 0);
     assert_eq!(*checkpoint.counts(), counts(1));
+}
+
+#[test]
+fn custom_state_publishes_selection_at_each_boundary() {
+    let selections = Log::default();
+    let checkpoints = Log::default();
+    let new_best = Log::default();
+    let mut stepper = Executor::new(
+        Quadratic::default(),
+        OwnedSolver {
+            partial_first_step: true,
+            ..OwnedSolver::default()
+        },
+        OwnedState::new(),
+    )
+    .into_local()
+    .observe_with(Recorder(selections.clone()), ObserverMode::SelectionChanged)
+    .observe_with(Recorder(new_best.clone()), ObserverMode::NewBest)
+    .checkpoint_with(
+        Recorder(checkpoints.clone()),
+        ObserverMode::SelectionChanged,
+    )
+    .into_stepper()
+    .unwrap();
+
+    assert_eq!(*selections.borrow(), [("init", 0), ("selection", 1)]);
+    assert_eq!(*checkpoints.borrow(), [("checkpoint", 0)]);
+    assert_eq!(stepper.step().unwrap(), StepOutcome::Continue);
+    assert_eq!(stepper.state().iter(), 0);
+    assert_eq!(*new_best.borrow(), [("init", 0)]);
+    assert_eq!(stepper.step().unwrap(), StepOutcome::Continue);
+    assert_eq!(*new_best.borrow(), [("init", 0), ("iter", 1)]);
+    assert_eq!(
+        *selections.borrow(),
+        [
+            ("init", 0),
+            ("selection", 1),
+            ("selection", 2),
+            ("selection", 3)
+        ]
+    );
+    assert_eq!(
+        *checkpoints.borrow(),
+        [("checkpoint", 0), ("checkpoint", 0), ("checkpoint", 1)]
+    );
 }
 
 #[test]

@@ -89,7 +89,7 @@ fn generic_records_distinguish_seeds_rejections_and_incumbents() {
     assert_eq!(current(&state), None);
     assert!(state.selected_record().is_none());
     state.replace(5.0, f64::INFINITY);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(current(&state), Some(f64::INFINITY));
     assert!(state.selected_record().is_none());
     state.replace(5.0, 5.0);
@@ -98,7 +98,7 @@ fn generic_records_distinguish_seeds_rejections_and_incumbents() {
         counts.cost_evals = 2;
         counts
     });
-    state.update_best();
+    state.publish_selection();
     state.increment_iter();
     state.replace(7.0, 7.0);
     state.mirror(&{
@@ -106,7 +106,7 @@ fn generic_records_distinguish_seeds_rejections_and_incumbents() {
         counts.cost_evals = 3;
         counts
     });
-    state.update_best();
+    state.publish_selection();
     let best = state.selected_record().unwrap();
     assert_eq!((*best.param, best.cost.unwrap(), best.iter), (5.0, 5.0, 0));
     assert_eq!(best.counts.cost_evals, 2);
@@ -711,7 +711,7 @@ impl State for Selected {
     fn param(&self) -> &f64 {
         self.current.param()
     }
-    fn update_best(&mut self) {
+    fn publish_selection(&mut self) -> Option<basin::SelectionChange> {
         if std::mem::take(&mut self.pending) {
             self.best = Some((
                 *self.param(),
@@ -719,9 +719,11 @@ impl State for Selected {
                 self.iter(),
                 *self.current.counts(),
             ));
+            return Some(basin::SelectionChange::SolverSelected);
         }
+        None
     }
-    fn reset_best(&mut self) {
+    fn reset_selection(&mut self) {
         self.best = None;
         self.selection = None;
         self.pending = false;
@@ -801,14 +803,20 @@ fn external_selection_is_explicit_and_does_not_claim_objective_ordering() {
     let mut state = Selected::new(-1.0);
     state.select(1, -1.0, -100.0);
     state.mirror(&work_counts());
-    state.update_best();
+    assert_eq!(
+        state.publish_selection(),
+        Some(basin::SelectionChange::SolverSelected)
+    );
     // The feasible replacement has a higher cost and is published in the
     // same iteration, so iteration numbers cannot identify this event.
     state.select(2, 1.0, 10.0);
     let mut later = work_counts();
     later.add(&work_counts());
     state.mirror(&later);
-    state.update_best();
+    assert_eq!(
+        state.publish_selection(),
+        Some(basin::SelectionChange::SolverSelected)
+    );
     assert_eq!(*state.selected_record().unwrap().param, 1.0);
     assert_eq!(state.selected_record().unwrap().cost.unwrap(), 10.0);
     let published_counts = later;
@@ -817,7 +825,7 @@ fn external_selection_is_explicit_and_does_not_claim_objective_ordering() {
         state.select(2, 1.0, 10.0);
         later.add(&work_counts());
         state.mirror(&later);
-        state.update_best();
+        assert_eq!(state.publish_selection(), None);
         let basin::SelectedRef { iter, counts, .. } =
             state.selected_record().unwrap();
         assert_eq!(iter, 0);

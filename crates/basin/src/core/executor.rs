@@ -556,7 +556,7 @@ where
         let state = self.state.as_ref().expect("successful step retains state");
         let completed = state.iter() != starting_iter;
         let objective =
-            selection == Some(crate::SelectionChange::ObjectiveImproved);
+            selection == Some(crate::SelectionChange::NewObjectiveBest);
         for (sink, mode) in &mut self.checkpoints {
             if stopped.is_some()
                 || (completed && mode.fires_on(state.iter(), objective))
@@ -932,7 +932,7 @@ where
     // counters. This makes the same state safe to drive across
     // multiple `run_loop_with_control` calls (e.g. an outer solver re-driving an
     // inner) without best-so-far bleeding from one run into the next.
-    state.reset_best();
+    state.reset_selection();
     let outcome = if initialized {
         SolverInit::Ready
     } else {
@@ -1419,7 +1419,7 @@ where
             control.validate(&state);
             (None, None)
         } else {
-            state.reset_best();
+            state.reset_selection();
             solver.reset_convergence();
             let outcome = solver
                 .init(&mut problem, &mut state)

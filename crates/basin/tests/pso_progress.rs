@@ -88,9 +88,9 @@ fn swarm_category_readers_do_not_fold_other_work_into_cost_calls() {
     counts.jacobian_evals = 7;
     counts.hessian_evals = 8;
     counts.hessian_product_evals = 9;
-    state.reset_best();
+    state.reset_selection();
     state.mirror(&counts);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.cost_evals(), 4);
     assert_eq!(state.selected_record().unwrap().counts.cost_evals, 4);
     assert_eq!(state.counts(), &counts);

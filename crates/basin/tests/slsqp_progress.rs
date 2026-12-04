@@ -47,7 +47,7 @@ fn public_records_validate_dimensions_and_preserve_pending_selections() {
         counts.hessian_product_evals = 6;
         counts
     });
-    state.update_best();
+    state.publish_selection();
     state
         .replace(
             vec![1.0],
@@ -86,7 +86,7 @@ fn public_records_validate_dimensions_and_preserve_pending_selections() {
     counts.hessian_evals = 11;
     counts.hessian_product_evals = 12;
     state.mirror(&counts);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(
         state.best(),
         Some((
@@ -108,7 +108,7 @@ fn public_records_validate_dimensions_and_preserve_pending_selections() {
     assert_eq!(state.selected_record().unwrap().counts.cost_evals, 7);
     assert_eq!(state.best_gradient_evals(), 8);
     state.increment_iter();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.selected_record().unwrap().iter, 1);
     state.reset();
     assert!(state.current().is_none());

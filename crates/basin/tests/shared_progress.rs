@@ -243,12 +243,12 @@ fn seed_and_invalid_costs_do_not_establish_an_incumbent() {
     assert!(state.best_counts().is_none());
     for cost in [f64::INFINITY, f64::NAN] {
         state.replace(2.0, cost);
-        state.update_best();
+        state.publish_selection();
         assert!(state.current().is_some());
         assert!(state.best().is_none());
     }
     state.replace(3.0, f64::NEG_INFINITY);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.best(), Some((&3.0, f64::NEG_INFINITY)));
 }
 
@@ -260,7 +260,7 @@ fn gradient_replacement_is_atomic_and_reset_retains_only_the_seed() {
     state.replace(vec![1.0, 2.0], 5.0, vec![2.0, 4.0]).unwrap();
     state.mirror(&all_counts());
     state.increment_iter();
-    state.update_best();
+    state.publish_selection();
     let before = state.clone();
     assert_eq!(
         state.replace(vec![3.0, 4.0], 25.0, vec![6.0]),
@@ -298,7 +298,7 @@ fn counts_preserve_categories_without_folding() {
     let mut point = PointState::new(vec![1.0]);
     point.replace(vec![1.0], 1.0);
     point.mirror(&counts);
-    point.update_best();
+    point.publish_selection();
     assert_eq!(point.counts(), &counts);
     assert_eq!(point.best_counts(), Some(&counts));
     assert_eq!(point.cost_evals(), 2);
@@ -307,7 +307,7 @@ fn counts_preserve_categories_without_folding() {
     let mut first = FirstOrderState::new(vec![1.0]);
     first.replace(vec![1.0], 1.0, vec![2.0]).unwrap();
     first.mirror(&counts);
-    first.update_best();
+    first.publish_selection();
     assert_eq!(first.counts(), &counts);
     assert_eq!(first.best_counts(), Some(&counts));
     assert_eq!(first.cost_evals(), 2);
@@ -321,7 +321,7 @@ fn nonmonotone_and_equal_cost_publications_retain_matching_history() {
     let mut state = PointState::new(vec![1.0]);
     state.replace(vec![1.0], 1.0);
     state.mirror(&all_counts());
-    state.update_best();
+    state.publish_selection();
     for (x, cost) in [(2.0, 4.0), (-1.0, 1.0), (3.0, f64::NAN)] {
         state.replace(vec![x], cost);
         state.increment_iter();
@@ -330,13 +330,13 @@ fn nonmonotone_and_equal_cost_publications_retain_matching_history() {
             counts.cost_evals = 100;
             counts
         });
-        state.update_best();
-        state.update_best();
+        state.publish_selection();
+        state.publish_selection();
         assert_eq!(state.best(), Some((&vec![1.0], 1.0)));
         assert_eq!(state.selected_record().unwrap().iter, 0);
         assert_eq!(state.best_counts(), Some(&all_counts()));
     }
-    state.reset_best();
+    state.reset_selection();
     assert!(state.best().is_none());
     assert_eq!(state.iter(), 3);
     assert!(state.current().unwrap().1.is_nan());
@@ -627,7 +627,7 @@ fn serde_preserves_seeds_records_and_raw_history_for_both_scalars() {
         round_trip(&point);
         point.replace(vec![F::one()], F::one());
         point.mirror(&all_counts());
-        point.update_best();
+        point.publish_selection();
         point.replace(vec![F::zero()], F::infinity());
         point.increment_iter();
         round_trip(&point);
@@ -638,7 +638,7 @@ fn serde_preserves_seeds_records_and_raw_history_for_both_scalars() {
             .replace(vec![F::one()], F::one(), vec![F::one()])
             .unwrap();
         first.mirror(&all_counts());
-        first.update_best();
+        first.publish_selection();
         first
             .replace(vec![F::zero()], F::infinity(), vec![F::zero()])
             .unwrap();
@@ -662,14 +662,14 @@ fn segment_reset_retains_complete_records_and_clears_bookkeeping() {
     point.replace(vec![2.0], 4.0);
     point.increment_iter();
     point.mirror(&counts);
-    point.update_best();
+    point.publish_selection();
     point.reset_progress();
     assert_eq!(point.current(), Some((&vec![2.0], 4.0)));
     assert_eq!(point.iter(), 0);
     assert_eq!(point.counts(), &EvalCounts::default());
     assert!(point.best().is_none());
     assert!(point.best_counts().is_none());
-    point.update_best();
+    point.publish_selection();
     assert_eq!(point.selected_record().unwrap().iter, 0);
     assert_eq!(point.best_counts(), Some(&EvalCounts::default()));
 
@@ -677,7 +677,7 @@ fn segment_reset_retains_complete_records_and_clears_bookkeeping() {
     first_order.replace(vec![2.0], 4.0, vec![4.0]).unwrap();
     first_order.increment_iter();
     first_order.mirror(&counts);
-    first_order.update_best();
+    first_order.publish_selection();
     first_order.reset_progress();
     assert_eq!(first_order.current(), Some((&vec![2.0], 4.0, &vec![4.0])));
     assert_eq!(first_order.iter(), 0);

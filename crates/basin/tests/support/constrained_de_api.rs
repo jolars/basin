@@ -209,9 +209,6 @@ impl<V: Clone, F: Scalar> State for SelectedPopulationProgress<V, F> {
             &s.counts,
         ))
     }
-    fn update_best(&mut self) {
-        self.publish_selection();
-    }
     fn publish_selection(&mut self) -> Option<basin::SelectionChange> {
         if let Some(member) = self.pending.take() {
             self.best = Some(Selection {
@@ -223,7 +220,7 @@ impl<V: Clone, F: Scalar> State for SelectedPopulationProgress<V, F> {
         }
         None
     }
-    fn reset_best(&mut self) {
+    fn reset_selection(&mut self) {
         self.best = None;
         self.pending = None;
     }

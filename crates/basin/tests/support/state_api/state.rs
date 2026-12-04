@@ -76,7 +76,7 @@ pub trait Progress: State + CountsMirror {
         if completed {
             self.increment_iter();
         }
-        self.update_best();
+        self.publish_selection();
     }
 }
 
@@ -367,7 +367,7 @@ impl<V: Clone, F: Scalar> SelectedState<V, F> {
 }
 
 macro_rules! state_impl {
-    ($ty:ty, [$($generics:tt)*]) => {
+    ($ty:ty, [$($generics:tt)*], $reason:ident) => {
         impl<$($generics)*> State for $ty where V: Clone + VectorLen, F: Scalar {
             type Param = V;
             type Float = F;
@@ -381,8 +381,11 @@ macro_rules! state_impl {
                 let best = self.core.best.as_ref()?;
                 Some(basin::SelectedRef::new(basin::CurrentRef::new(&best.param, Some(best.cost), None), best.iter, &best.counts))
             }
-            fn update_best(&mut self) { self.record_best(); }
-            fn reset_best(&mut self) { self.core.best = None; self.core.changed = false; }
+            fn publish_selection(&mut self) -> Option<basin::SelectionChange> {
+                self.record_best();
+                self.core.changed.then_some(basin::SelectionChange::$reason)
+            }
+            fn reset_selection(&mut self) { self.core.best = None; self.core.changed = false; }
         }
         impl<$($generics)*> CountsMirror for $ty where V: Clone + VectorLen, F: Scalar {
             fn cost_evals(&self) -> u64 { self.core.counts.cost_evals }
@@ -397,10 +400,10 @@ macro_rules! state_impl {
     };
 }
 
-state_impl!(PointState<V, F>, [V, F]);
-state_impl!(FirstOrderState<V, F>, [V, F]);
-state_impl!(Members<V, F, SIMPLEX>, [V, F, const SIMPLEX: bool]);
-state_impl!(SelectedState<V, F>, [V, F]);
+state_impl!(PointState<V, F>, [V, F], NewObjectiveBest);
+state_impl!(FirstOrderState<V, F>, [V, F], NewObjectiveBest);
+state_impl!(Members<V, F, SIMPLEX>, [V, F, const SIMPLEX: bool], NewObjectiveBest);
+state_impl!(SelectedState<V, F>, [V, F], SolverSelected);
 
 macro_rules! objective_impl {
     ($ty:ty, [$($generics:tt)*]) => {

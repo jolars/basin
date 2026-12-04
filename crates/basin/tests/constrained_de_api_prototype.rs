@@ -443,20 +443,20 @@ fn storage_updates_are_atomic_and_pending_selections_own_their_records() {
     counts.hessian_evals = 11;
     counts.hessian_product_evals = 13;
     state.mirror(&counts);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.selected_record().unwrap().param, &[0.0, 0.0]);
     assert_eq!(state.best().unwrap().violations(), &[1.0, 0.0]);
     assert_eq!(state.selected_record().unwrap().counts, &counts);
     state.increment_iter();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.selected_record().unwrap().iter, 0);
     state.select_current();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.selected_record().unwrap().cost.unwrap(), 4.0);
     state
         .replace(vec![member(3.0, Some(9.0), &[0.0, 0.0])], 0)
         .unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.selected_record().unwrap().param, &[2.0, 0.0]);
     state.reset();
     assert_eq!(state.param(), &[3.0, 0.0]);

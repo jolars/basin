@@ -4,7 +4,7 @@ use crate::{FirstOrderState, PointState};
 fn point(cost: f64) -> PointState<f64> {
     let mut state = PointState::new(cost);
     state.replace(cost, cost);
-    state.update_best();
+    state.publish_selection();
     state
 }
 
@@ -47,7 +47,7 @@ fn raw_setters_replace_and_preserve_budget_precedence() {
         gradient_evals: 3,
         ..EvalCounts::default()
     };
-    state.update_best();
+    state.publish_selection();
     let mut control = RunControl::new()
         .max_evaluations(EvaluationKind::Cost, 1)
         .max_evaluations(EvaluationKind::Cost, 3);
@@ -92,7 +92,7 @@ fn repeated_checks_and_mid_step_publications_do_not_invent_stall_age() {
         }
         state.increment_iter();
         state.replace(8.0, 8.0);
-        state.update_best();
+        state.publish_selection();
         assert_eq!(control.check(&state, counts, None), None);
         state.increment_iter();
         for _ in 0..4 {
@@ -101,7 +101,7 @@ fn repeated_checks_and_mid_step_publications_do_not_invent_stall_age() {
         // A clean mid-step improvement retains the iteration number but
         // still resets a positive-delta anchor before further checks.
         state.replace(6.0, 6.0);
-        state.update_best();
+        state.publish_selection();
         assert_eq!(control.check(&state, counts, None), None);
         state.increment_iter();
         assert_eq!(control.check(&state, counts, None), None);
@@ -131,7 +131,7 @@ fn objective_anchor_handles_large_decreases_and_negative_infinity() {
             f64::NEG_INFINITY
         };
         state.replace(improved, improved);
-        state.update_best();
+        state.publish_selection();
         assert_eq!(control.check(&state, counts, None), None);
         state.increment_iter();
         assert_eq!(control.check(&state, counts, None), None);

@@ -30,7 +30,7 @@
 //! the seed through [`Problem`](crate::Problem), and `replace` the record.
 //! Each successful iteration must likewise leave a complete record. `reset`
 //! retains the current parameter as a warm-start seed while clearing derived
-//! values and per-run bookkeeping. [`State::reset_best`] clears only the
+//! values and per-run bookkeeping. [`State::reset_selection`] clears only the
 //! incumbent, as it does for the existing state types.
 //!
 //! Exact continuation uses a solver-aware [`Checkpoint`](crate::Checkpoint)
@@ -572,16 +572,12 @@ macro_rules! impl_progress_state {
             fn param(&self) -> &V {
                 &self.progress.param
             }
-            fn update_best(&mut self) {
-                self.publish_selection();
-            }
-
             fn publish_selection(&mut self) -> Option<crate::SelectionChange> {
                 let improved = self.progress.update_best();
                 $(self.$publish();)?
-                improved.then_some(crate::SelectionChange::ObjectiveImproved)
+                improved.then_some(crate::SelectionChange::NewObjectiveBest)
             }
-            fn reset_best(&mut self) {
+            fn reset_selection(&mut self) {
                 self.progress.best = None;
             }
         }
@@ -679,7 +675,7 @@ impl<V: Clone, F: Scalar> GradientState for FirstOrderState<V, F> {
 /// advertised. Exact continuation retains the solver and state together.
 /// [`ConstraintViolationState`] borrows each point's matching report, including
 /// an incumbent's metadata after current progress changes. Resetting progress
-/// clears both reports; [`State::reset_best`] preserves the current report.
+/// clears both reports; [`State::reset_selection`] preserves the current report.
 ///
 /// The current record, incumbent, and counters occupy one owned allocation,
 /// which reset reuses. Passing the state by value moves that allocation's
@@ -951,9 +947,6 @@ impl<V: Clone, F: Scalar> State for SelectedState<V, F> {
     fn param(&self) -> &V {
         &self.progress.param
     }
-    fn update_best(&mut self) {
-        self.publish_selection();
-    }
     fn publish_selection(&mut self) -> Option<crate::SelectionChange> {
         let selection = self.pending.take()?;
         let (param, cost, violation) = match &selection {
@@ -982,7 +975,7 @@ impl<V: Clone, F: Scalar> State for SelectedState<V, F> {
         self.selected_violation = Some(violation.clone());
         Some(crate::SelectionChange::SolverSelected)
     }
-    fn reset_best(&mut self) {
+    fn reset_selection(&mut self) {
         self.progress.best = None;
         self.selected_violation = None;
         self.pending = None;

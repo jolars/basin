@@ -156,7 +156,7 @@ fn member_order_storage_and_historical_pairs_survive_complete_replacement() {
     counts.hessian_evals = 6;
     counts.hessian_product_evals = 7;
     state.mirror(&counts);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.candidates(), &[vec![2.0], vec![1.0]]);
     assert_eq!(state.current(), Some((&vec![1.0], 1.0)));
     assert_eq!(state.best_counts(), Some(&counts));
@@ -176,7 +176,7 @@ fn member_order_storage_and_historical_pairs_survive_complete_replacement() {
         counts.cost_evals = 4;
         counts
     });
-    state.update_best();
+    state.publish_selection();
     coherent(&state);
     assert_eq!(state.best(), Some((&vec![1.0], 1.0)));
     assert_eq!(state.current(), Some((&vec![3.0], 9.0)));
@@ -186,9 +186,9 @@ fn member_order_storage_and_historical_pairs_survive_complete_replacement() {
     let mut final_counts = counts;
     final_counts.cost_evals = 5;
     state.mirror(&final_counts);
-    state.update_best();
+    state.publish_selection();
     state.increment_iter();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.selected_record().unwrap().iter, 1);
     assert_eq!(state.best_counts(), Some(&final_counts));
     assert_eq!(state.cost_evals(), 5);
@@ -208,12 +208,12 @@ fn means_compete_with_members_without_changing_their_order() {
         .replace(vec![vec![2.0], vec![1.0]], vec![4.0, 1.0])
         .unwrap();
     state.publish_representative(vec![3.0], 9.0).unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.current(), Some((&vec![3.0], 9.0)));
     assert_eq!(state.best(), Some((&vec![1.0], 1.0)));
     state.publish_representative(vec![0.5], 0.25).unwrap();
     state.increment_iter();
-    state.update_best();
+    state.publish_selection();
     coherent(&state);
     assert_eq!(state.candidates(), &[vec![2.0], vec![1.0]]);
     assert_eq!(state.costs(), &[4.0, 1.0]);
@@ -222,7 +222,7 @@ fn means_compete_with_members_without_changing_their_order() {
     state
         .replace(vec![vec![4.0], vec![3.0]], vec![16.0, 9.0])
         .unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.current(), Some((&vec![3.0], 9.0)));
     assert_eq!(state.best(), Some((&vec![0.5], 0.25)));
 }
@@ -234,7 +234,7 @@ fn malformed_updates_preserve_the_entire_population_and_mean() {
         .replace(vec![vec![1.0], vec![2.0]], vec![1.0, 4.0])
         .unwrap();
     state.publish_representative(vec![0.0], 0.0).unwrap();
-    state.update_best();
+    state.publish_selection();
     let before = state.clone();
     for (members, costs) in [
         (vec![], vec![]),
@@ -255,18 +255,18 @@ fn ties_and_nonfinite_costs_do_not_corrupt_incumbents() {
     state
         .replace(vec![vec![0.0], vec![1.0]], vec![f64::NAN, f64::INFINITY])
         .unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.current(), Some((&vec![1.0], f64::INFINITY)));
     assert!(state.best().is_none());
     state
         .replace(vec![vec![1.0], vec![-1.0]], vec![1.0, 1.0])
         .unwrap();
     state.publish_representative(vec![-1.0], 1.0).unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.best(), Some((&vec![1.0], 1.0)));
     state.replace(vec![vec![-1.0]], vec![1.0]).unwrap();
     state.increment_iter();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.best(), Some((&vec![1.0], 1.0)));
     assert_eq!(state.selected_record().unwrap().iter, 0);
     state
@@ -276,7 +276,7 @@ fn ties_and_nonfinite_costs_do_not_corrupt_incumbents() {
         )
         .unwrap();
     state.publish_representative(vec![2.0], f64::NAN).unwrap();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.best(), Some((&vec![0.0], f64::NEG_INFINITY)));
     assert!(state.costs()[0].is_nan());
 }

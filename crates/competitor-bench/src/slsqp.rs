@@ -243,7 +243,7 @@ fn manual(
     let mut state = SelectedFirstOrderState::new(start);
     assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
     state.mirror(problem.counts());
-    state.update_best();
+    state.publish_selection();
     loop {
         if state.iter() >= BUDGET as u64 {
             return (state, TerminationCode::MaxIter);
@@ -261,10 +261,10 @@ fn manual(
             next.increment_iter();
         }
         if let Some(reason) = reason {
-            next.update_best();
+            next.publish_selection();
             return (next, reason.code());
         }
-        next.update_best();
+        next.publish_selection();
         state = next;
     }
 }

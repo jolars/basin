@@ -237,6 +237,14 @@ cost from the current record once all advertised evaluations are available. For
 `ObjectiveIncumbentState`, expose the eligible incumbent and its objective
 through `selected_record()`.
 
+Replace `State::update_best` with
+`publish_selection() -> Option<SelectionChange>`. Update the selected record
+and return `Some(SelectionChange::NewObjectiveBest)` for the first eligible
+objective incumbent or a strict improvement. Return
+`Some(SelectionChange::SolverSelected)` for a new selection made by the
+solver's policy, or `None` if there is no new selection to publish. Rename
+`reset_best` to `reset_selection` to clear the selection for a fresh run.
+
 Implement the mapped `cost_evals()` reader on `CountsMirror`. Use
 `result.counts` for authoritative run counts.
 
@@ -247,8 +255,7 @@ keep receiving solver-selected incumbents. This mode observes new selections
 during initialization and partial or completed steps. Implement
 `observe_selection` for a trait observer, match
 `ObservationEvent::SelectionChanged` in a closure, or override
-`CheckpointSink::save_with_selection` to inspect the reason in a sink. Custom
-states report the reason from `State::publish_selection`. Use
+`CheckpointSink::save_with_selection` to inspect the reason in a sink. Use
 `EvaluatedState::evaluated_record()` for a complete evaluated iterate.
 
 ## In-place solver steps

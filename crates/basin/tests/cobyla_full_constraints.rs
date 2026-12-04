@@ -597,7 +597,7 @@ fn reused_solver_handles_changing_dimensions_and_empty_constraint_blocks() {
         });
         let mut state = SelectedState::new(vec![1.0; n]);
         assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
-        state.update_best();
+        state.publish_selection();
         let snapshot = state.selected_record().unwrap().param.clone();
         let snapshot_cost = state.selected_record().unwrap().cost.unwrap();
         let (_, _) = solver
@@ -615,7 +615,7 @@ fn reused_solver_handles_changing_dimensions_and_empty_constraint_blocks() {
             state.current_record().unwrap().cost.unwrap(),
             state.param().iter().map(|v| v * v).sum()
         );
-        state.update_best();
+        state.publish_selection();
         assert_eq!(state.selected_record().unwrap().param, state.param());
         assert_eq!(
             state.selected_record().unwrap().cost.unwrap(),

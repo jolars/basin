@@ -159,16 +159,18 @@ impl State for ScriptedState {
             )
         })
     }
-    fn update_best(&mut self) {
+    fn publish_selection(&mut self) -> Option<basin::SelectionChange> {
         if self.best_param.is_empty() || self.cost < self.best_cost {
             self.best_param = self.param.clone();
             self.best_cost = self.cost;
             self.best_iter = self.iter;
             self.best_counts = self.counts;
+            return Some(basin::SelectionChange::NewObjectiveBest);
         }
+        None
     }
 
-    fn reset_best(&mut self) {
+    fn reset_selection(&mut self) {
         self.best_param.clear();
         self.best_cost = f64::INFINITY;
         self.best_iter = 0;

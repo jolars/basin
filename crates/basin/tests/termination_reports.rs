@@ -520,7 +520,7 @@ fn continuing_partial_steps_publish_work_without_iteration_observation() {
     assert_eq!(stepper.state().iter(), 0);
     assert_eq!(stepper.counts().cost_evals, 2);
     assert!(iterations.borrow().is_empty());
-    let improved = Some(basin::SelectionChange::ObjectiveImproved);
+    let improved = Some(basin::SelectionChange::NewObjectiveBest);
     assert_eq!(*sink.0.borrow(), [(improved, 0, 1), (improved, 0, 2)]);
     let saved = stepper.into_checkpoint().unwrap();
     let output = iterations.clone();

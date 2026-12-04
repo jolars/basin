@@ -46,8 +46,10 @@ impl State for Progress {
         &self.point
     }
 
-    fn update_best(&mut self) {}
-    fn reset_best(&mut self) {}
+    fn publish_selection(&mut self) -> Option<basin::SelectionChange> {
+        None
+    }
+    fn reset_selection(&mut self) {}
 }
 
 impl CountsMirror for Progress {

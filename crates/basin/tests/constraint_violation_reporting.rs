@@ -329,7 +329,7 @@ fn native_publication_and_selection_reuse_state_storage() {
                 .with_transformation(transformation.clone());
             state.replace(value, value, report);
             assert!(state.select_current());
-            state.update_best();
+            state.publish_selection();
             black_box(&state);
         }
         state.reset();
@@ -452,19 +452,19 @@ fn records<
     let mut counts = EvalCounts::default();
     counts.cost_evals = 3;
     state.mirror(&counts);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.current_violation(), Some(&later));
     assert_eq!(state.incumbent_violation(), Some(&original));
     assert_eq!(state.current().unwrap().2, &later);
     assert_eq!(state.best().unwrap().2, &original);
     assert_eq!(state.selected_record().unwrap().cost.unwrap(), zero);
     state.increment_iter();
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.selected_record().unwrap().iter, 0);
     assert_eq!(state.best_counts(), Some(&counts));
     state.select_current();
-    state.reset_best();
-    state.update_best();
+    state.reset_selection();
+    state.publish_selection();
     assert!(state.incumbent_violation().is_none());
     assert_eq!(state.current_violation(), Some(&later));
     state.reset();
@@ -479,12 +479,12 @@ fn records<
         .unwrap();
     first.select_current();
     first.replace(x, one, gradient, later.clone()).unwrap();
-    first.update_best();
+    first.publish_selection();
     assert_eq!(first.current_violation(), Some(&later));
     assert_eq!(first.incumbent_violation(), Some(&original));
     assert_eq!(first.current().unwrap().3, &later);
     assert_eq!(first.best().unwrap().2, &original);
-    first.reset_best();
+    first.reset_selection();
     assert!(first.incumbent_violation().is_none());
     assert_eq!(first.current_violation(), Some(&later));
     first.reset();
@@ -545,7 +545,7 @@ fn failed_gradient_replacement_preserves_report_and_pending_selection() {
             .is_err()
     );
     assert_eq!(state, before);
-    state.update_best();
+    state.publish_selection();
     assert_eq!(state.incumbent_violation(), Some(&report));
 }
 
@@ -555,13 +555,13 @@ fn nonfinite<F: Scalar>() {
         let mut state = SelectedState::new(0);
         state.replace(0, F::zero(), report.clone());
         state.select_current();
-        state.update_best();
+        state.publish_selection();
         let mut first = SelectedFirstOrderState::new(vec![F::zero()]);
         first
             .replace(vec![F::zero()], F::zero(), vec![F::zero()], report)
             .unwrap();
         first.select_current();
-        first.update_best();
+        first.publish_selection();
         for report in [
             state.current_violation(),
             state.incumbent_violation(),
@@ -613,8 +613,10 @@ impl State for ExternalState {
     fn param(&self) -> &f64 {
         &self.point
     }
-    fn update_best(&mut self) {}
-    fn reset_best(&mut self) {}
+    fn publish_selection(&mut self) -> Option<basin::SelectionChange> {
+        None
+    }
+    fn reset_selection(&mut self) {}
 }
 impl EvaluatedState for ExternalState {
     fn evaluated_record(&self) -> Option<(&f64, f64)> {
@@ -652,7 +654,7 @@ fn generic_observer_reads_shared_and_external_states_without_changing_counts() {
     let mut shared = SelectedState::new(1.0);
     shared.replace(1.0, 1.0, report.clone());
     shared.select_current();
-    shared.update_best();
+    shared.publish_selection();
     let counts = *shared.counts();
     let mut observer = Reports::default();
     observer.observe_init(&state);
@@ -679,7 +681,7 @@ fn serialization_preserves_custom_and_pending_report_metadata() {
         let mut restored: SelectedState<Vec<F>, F> =
             postcard::from_bytes(&bytes).unwrap();
         assert_eq!(restored, state);
-        restored.update_best();
+        restored.publish_selection();
         assert_eq!(restored.current_violation(), Some(&later));
         assert_eq!(restored.incumbent_violation(), Some(&original));
 
@@ -700,7 +702,7 @@ fn serialization_preserves_custom_and_pending_report_metadata() {
         let mut restored: SelectedFirstOrderState<Vec<F>, F> =
             postcard::from_bytes(&bytes).unwrap();
         assert_eq!(restored, first);
-        restored.update_best();
+        restored.publish_selection();
         assert_eq!(restored.current_violation(), Some(&later));
         assert_eq!(restored.incumbent_violation(), Some(&original));
     }
