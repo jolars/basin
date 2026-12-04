@@ -701,7 +701,6 @@ macro_rules! backend_test {
                     _,
                     $scalar,
                     basin::solver::trust_region::MatrixFree,
-                    (),
                 >::matrix_free_with(basin::Steihaug::new()),
                 start.clone(),
             )
@@ -1182,8 +1181,7 @@ fn buffered_types_support_expected_auto_traits() {
             basin::TrustRegion<
                 basin::Steihaug,
                 f64,
-                basin::solver::trust_region::ExactHessian,
-                basin::EvaluationBuffers<(), NonSendMatrix>,
+                basin::ExactHessian<NonSendMatrix>,
             >,
         >();
     }
@@ -1224,11 +1222,10 @@ fn typed_hessian_buffer_reseeds_after_serialized_checkpoint() {
     type Solver = basin::TrustRegion<
         basin::Steihaug,
         f64,
-        basin::solver::trust_region::ExactHessian,
-        basin::EvaluationBuffers<(), basin::DenseMatrix>,
+        basin::ExactHessian<basin::DenseMatrix>,
     >;
     type Checkpoint = basin::Checkpoint<Solver, FirstOrderState<Vec<f64>>>;
-    let solver = || basin::TrustRegion::new().with_radius(0.1);
+    let solver = || -> Solver { basin::TrustRegion::new().with_radius(0.1) };
     let partial_checkpoint = || {
         Executor::from_start(vec_probe(), solver(), vec![2.0, -1.0])
             .max_iter(2)

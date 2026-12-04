@@ -251,15 +251,12 @@ whether to adopt the conditional changes below.
   guide](web/src/guide/migrating-to-v4/index.md#l-bfgs-and-l-bfgs-b-construction)
   calls out 3.x bounded `Lbfgs` call sites because they can still compile
   after upgrading and silently ignore their constraints.
-- [ ] **Hide trust-region scratch types from public annotations.** The fourth
-  type argument currently describes internal storage.
-  `TrustRegion<Steihaug, F, MatrixFree>` defaults to Hessian buffers and
-  cannot solve, while the working spelling appends `()`. Exact and
-  least-squares modes also expose their workspace types. Move storage behind
-  the model mode, with annotations naming inputs such as `ExactHessian<M>`.
-  Check inference, explicit annotations, and buffer reuse after checkpoint
-  restoration. See [TrustRegion](crates/basin/src/solver/trust_region.rs)
-  and [the documented
+- [x] **Hide trust-region scratch types from public annotations.**
+  `TrustRegion` uses `ExactHessian<M>`, `MatrixFree`, or
+  `GaussNewtonModel<R, M, G>` as its third type argument.
+  The model owns any retained storage. Regression tests cover inferred and
+  explicit types and continuation from in-memory and serialized checkpoints.
+  See [TrustRegion](crates/basin/src/solver/trust_region.rs) and [the documented
   annotations](web/src/guide/migrating-to-v4/index.md#evaluation-buffer-reuse).
 - [x] **Use the existing infinity-norm capability in BFGS.** BFGS requires
   `NormInfinity` for stationarity. `DenseBackend` handles matrix inference,

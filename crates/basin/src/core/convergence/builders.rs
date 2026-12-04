@@ -160,8 +160,8 @@ cost_setters!([V,Mode,L,F:Scalar] LimitedMemoryBfgs<V,F,Mode,L>, []);
 step_setters!([V,Mode,L,F:Scalar] LimitedMemoryBfgs<V,F,Mode,L>, []);
 cost_setters!([L,F:Scalar] ProjectedGradientDescent<L,F>, []);
 step_setters!([L,F:Scalar] ProjectedGradientDescent<L,F>, []);
-cost_setters!([Sub,F:Scalar,Mode,W] TrustRegion<Sub,F,Mode,W>, []);
-step_setters!([Sub,F:Scalar,Mode,W] TrustRegion<Sub,F,Mode,W>, []);
+cost_setters!([Sub,F:Scalar,Mode] TrustRegion<Sub,F,Mode>, []);
+step_setters!([Sub,F:Scalar,Mode] TrustRegion<Sub,F,Mode>, []);
 step_setters!([V,Mode,F:Scalar] NelderMead<V,F,Mode>, []);
 cost_setters!([V,M,F:Scalar] GaussNewton<V,M,F>, []);
 step_setters!([V,M,F:Scalar] GaussNewton<V,M,F>, []);
@@ -263,10 +263,10 @@ gradient_infinity_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, []);
 gradient_infinity_setters!([L, V, F: Scalar] GradientDescent<L, V, F>, []);
 gradient_infinity_setters!([V,L,F:Scalar] Lbfgs<V,F,L>, []);
 gradient_infinity_setters!([L, V, F: Scalar] NonlinearCg<L, V, F>, []);
-gradient_infinity_setters!([Sub,F:Scalar,Mode,W] TrustRegion<Sub,F,Mode,W>, []);
+gradient_infinity_setters!([Sub,F:Scalar,Mode] TrustRegion<Sub,F,Mode>, []);
 
 gradient_setters!([V,L,F:Scalar] Lbfgs<V,F,L>, []);
-gradient_setters!([Sub,F:Scalar,Mode,W] TrustRegion<Sub,F,Mode,W>, []);
+gradient_setters!([Sub,F:Scalar,Mode] TrustRegion<Sub,F,Mode>, []);
 gradient_setters!([F:Scalar] BrentDerivative<F>, []);
 projected_setters!([L,F:Scalar] ProjectedGradientDescent<L,F>, []);
 

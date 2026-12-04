@@ -1,4 +1,3 @@
-use basin::solver::trust_region::GaussNewtonWorkspace;
 use basin::solver::trust_region::diagnostics::Phase;
 use basin::{
     ArctanLoss, CauchyPoint, DenseMatrix, DenseMatrixFromFn, Dogleg, Dot,
@@ -114,7 +113,7 @@ where
         (3.0, full_step, false),
         (boundary_radius, boundary_step, true),
     ] {
-        let solver: TrustRegion<Dogleg, F, GaussNewtonModel, _> =
+        let solver: TrustRegion<Dogleg, F, GaussNewtonModel<V, V::Matrix>> =
             TrustRegion::least_squares_with(Dogleg)
                 .with_trial_diagnostics(true);
         let result = Executor::from_start(
@@ -511,12 +510,8 @@ impl Jacobian for Nonlinear {
     }
 }
 
-type VecDogleg = TrustRegion<
-    Dogleg,
-    f64,
-    GaussNewtonModel,
-    Option<GaussNewtonWorkspace<Vec<f64>, DenseMatrix>>,
->;
+type VecDogleg =
+    TrustRegion<Dogleg, f64, GaussNewtonModel<Vec<f64>, DenseMatrix>>;
 
 fn nonlinear_solver() -> VecDogleg {
     TrustRegion::least_squares_with(Dogleg)

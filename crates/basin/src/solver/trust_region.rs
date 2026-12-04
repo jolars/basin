@@ -39,13 +39,10 @@ pub mod more_sorensen;
 pub mod steihaug;
 
 pub use dogleg::Dogleg;
-pub use least_squares::GaussNewtonWorkspace;
+pub use least_squares::GaussNewtonModel;
 pub use more_sorensen::MoreSorensen;
 pub use steihaug::Steihaug;
 
-use std::marker::PhantomData;
-
-use crate::EvaluationBuffers;
 use crate::core::convergence::{
     check_absolute_gradient_infinity, default_gradient_infinity_tolerance,
 };
@@ -310,6 +307,11 @@ where
 /// and cost-change checks are opt-in. Set iteration and evaluation budgets
 /// on the executor.
 ///
+/// The executor can infer the model's input types from the problem. In
+/// explicit annotations, use `ExactHessian<M>` for a Hessian of type `M`,
+/// `MatrixFree` for Hessian-vector products, or `GaussNewtonModel<R, M, G>`
+/// for a residual vector `R`, Jacobian `M`, and Gram matrix `G`.
+///
 /// A successful infinity-norm check reports
 /// [`crate::ConvergenceTest::AbsoluteGradientInfinity`] with the compact code
 /// [`crate::TerminationCode::SolverConverged`]. If a finite model predicts no
@@ -518,8 +520,7 @@ where
 pub struct TrustRegion<
     Sub = Steihaug,
     F: Scalar = f64,
-    Mode = ExactHessian,
-    W = EvaluationBuffers<(), crate::DenseMatrix<F>>,
+    Mode = ExactHessian<crate::DenseMatrix<F>>,
 > {
     subproblem: Sub,
     /// Current trust radius `Δ`, mutated across iterations. Reset to
@@ -532,18 +533,31 @@ pub struct TrustRegion<
     rejected_step: bool,
     #[cfg_attr(feature = "serde", serde(skip))]
     trials: Option<Vec<diagnostics::Trial<F>>>,
-    mode: PhantomData<Mode>,
-    #[cfg_attr(feature = "serde", serde(default))]
-    workspace: W,
+    #[cfg_attr(feature = "serde", serde(default, rename = "workspace"))]
+    mode: Mode,
 }
 
-/// Marker for [`TrustRegion`]'s default mode: the full Hessian matrix `B`
-/// is formed once per outer iteration via the problem's
-/// [`Hessian`] impl and reused across inner
-/// radius reductions.
-#[derive(Debug, Clone, Copy, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct ExactHessian;
+/// [`TrustRegion`]'s default model, parameterized by the problem's
+/// [`Hessian`] matrix type `M`.
+///
+/// The solver evaluates the Hessian once per outer iteration and reuses it
+/// across inner radius reductions.
+#[derive(Debug, Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound = "")
+)]
+pub struct ExactHessian<M> {
+    #[cfg_attr(feature = "serde", serde(skip))]
+    matrix: Option<M>,
+}
+
+impl<M> Default for ExactHessian<M> {
+    fn default() -> Self {
+        Self { matrix: None }
+    }
+}
 
 /// Marker for [`TrustRegion`]'s matrix-free mode: `B` is never formed; the
 /// subproblem touches it only through the problem's
@@ -553,16 +567,7 @@ pub struct ExactHessian;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct MatrixFree;
 
-/// Marker for [`TrustRegion`]'s Gauss–Newton model for nonlinear least squares.
-///
-/// Construct this mode with [`TrustRegion::least_squares_with`].
-#[derive(Debug, Clone, Copy, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct GaussNewtonModel;
-
-impl<M> Default
-    for TrustRegion<Steihaug, f64, ExactHessian, EvaluationBuffers<(), M>>
-{
+impl<M> Default for TrustRegion<Steihaug, f64, ExactHessian<M>> {
     fn default() -> Self {
         TrustRegion::new()
     }
@@ -573,13 +578,12 @@ impl TrustRegion<Steihaug> {
     /// subproblem: initial radius `1.0`, maximum radius `100.0`, acceptance
     /// threshold `η = 0.125`, and up to `10` radius reductions per outer
     /// iteration.
-    pub fn new<M>()
-    -> TrustRegion<Steihaug, f64, ExactHessian, EvaluationBuffers<(), M>> {
+    pub fn new<M>() -> TrustRegion<Steihaug, f64, ExactHessian<M>> {
         Self::with_subproblem(Steihaug::new())
     }
 }
 
-impl TrustRegion<Steihaug, f64, MatrixFree, ()> {
+impl TrustRegion<Steihaug, f64, MatrixFree> {
     /// Matrix-free trust-region solver with the default [`Steihaug`]
     /// subproblem and the same defaults as [`new`](TrustRegion::new). The
     /// problem must implement
@@ -591,12 +595,12 @@ impl TrustRegion<Steihaug, f64, MatrixFree, ()> {
     }
 }
 
-impl<Sub, F: Scalar> TrustRegion<Sub, F, MatrixFree, ()> {
+impl<Sub, F: Scalar> TrustRegion<Sub, F, MatrixFree> {
     /// Matrix-free trust-region solver with an explicit subproblem strategy
     /// ([`Steihaug`] or [`CauchyPoint`]; [`Dogleg`] and [`MoreSorensen`] need
     /// the actual matrix and are compile errors here).
     pub fn matrix_free_with(subproblem: Sub) -> Self {
-        Self::with_workspace(subproblem, ())
+        Self::with_model(subproblem, MatrixFree)
     }
 }
 
@@ -605,13 +609,13 @@ impl<Sub, F: Scalar> TrustRegion<Sub, F> {
     /// ([`Steihaug`], [`Dogleg`], [`MoreSorensen`], or [`CauchyPoint`]).
     pub fn with_subproblem<M>(
         subproblem: Sub,
-    ) -> TrustRegion<Sub, F, ExactHessian, EvaluationBuffers<(), M>> {
-        TrustRegion::with_workspace(subproblem, EvaluationBuffers::default())
+    ) -> TrustRegion<Sub, F, ExactHessian<M>> {
+        TrustRegion::with_model(subproblem, ExactHessian::default())
     }
 }
 
-impl<Sub, F: Scalar, Mode, W> TrustRegion<Sub, F, Mode, W> {
-    fn with_workspace(subproblem: Sub, workspace: W) -> Self {
+impl<Sub, F: Scalar, Mode> TrustRegion<Sub, F, Mode> {
+    fn with_model(subproblem: Sub, mode: Mode) -> Self {
         Self {
             subproblem,
             radius: F::one(),
@@ -621,8 +625,7 @@ impl<Sub, F: Scalar, Mode, W> TrustRegion<Sub, F, Mode, W> {
             max_inner: 10,
             rejected_step: false,
             trials: None,
-            mode: PhantomData,
-            workspace,
+            mode,
         }
     }
 
@@ -691,7 +694,7 @@ impl<Sub, F: Scalar, Mode, W> TrustRegion<Sub, F, Mode, W> {
     }
 }
 
-impl<Sub, V, F, Mode, W> InitialState<V> for TrustRegion<Sub, F, Mode, W>
+impl<Sub, V, F, Mode> InitialState<V> for TrustRegion<Sub, F, Mode>
 where
     F: Scalar,
     V: Clone,
@@ -983,7 +986,7 @@ where
 }
 
 impl<P, Sub, V, M, F> Solver<P, FirstOrderState<V, F>>
-    for TrustRegion<Sub, F, ExactHessian, EvaluationBuffers<(), M>>
+    for TrustRegion<Sub, F, ExactHessian<M>>
 where
     F: Scalar,
     P: CostFunction<Param = V, Output = F>
@@ -1037,7 +1040,7 @@ where
         // One Hessian per outer iteration, reused across all inner radius
         // reductions at zero extra derivative evaluations (the gradient is
         // likewise fixed while x is).
-        let b = if let Some(mut b) = self.workspace.matrix.take() {
+        let b = if let Some(mut b) = self.mode.matrix.take() {
             problem.hessian_into(state.param(), &mut b)?;
             b
         } else {
@@ -1055,7 +1058,7 @@ where
             &mut ObjectiveTrial,
             |_, _, g, radius| Ok(subproblem.solve(g, &b, radius)),
         );
-        self.workspace.matrix = Some(b);
+        self.mode.matrix = Some(b);
         let (reason, accepted) = result?;
         self.rejected_step = !accepted;
         Ok(crate::SolverStep::new(reason.is_none(), reason))
@@ -1063,7 +1066,7 @@ where
 }
 
 impl<P, Sub, V, F> Solver<P, FirstOrderState<V, F>>
-    for TrustRegion<Sub, F, MatrixFree, ()>
+    for TrustRegion<Sub, F, MatrixFree>
 where
     F: Scalar,
     P: CostFunction<Param = V, Output = F>

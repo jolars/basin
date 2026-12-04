@@ -587,18 +587,26 @@ least-squares calls. Each now reuses evaluation storage automatically. Keep
 implementing the owned callbacks to supply initial storage and override the
 matching `*_into` callbacks to write into that storage on later requests.
 
-  | Type                           | Explicit Basin 4.0 annotation                                 |
-  | ------------------------------ | ------------------------------------------------------------- |
-  | Exact-Hessian trust region     | `TrustRegion<Sub, F, ExactHessian, EvaluationBuffers<(), M>>` |
-  | Matrix-free trust region       | `TrustRegion<Sub, F, MatrixFree, ()>`                         |
-  | Trust-region reflective        | `TrustRegionReflective<F, R, M>`                              |
-  | Pivoted-QR Levenberg–Marquardt | `LevenbergMarquardtQr<V, M, F, R>`                            |
-  | SLSQP                          | `Slsqp<F, V>`                                                 |
+For `TrustRegion` annotations, move the backend types into the model and
+remove the fourth type argument. `TrustRegion<Sub, F>` uses an exact Hessian of
+type `DenseMatrix<F>`.
 
-Here `V` is the parameter vector, `R` is the residual vector, and `M` is the
-Hessian or Jacobian. The executor helps infer these types from the problem. When
-configuring a solver by itself, specify the output types on the constructor or
-give the solver an explicit type.
+| Type                           | Explicit Basin 4.0 annotation                    |
+| ------------------------------ | ------------------------------------------------ |
+| Exact-Hessian trust region     | `TrustRegion<Sub, F, ExactHessian<M>>`           |
+| Matrix-free trust region       | `TrustRegion<Sub, F, MatrixFree>`                |
+| Least-squares trust region     | `TrustRegion<Sub, F, GaussNewtonModel<R, M, G>>` |
+| Trust-region reflective        | `TrustRegionReflective<F, R, M>`                 |
+| Pivoted-QR Levenberg–Marquardt | `LevenbergMarquardtQr<V, M, F, R>`               |
+| SLSQP                          | `Slsqp<F, V>`                                    |
+
+`Sub` names the trust-region subproblem strategy and `F` names the scalar.
+`V` is the parameter vector, `R` is the residual vector, and `M` is the
+Hessian or Jacobian. When the Gram matrix `G` has the same type as the Jacobian,
+use `GaussNewtonModel<R, M>` with `TrustRegion::least_squares_with`. For distinct
+types, name `G` and use `TrustRegion::least_squares_with_gram`. The executor
+helps infer model types from the problem. Give standalone solvers an explicit
+type when inference needs more information.
 
 `RobustLeastSquares::new` infers the fourth type parameter from the problem's
 `Jacobian` implementation. Use `RobustLeastSquares::from_residuals` and the type
@@ -618,7 +626,10 @@ implements `Clone` when the problem and loss do, with empty scratch in the
 clone, and drops its `Copy` implementation. Cloning TRF or SLSQP also clones its
 retained backend outputs.
 
-In-memory checkpoints retain solver buffers. Serialized checkpoints rebuild
-buffers as callbacks run. Resuming an exact-Hessian trust-region solve from a
-serialized checkpoint uses the owned Hessian callback on the next request, then
-resumes in-place evaluation.
+In-memory checkpoints retain solver buffers. Resuming an exact-Hessian
+trust-region solve from a serialized checkpoint uses the owned Hessian
+callback on the next request, then resumes in-place evaluation. Serialized
+least-squares trust-region checkpoints retain the current residual and model.
+Start a new run from the saved parameters when migrating a trust-region
+checkpoint across Basin major versions. The built-in checkpoint reader checks
+the Basin version and concrete solver type.

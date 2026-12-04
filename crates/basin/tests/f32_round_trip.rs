@@ -572,26 +572,49 @@ fn matrix_free_trust_region_f32_round_trips_state_solver_termination() {
     // The matrix-free second-order pipeline (HessianProduct trait, Steihaug
     // CG via products) runs end-to-end at F = f32 over Vec<f32>, with no
     // matrix type anywhere.
-    let problem = ShiftedQuadF32 {
-        c: vec![1.0_f32, 2.0, 3.0],
+    let start = || {
+        let problem = ShiftedQuadF32 {
+            c: vec![1.0_f32, 2.0, 3.0],
+        };
+        let state = FirstOrderState::<Vec<f32>, f32>::new(vec![0.0_f32; 3]);
+        let solver: TrustRegion<Steihaug, f32, MatrixFree> =
+            TrustRegion::matrix_free_with(Steihaug::new());
+        Executor::new(problem, solver, state)
     };
-    let state = FirstOrderState::<Vec<f32>, f32>::new(vec![0.0_f32; 3]);
-    let solver: TrustRegion<Steihaug, f32, MatrixFree, ()> =
-        TrustRegion::matrix_free_with(Steihaug::new());
 
-    let result = Executor::new(
-        problem,
-        (solver).with_absolute_gradient_l2_tolerance(1e-4),
-        state,
-    )
-    .max_iter(100)
-    .run()
-    .unwrap();
+    let result = start().max_iter(100).run().unwrap();
 
     let final_x = result.state.param();
     assert!((final_x[0] - 1.0).abs() < 1e-3);
     assert!((final_x[1] - 2.0).abs() < 1e-3);
     assert!((final_x[2] - 3.0).abs() < 1e-3);
+
+    let checkpoint = start()
+        .max_iter(1)
+        .run_with_solver()
+        .unwrap()
+        .into_checkpoint()
+        .unwrap();
+    #[cfg(feature = "serde")]
+    let checkpoint: basin::Checkpoint<
+        TrustRegion<Steihaug, f32, MatrixFree>,
+        FirstOrderState<Vec<f32>, f32>,
+    > = {
+        let bytes = postcard::to_allocvec(&checkpoint).unwrap();
+        postcard::from_bytes(&bytes).unwrap()
+    };
+    let resumed = Executor::resume_from_checkpoint(
+        ShiftedQuadF32 {
+            c: vec![1.0, 2.0, 3.0],
+        },
+        checkpoint,
+    )
+    .max_iter(100)
+    .run()
+    .unwrap();
+    assert_eq!(resumed.state, result.state);
+    assert_eq!(resumed.counts, result.counts);
+    assert_eq!(resumed.report.code(), result.report.code());
 }
 
 #[test]

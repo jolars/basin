@@ -1,6 +1,5 @@
 use super::{
-    GaussNewtonModel, Subproblem, TrialEvaluation, TrustRegion, tr_next_iter,
-    zero_gradient,
+    Subproblem, TrialEvaluation, TrustRegion, tr_next_iter, zero_gradient,
 };
 use crate::core::convergence::{
     check_absolute_gradient_infinity, default_gradient_infinity_tolerance,
@@ -13,11 +12,31 @@ use crate::core::math::{
 };
 use crate::{FirstOrderState, Problem, Solver, SolverStep, State, Termination};
 
-/// The residual and either the Jacobian or its Gram matrix retained by
-/// [`TrustRegion::least_squares_with`].
+/// [`TrustRegion`]'s Gauss–Newton model for nonlinear least squares.
+///
+/// The type parameters name the residual vector `R`, Jacobian `M`, and
+/// Gram matrix `G`. Use [`TrustRegion::least_squares_with`] when the two
+/// matrices have the same type and [`TrustRegion::least_squares_with_gram`]
+/// when they differ.
+#[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(transparent)
+)]
+pub struct GaussNewtonModel<R, M, G = M> {
+    workspace: Option<GaussNewtonWorkspace<R, M, G>>,
+}
+
+impl<R, M, G> Default for GaussNewtonModel<R, M, G> {
+    fn default() -> Self {
+        Self { workspace: None }
+    }
+}
+
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct GaussNewtonWorkspace<R, M, G = M> {
+struct GaussNewtonWorkspace<R, M, G> {
     residual: R,
     matrix: GaussNewtonMatrix<M, G>,
 }
@@ -48,9 +67,7 @@ impl<M: GramMatrix<G>, G: MatrixFinite> GaussNewtonMatrix<M, G> {
     }
 }
 
-impl<Sub, F: Scalar, R, M>
-    TrustRegion<Sub, F, GaussNewtonModel, Option<GaussNewtonWorkspace<R, M>>>
-{
+impl<Sub, F: Scalar, R, M> TrustRegion<Sub, F, GaussNewtonModel<R, M>> {
     /// Trust-region solver for unconstrained nonlinear least squares, with an
     /// explicit matrix strategy such as [`Dogleg`](super::Dogleg).
     ///
@@ -93,18 +110,16 @@ impl<Sub, F: Scalar, R, M>
     /// assert!((result.param()[0] - 3.0).abs() < 1e-8);
     /// ```
     pub fn least_squares_with(subproblem: Sub) -> Self {
-        Self::with_workspace(subproblem, None)
+        Self::with_model(subproblem, GaussNewtonModel::default())
     }
 }
 
-impl<Sub, F: Scalar, R, M, G>
-    TrustRegion<Sub, F, GaussNewtonModel, Option<GaussNewtonWorkspace<R, M, G>>>
-{
+impl<Sub, F: Scalar, R, M, G> TrustRegion<Sub, F, GaussNewtonModel<R, M, G>> {
     /// Select a least-squares strategy with an explicit Gram matrix type.
     ///
     /// Use this when the Jacobian and Gram matrix have different types.
     pub fn least_squares_with_gram(subproblem: Sub) -> Self {
-        Self::with_workspace(subproblem, None)
+        Self::with_model(subproblem, GaussNewtonModel::default())
     }
 }
 
@@ -236,12 +251,7 @@ where
 }
 
 impl<P, Sub, V, M, F, E, R, G> Solver<P, FirstOrderState<V, F>>
-    for TrustRegion<
-        Sub,
-        F,
-        GaussNewtonModel,
-        Option<GaussNewtonWorkspace<R, M, G>>,
-    >
+    for TrustRegion<Sub, F, GaussNewtonModel<R, M, G>>
 where
     F: Scalar,
     V: Clone
@@ -269,7 +279,7 @@ where
         state: &mut FirstOrderState<V, F>,
     ) -> Result<crate::SolverInit<F>, E> {
         self.reset_run();
-        self.workspace = None;
+        self.mode.workspace = None;
         state.reset();
 
         let (residual, jacobian) =
@@ -281,7 +291,8 @@ where
             None
         };
         let gradient = if let Some((gradient, matrix)) = initial_model {
-            self.workspace = Some(GaussNewtonWorkspace { residual, matrix });
+            self.mode.workspace =
+                Some(GaussNewtonWorkspace { residual, matrix });
             gradient
         } else {
             // Publish the evaluated cost and signal the unavailable gradient
@@ -315,7 +326,7 @@ where
         _: &Problem<P>,
         _: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
-        self.workspace.is_none().then(|| {
+        self.mode.workspace.is_none().then(|| {
             Termination::numerical_failure(
                 "The trust region could not initialize a finite cost and gradient.",
             )
@@ -328,6 +339,7 @@ where
         state: &mut FirstOrderState<V, F>,
     ) -> Result<SolverStep<F>, E> {
         let workspace = self
+            .mode
             .workspace
             .as_mut()
             .expect("the trust region requires an initialized evaluation");

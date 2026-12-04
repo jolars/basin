@@ -1,13 +1,13 @@
 use basin::{
     Bfgs, BoundedCmaEs, BoundedCmaInject, BoundedLevenbergMarquardt, BoxBounds,
     CauchyPoint, CmaEs, CmaInject, Constant, Constrained, ConstraintSet,
-    CostFunction, Dogleg, Executor, FactorizePivotedQr, FiniteDiff,
-    GaussNewton, Gradient, GramMatrix, Hessian, HuberLoss, Jacobian, Lbfgsb,
-    LevenbergMarquardt, LevenbergMarquardtQr, LinearSolveError, LinearSolveSpd,
-    MaLsChCma, MatTransposeVec, MatVec, MatrixIndex, MatrixShape, Method,
-    MoreSorensen, PopulationProgress, QrSolveError, RegularizedQrSolve,
-    Residual, RobustLeastSquares, Scalar, SymmetricEigen, TrustRegion,
-    TrustRegionReflective,
+    CostFunction, Dogleg, ExactHessian, Executor, FactorizePivotedQr,
+    FiniteDiff, GaussNewton, GaussNewtonModel, Gradient, GramMatrix, Hessian,
+    HuberLoss, Jacobian, Lbfgsb, LevenbergMarquardt, LevenbergMarquardtQr,
+    LinearSolveError, LinearSolveSpd, MaLsChCma, MatTransposeVec, MatVec,
+    MatrixIndex, MatrixShape, Method, MoreSorensen, PopulationProgress,
+    QrSolveError, RegularizedQrSolve, Residual, RobustLeastSquares, Scalar,
+    SymmetricEigen, TrustRegion, TrustRegionReflective,
 };
 use rand_distr::{Distribution, StandardNormal};
 use std::convert::Infallible;
@@ -137,11 +137,10 @@ fn least_squares<F: Scalar + Send + Sync>() {
         assert_eq!(jac_out, jac);
         check!(finite, LevenbergMarquardtQr::new(), target);
     }
-    check!(
-        Fit(target[0]),
-        TrustRegion::least_squares_with_gram(Dogleg),
-        target
-    );
+    type FitModel<F> = GaussNewtonModel<[F; 3], [[F; 2]; 3], [[F; 2]; 2]>;
+    let solver: TrustRegion<Dogleg, F, FitModel<F>> =
+        TrustRegion::least_squares_with_gram(Dogleg);
+    check!(Fit(target[0]), solver, target);
     check!(
         Fit(target[0]),
         TrustRegion::least_squares_with_gram(MoreSorensen::default()),
@@ -213,7 +212,9 @@ fn trust_region<F: Scalar + Send + Sync>() {
     }
     check!(TrustRegion::with_subproblem(basin::Steihaug::new()));
     check!(TrustRegion::with_subproblem(CauchyPoint));
-    check!(TrustRegion::with_subproblem(Dogleg));
+    let solver: TrustRegion<Dogleg, F, ExactHessian<[[F; 2]; 2]>> =
+        TrustRegion::with_subproblem(Dogleg);
+    check!(solver);
     check!(TrustRegion::with_subproblem(MoreSorensen::default()));
 }
 
