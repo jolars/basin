@@ -36,7 +36,9 @@ Objective gaps are floored at $10^{-16}$ for display, including small negative
 gaps allowed by constrained feasibility tolerances. Absolute times depend on the
 machine. The [committed results](src/lib/data/competitor-benchmarks.json) record
 the source revision, whether the working tree had local changes, the machine,
-compiler, dependency versions, thread count, and repetition count.
+compiler, dependency versions, thread settings, and repetition count.
+The benchmark runs each configured solver with its normal threading and
+inherits runtime thread overrides from the environment.
 
 From the repository root:
 
@@ -111,6 +113,7 @@ task bench:trf
 ```
 
 The task measures the pure-Rust and LP64 OpenBLAS configurations in one session
-and gives Rayon and OpenBLAS the same thread budget. The snapshot records
-the date, machine, and thread settings. For individual runs, see the
+and lets Rayon and OpenBLAS choose their own thread counts by default. The
+snapshot records the date, machine, and thread settings. For individual runs,
+see the
 [TRF benchmark commands](../crates/basin/benches/benchmarking.md#dense-trf-backends).

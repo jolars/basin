@@ -201,15 +201,16 @@ tasks:
     cmds:
       - |
         set -eu
-        trf_threads="${TRF_BENCH_THREADS:-$(nproc)}"
-        if ! [ "$trf_threads" -gt 0 ]; then
-          echo "TRF_BENCH_THREADS must be a positive integer." >&2
-          exit 1
+        trf_threads="${TRF_BENCH_THREADS:-}"
+        if [ -n "$trf_threads" ]; then
+          if ! [ "$trf_threads" -gt 0 ]; then
+            echo "TRF_BENCH_THREADS must be a positive integer." >&2
+            exit 1
+          fi
+          export RAYON_NUM_THREADS="$trf_threads"
+          export OMP_NUM_THREADS="$trf_threads"
+          export OPENBLAS_NUM_THREADS="$trf_threads"
         fi
-        export RAYON_NUM_THREADS="$trf_threads"
-        export OMP_NUM_THREADS="$trf_threads"
-        export OPENBLAS_NUM_THREADS="$trf_threads"
-        echo "TRF thread budget: $trf_threads"
         mkdir -p target
         CRITERION_HOME="$(mktemp -d "$PWD/target/trf-criterion.XXXXXXXX")"
         export CRITERION_HOME
@@ -231,11 +232,6 @@ tasks:
 
   bench:competitors:
     desc: "Measure competitor convergence traces and refresh the website data."
-    env:
-      RAYON_NUM_THREADS: "1"
-      OMP_NUM_THREADS: "1"
-      OPENBLAS_NUM_THREADS: "1"
-      MKL_NUM_THREADS: "1"
     summary: |
       Runs the `trace` harness, including LM exponential fitting against
       levenberg-marquardt and constrained quadratic optimization against cobyla

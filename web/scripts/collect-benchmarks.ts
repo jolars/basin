@@ -233,7 +233,10 @@ const data = {
         arch: process.arch,
         cpu: cpus()[0]?.model.trim() ?? "unknown",
         ...(trf && {
-            rayonThreads: process.env.RAYON_NUM_THREADS || "default",
+            rayonThreads:
+                process.env.RAYON_NUM_THREADS ||
+                process.env.RAYON_RS_NUM_CPUS ||
+                "default",
             openBlasThreadSettings: threadSettings || "default",
         }),
     },

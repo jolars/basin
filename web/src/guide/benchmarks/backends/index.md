@@ -118,9 +118,9 @@ OpenBLAS once the model meets their size thresholds.
 
 <BackendFigure solver="trf" problem="denselsq" />
 
-Measured on {{ trf.generatedAt }} using an {{ trf.env.cpu }}. Rayon was
-configured for {{ trf.env.rayonThreads }} threads. OpenBLAS thread settings for
-this run were <code>{{ trf.env.openBlasThreadSettings }}</code>.
+Measured on {{ trf.generatedAt }} using an {{ trf.env.cpu }}. The Rayon
+thread setting was <code>{{ trf.env.rayonThreads }}</code>. The OpenBLAS
+thread settings were <code>{{ trf.env.openBlasThreadSettings }}</code>.
 
 ## Sparse least squares
 

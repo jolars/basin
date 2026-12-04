@@ -106,11 +106,11 @@ Timing includes solver construction and all evaluations. It excludes preparation
 of the input data and start vectors.
 
 `task bench:trf` runs both builds and refreshes the website's TRF data. The
-task gives Rayon and OpenBLAS the same thread budget, defaulting to the number
-of logical CPUs reported by `nproc`. Set `TRF_BENCH_THREADS=1` for serial
-timings or use a larger value to test a specific thread budget. Pure-Rust
-nalgebra's SVD runs serially. The 192-parameter fit is large enough for the
-portable SVD to parallelize its Jacobi sweeps after QR compression.
+task inherits the thread settings from the environment, so Rayon and OpenBLAS
+choose their own thread counts by default. Set `TRF_BENCH_THREADS` to apply
+the same explicit thread limit to both runtimes in a local experiment.
+Pure-Rust nalgebra's SVD runs serially. The 192-parameter fit is large enough
+for the portable SVD to parallelize its Jacobi sweeps after QR compression.
 
 ## BFGS stationarity
 

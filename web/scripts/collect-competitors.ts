@@ -13,11 +13,12 @@
  * machine-specific and shared runners are noisy. Refresh locally and commit
  * the regenerated JSON.
  */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import {
     COMPETITOR_CASES as CASE_ORDER,
     LIBRARY_ORDER,
@@ -92,18 +93,33 @@ const versions = Object.fromEntries(
         return [name, version];
     }),
 );
-const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
+const exec = promisify(execFile);
+const git = (...args: string[]) => exec("git", args, { cwd: repoRoot });
+const [compiler, revision, status] = await Promise.all([
+    exec("rustc", ["--version"]),
+    git("rev-parse", "HEAD"),
+    git("status", "--porcelain"),
+]);
+const threadOverrides = Object.fromEntries(
+    [
+        "RAYON_NUM_THREADS",
+        "RAYON_RS_NUM_CPUS",
+        "OPENBLAS_NUM_THREADS",
+        "GOTO_NUM_THREADS",
+        "OMP_NUM_THREADS",
+        "MKL_NUM_THREADS",
+    ]
+        .filter((name) => process.env[name])
+        .map((name) => [name, process.env[name]]),
+);
 
 const data = {
     generatedAt: new Date().toISOString().slice(0, 10),
     env: {
-        compiler: execFileSync("rustc", ["--version"], {
-            encoding: "utf8",
-        }).trim(),
-        revision: git("rev-parse", "HEAD"),
-        dirty: git("status", "--porcelain").length > 0,
-        threads: 1,
+        compiler: compiler.stdout.trim(),
+        revision: revision.stdout.trim(),
+        dirty: status.stdout.trim().length > 0,
+        threadOverrides,
         os: process.platform,
         arch: process.arch,
         cpu: cpus()[0]?.model.trim() ?? "unknown",

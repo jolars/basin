@@ -88,7 +88,7 @@ export interface CompetitorBenchmarks {
         compiler: string;
         revision: string;
         dirty: boolean;
-        threads: number;
+        threadOverrides: Record<string, string>;
     };
     repetitions: number;
     versions: Record<string, string>;
