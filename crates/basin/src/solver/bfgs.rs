@@ -1,8 +1,11 @@
+use crate::core::convergence::{
+    check_absolute_gradient_infinity, default_gradient_infinity_tolerance,
+};
 use crate::core::inner::{InitialState, WarmStart};
 use crate::core::math::{
     DenseBackend, Dot, GeneralRankOneUpdate, MatVec, MatrixIdentity,
-    MatrixIndex, NegInPlace, NormSquared, Scalar, ScaleInPlace, ScaledAdd,
-    VectorLen,
+    MatrixIndex, NegInPlace, NormInfinity, NormSquared, Scalar, ScaleInPlace,
+    ScaledAdd, VectorLen,
 };
 use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
@@ -58,8 +61,9 @@ pub use initial_inverse_hessian::{
 /// stays backend-generic. Fixed seeds additionally require `M: Clone +
 /// MatrixIndex<F>`; closure initializers require `M: MatrixIndex<F>`, but
 /// not `Clone`. These optional requirements do not affect the default seed.
-/// Custom vector backends can enable the default stationarity check by
-/// implementing [`DenseBackend::dense_norm_infinity`].
+/// Custom vectors must implement [`NormInfinity`]. Implement [`DenseBackend`]
+/// to infer the matrix type, or supply it explicitly with
+/// [`with_matrix_and_line_search`](Self::with_matrix_and_line_search).
 ///
 /// # Examples
 ///
@@ -104,7 +108,7 @@ pub use initial_inverse_hessian::{
 /// ```
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Bfgs<
-    V: DenseBackend<F>,
+    V,
     F: Scalar = f64,
     M = <V as DenseBackend<F>>::Matrix,
     S = Wolfe<F>,
@@ -143,7 +147,7 @@ impl<V: DenseBackend<F>, F: Scalar, S>
     }
 }
 
-impl<V: DenseBackend<F>, F: Scalar, M, S> Bfgs<V, F, M, S> {
+impl<V, F: Scalar, M, S> Bfgs<V, F, M, S> {
     /// Construct with an explicit matrix type and a configured line search.
     /// The line search resets its evolving history on each fresh initialization.
     pub fn with_matrix_and_line_search(line_search: S) -> Self {
@@ -159,7 +163,7 @@ impl<V: DenseBackend<F>, F: Scalar, M, S> Bfgs<V, F, M, S> {
     }
 }
 
-impl<V: DenseBackend<F>, F: Scalar, M, S, I> Bfgs<V, F, M, S, I> {
+impl<V, F: Scalar, M, S, I> Bfgs<V, F, M, S, I> {
     /// Current inverse-Hessian model, available after initialization.
     /// Use [`crate::Executor::run_with_solver`] to retain it after a solve.
     pub fn inverse_hessian(&self) -> Option<&M> {
@@ -258,9 +262,9 @@ where
     P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
     S: LineSearch<P, V, F, Error = P::Error>,
     I: InitialInverseHessian<V, M, F>,
-    V: DenseBackend<F>
-        + Clone
+    V: Clone
         + Dot<F>
+        + NormInfinity<F>
         + NormSquared<F>
         + ScaledAdd<F>
         + ScaleInPlace<F>
@@ -278,18 +282,10 @@ where
         _: &Problem<P>,
         state: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
-        let (param, cost, gradient) = state.current()?;
-        let value = gradient.dense_norm_infinity()?;
-        let bound =
-            crate::core::convergence::default_gradient_infinity_tolerance();
-        if !(cost.is_finite()
-            && value.is_finite()
-            && value <= bound
-            && param.dense_norm_infinity()?.is_finite())
-        {
-            return None;
-        }
-        crate::core::convergence::gradient_infinity_termination(value, bound)
+        check_absolute_gradient_infinity(
+            state,
+            default_gradient_infinity_tolerance(),
+        )
     }
 
     fn check_convergence_with_gradient_override(
@@ -439,16 +435,11 @@ where
 }
 
 /// A point warm start reevaluates the point and constructs the configured seed.
-impl<V: DenseBackend<F> + Clone, F: Scalar, M, S, I> InitialState<V>
-    for Bfgs<V, F, M, S, I>
-{
+impl<V: Clone, F: Scalar, M, S, I> InitialState<V> for Bfgs<V, F, M, S, I> {
     type State = FirstOrderState<V, F>;
     fn seed(&self, x: &V) -> Self::State {
         FirstOrderState::new(x.clone())
     }
 }
 
-impl<V: DenseBackend<F> + Clone, F: Scalar, M, S, I> WarmStart<V>
-    for Bfgs<V, F, M, S, I>
-{
-}
+impl<V: Clone, F: Scalar, M, S, I> WarmStart<V> for Bfgs<V, F, M, S, I> {}

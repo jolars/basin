@@ -93,6 +93,13 @@ without a gradient stop, or pass a different threshold. Explicit
 Euclidean gradient tolerances keep their existing meaning and replace
 the default check.
 
+Custom parameter vectors now need to implement `NormInfinity<F>`. Move any
+`DenseBackend::dense_norm_infinity` implementation to
+`NormInfinity::norm_infinity`, which returns the norm directly as `F`.
+Keep `DenseBackend<F>` to infer the inverse-Hessian matrix type with
+`Bfgs::new` or `Bfgs::with_line_search`. To supply the matrix type yourself,
+use `Bfgs::<V, F, M, _>::with_matrix_and_line_search(search)`.
+
 ## L-BFGS default stationarity
 
 `Lbfgs::new()` now checks the gradient infinity norm before each

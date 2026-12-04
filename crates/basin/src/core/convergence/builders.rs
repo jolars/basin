@@ -154,8 +154,8 @@ step_setters!([L, V, F: Scalar] NonlinearCg<L, V, F>, []);
 gradient_setters!([L, V, F: Scalar] NonlinearCg<L, V, F>, []);
 cost_setters!([V, F: Scalar] Sgd<V,F>, []);
 step_setters!([V, F: Scalar] Sgd<V,F>, []);
-cost_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, [V: crate::DenseBackend<F>]);
-step_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, [V: crate::DenseBackend<F>]);
+cost_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, []);
+step_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, []);
 cost_setters!([V,Mode,L,F:Scalar] LimitedMemoryBfgs<V,F,Mode,L>, []);
 step_setters!([V,Mode,L,F:Scalar] LimitedMemoryBfgs<V,F,Mode,L>, []);
 cost_setters!([L,F:Scalar] ProjectedGradientDescent<L,F>, []);
@@ -220,7 +220,7 @@ step_setters!([I,V,F:Scalar,Evaluation,H:HookMode] DeInject<I,V,F,Evaluation,H>,
 cost_setters!([V,I,T,A,F:Scalar,H:HookMode] BasinHopping<I,V,F,T,A,H>, [I: crate::WarmStart<V>]);
 step_setters!([V,I,T,A,F:Scalar,H:HookMode] BasinHopping<I,V,F,T,A,H>, [I: crate::WarmStart<V>]);
 gradient_setters!([L, V, F: Scalar] GradientDescent<L, V, F>, []);
-gradient_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, [V: crate::DenseBackend<F>]);
+gradient_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, []);
 
 macro_rules! gradient_infinity_setters {
     ([$($generic:tt)*] $solver:ty, [$($bound:tt)*]) => {
@@ -259,7 +259,7 @@ macro_rules! gradient_infinity_setters {
     };
 }
 
-gradient_infinity_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, [V: crate::DenseBackend<F>]);
+gradient_infinity_setters!([V, L, M, I, F: Scalar] Bfgs<V,F,M,L,I>, []);
 gradient_infinity_setters!([L, V, F: Scalar] GradientDescent<L, V, F>, []);
 gradient_infinity_setters!([V,L,F:Scalar] Lbfgs<V,F,L>, []);
 gradient_infinity_setters!([L, V, F: Scalar] NonlinearCg<L, V, F>, []);

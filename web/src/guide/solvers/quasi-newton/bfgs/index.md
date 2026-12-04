@@ -114,6 +114,10 @@ inspect `inverse_hessian()`.
 You can supply another strategy through `Bfgs::with_line_search(search)`.
 Choose a strategy that provides the curvature conditions the update needs.
 
+Custom parameter vectors require `NormInfinity<F>` for the stationarity
+check. Use `Bfgs::<V, F, M, _>::with_matrix_and_line_search(search)` to
+choose the matrix type directly.
+
 Supported parameter types are `[F; N]` (with `[[F; N]; N]` inverse Hessians),
 `Vec<F>`, `nalgebra::DVector<F>`, `nalgebra::SVector<F, N>`,
 `ndarray::Array1<F>`, and `faer::Col<F>`, with `F = f32` or `f64`. The default

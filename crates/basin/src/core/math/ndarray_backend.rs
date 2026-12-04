@@ -815,10 +815,6 @@ impl<F: Scalar> super::ScaleRowsInPlace<F> for Array2<F> {
 
 impl<F: Scalar> super::DenseBackend<F> for ndarray::Array1<F> {
     type Matrix = ndarray::Array2<F>;
-
-    fn dense_norm_infinity(&self) -> Option<F> {
-        Some(super::NormInfinity::norm_infinity(self))
-    }
 }
 
 impl<V, F> super::MatVecInto<V, F> for Array2<F>

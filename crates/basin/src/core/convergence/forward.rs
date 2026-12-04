@@ -53,7 +53,7 @@ impl<CG, CX, CC, CT, So, F: Scalar>
     forward_setting!(BarrierMethod, with_inner_max_iter, inner_max_iter: u64);
 }
 
-impl<CG, CX, CC, CT, V: crate::DenseBackend<F>, M, S, I, F: Scalar>
+impl<CG, CX, CC, CT, V, M, S, I, F: Scalar>
     ConfiguredSolver<Bfgs<V, F, M, S, I>, CG, CX, CC, CT>
 {
     forward_setting!(Bfgs, with_relative_curvature_tolerance, epsilon: F);

@@ -705,14 +705,6 @@ impl core::error::Error for LinearSolveError {}
 pub trait DenseBackend<F: super::Scalar = f64> {
     /// Dense matrix used for solver-owned models by default.
     type Matrix;
-
-    /// Infinity norm for dense algorithms that use it for default stopping.
-    ///
-    /// Delegate to [`NormInfinity`](super::NormInfinity) when available.
-    /// The compatibility default leaves the check disabled for custom vectors.
-    fn dense_norm_infinity(&self) -> Option<F> {
-        None
-    }
 }
 
 /// Matrix dimensions, independently of scalar access or multiplication.

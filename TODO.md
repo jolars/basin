@@ -261,14 +261,11 @@ whether to adopt the conditional changes below.
   restoration. See [TrustRegion](crates/basin/src/solver/trust_region.rs)
   and [the documented
   annotations](web/src/guide/migrating-to-v4/index.md#evaluation-buffer-reuse).
-- [ ] **Use the existing infinity-norm capability in BFGS.** A custom vector
-  implementing `NormInfinity` can skip the 4.0 stationarity default because
-  `DenseBackend::dense_norm_infinity` defaults to `None`. Require
-  `NormInfinity` for solving and use `DenseBackend` for matrix inference. An
-  explicitly supplied matrix should work with a vector that has no default
-  matrix association. Test that a custom vector near stationarity stops at
-  iteration zero. See [BFGS](crates/basin/src/solver/bfgs.rs) and
-  [DenseBackend](crates/basin/src/core/math/linalg.rs).
+- [x] **Use the existing infinity-norm capability in BFGS.** BFGS requires
+  `NormInfinity` for stationarity. `DenseBackend` handles matrix inference,
+  and custom vectors can use an explicit matrix without implementing it.
+  The [regression tests](crates/basin/tests/bfgs_progress.rs) cover both paths.
+  See the [migration guide](web/src/guide/migrating-to-v4/index.md#bfgs-default-stationarity).
 - [x] **Make borrowing a problem straightforward.** Shared references forward
   problem traits, including fused and in-place callbacks and typed
   constraints. See the [migration

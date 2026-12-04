@@ -20,11 +20,18 @@ find the global minimum. Compare evaluation counts and the quality of the
 returned point on your own problem.
 :::
 
-## Constraints and derivatives
+## Backend requirements
+
+[BFGS](https://docs.rs/basin/latest/basin/solver/bfgs/struct.Bfgs.html)
+requires `NormInfinity<F>` on custom parameter vectors. Implement
+`DenseBackend<F>` to infer the inverse-Hessian matrix type, or supply it
+explicitly. See [Nocedal and Wright (2006), Chapter 6](./quasi-newton/bfgs/#ref-nocedal-wright-2006).
 
 For ndarray fits, trust-region reflective can use LAPACK SVD with
 `ndarray-blas` and a linked LP64 BLAS/LAPACK provider.
 [TrustRegionReflective API reference](https://docs.rs/basin/latest/basin/solver/trust_region_reflective/struct.TrustRegionReflective.html)
+
+## Constraints and derivatives
 
 Choose a solver that handles every constraint block your problem declares. Box
 bounds, linear constraints, and nonlinear constraints are different

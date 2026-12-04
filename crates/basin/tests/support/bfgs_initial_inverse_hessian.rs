@@ -1,8 +1,8 @@
 use basin::{
     Bfgs, Constant, CostFunction, DenseBackend, DenseMatrixFromFn, Dot,
     Executor, GeneralRankOneUpdate, Gradient, MatVec, MatrixIdentity,
-    MatrixIndex, NegInPlace, NormSquared, Scalar, ScaleInPlace, ScaledAdd,
-    State, VectorIndex, VectorLen,
+    MatrixIndex, NegInPlace, NormInfinity, NormSquared, Scalar, ScaleInPlace,
+    ScaledAdd, State, VectorIndex, VectorLen,
 };
 use std::convert::Infallible;
 
@@ -49,6 +49,7 @@ where
         + VectorLen
         + VectorIndex<F>
         + Dot<F>
+        + NormInfinity<F>
         + NormSquared<F>
         + ScaledAdd<F>
         + ScaleInPlace<F>

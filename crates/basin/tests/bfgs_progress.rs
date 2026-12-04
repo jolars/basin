@@ -1,8 +1,10 @@
 //! BFGS owns its model; progress and exact continuation share the public state API.
 
 use basin::{
-    Bfgs, CostFunction, DenseMatrix, Executor, FirstOrderState, Gradient,
-    State, Wolfe,
+    Bfgs, ConvergenceTest, CostFunction, DenseBackend, DenseMatrix, Dot,
+    Executor, FirstOrderState, GeneralRankOneUpdate, Gradient, MatVec,
+    NegInPlace, NormInfinity, NormSquared, ScaleInPlace, ScaledAdd, State,
+    Termination, TerminationStage, VectorLen, Wolfe,
 };
 use std::convert::Infallible;
 
@@ -42,6 +44,141 @@ fn bfgs_checks_default_stationarity_at_the_initial_boundary() {
     assert!(result.report.termination.is_converged());
     assert_eq!(result.counts.cost_evals, 1);
     assert_eq!(result.counts.gradient_evals, 1);
+}
+
+// Exercise the same vector operations with and without a matrix association.
+#[derive(Clone)]
+struct CustomVector<const INFER_MATRIX: bool>([f64; 2]);
+
+impl DenseBackend for CustomVector<true> {
+    type Matrix = [[f64; 2]; 2];
+}
+
+impl<const INFER_MATRIX: bool> VectorLen for CustomVector<INFER_MATRIX> {
+    fn vec_len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+impl<const INFER_MATRIX: bool> Dot for CustomVector<INFER_MATRIX> {
+    fn dot(&self, other: &Self) -> f64 {
+        self.0.dot(&other.0)
+    }
+}
+
+impl<const INFER_MATRIX: bool> NormSquared for CustomVector<INFER_MATRIX> {
+    fn norm_squared(&self) -> f64 {
+        self.0.norm_squared()
+    }
+}
+
+impl<const INFER_MATRIX: bool> NormInfinity for CustomVector<INFER_MATRIX> {
+    fn norm_infinity(&self) -> f64 {
+        self.0.norm_infinity()
+    }
+}
+
+impl<const INFER_MATRIX: bool> ScaledAdd for CustomVector<INFER_MATRIX> {
+    fn scaled_add(&mut self, alpha: f64, other: &Self) {
+        self.0.scaled_add(alpha, &other.0);
+    }
+}
+
+impl<const INFER_MATRIX: bool> ScaleInPlace for CustomVector<INFER_MATRIX> {
+    fn scale_in_place(&mut self, alpha: f64) {
+        self.0.scale_in_place(alpha);
+    }
+}
+
+impl<const INFER_MATRIX: bool> NegInPlace for CustomVector<INFER_MATRIX> {
+    fn neg_in_place(&mut self) {
+        self.0.neg_in_place();
+    }
+}
+
+impl<const INFER_MATRIX: bool> MatVec<CustomVector<INFER_MATRIX>>
+    for [[f64; 2]; 2]
+{
+    fn matvec(
+        &self,
+        x: &CustomVector<INFER_MATRIX>,
+    ) -> CustomVector<INFER_MATRIX> {
+        CustomVector(self.matvec(&x.0))
+    }
+}
+
+impl<const INFER_MATRIX: bool> GeneralRankOneUpdate<CustomVector<INFER_MATRIX>>
+    for [[f64; 2]; 2]
+{
+    fn general_rank_one_update(
+        &mut self,
+        alpha: f64,
+        u: &CustomVector<INFER_MATRIX>,
+        v: &CustomVector<INFER_MATRIX>,
+    ) {
+        self.general_rank_one_update(alpha, &u.0, &v.0);
+    }
+}
+
+struct CustomSphere<const INFER_MATRIX: bool>;
+
+impl<const INFER_MATRIX: bool> CostFunction for CustomSphere<INFER_MATRIX> {
+    type Param = CustomVector<INFER_MATRIX>;
+    type Output = f64;
+    type Error = Infallible;
+
+    fn cost(&self, x: &Self::Param) -> Result<f64, Infallible> {
+        Ok(x.norm_squared())
+    }
+}
+
+impl<const INFER_MATRIX: bool> Gradient for CustomSphere<INFER_MATRIX> {
+    type Gradient = CustomVector<INFER_MATRIX>;
+
+    fn gradient(&self, x: &Self::Param) -> Result<Self::Gradient, Infallible> {
+        Ok(CustomVector(x.0.map(|value| 2.0 * value)))
+    }
+}
+
+#[test]
+fn custom_vector_uses_default_stationarity_with_an_inferred_matrix() {
+    let result = Executor::from_start(
+        CustomSphere,
+        Bfgs::new(),
+        CustomVector::<true>([4e-9, -4e-9]),
+    )
+    .max_iter(2)
+    .run()
+    .unwrap();
+    assert_eq!(result.iter(), 0);
+    assert_eq!(result.report.stage, TerminationStage::Boundary);
+    assert_eq!(result.counts.cost_evals, 1);
+    assert_eq!(result.counts.gradient_evals, 1);
+    let Termination::Converged(stop) = result.report.termination else {
+        panic!("expected gradient convergence");
+    };
+    assert_eq!(
+        stop.criteria()[0].test,
+        ConvergenceTest::AbsoluteGradientInfinity,
+    );
+}
+
+#[test]
+fn explicit_matrix_works_without_a_default_matrix_association() {
+    let solver =
+        Bfgs::<CustomVector<false>, f64, [[f64; 2]; 2], _>::with_matrix_and_line_search(
+            basin::Constant(0.5),
+        )
+        .with_absolute_gradient_infinity_tolerance(0.0)
+        .with_relative_curvature_tolerance(1e-10);
+    let result =
+        Executor::from_start(CustomSphere, solver, CustomVector([4e-9, -4e-9]))
+            .max_iter(2)
+            .run()
+            .unwrap();
+    assert_eq!(result.iter(), 1);
+    assert_eq!(result.state.param().0, [0.0, 0.0]);
+    assert!(result.report.termination.is_converged());
 }
 
 #[test]
