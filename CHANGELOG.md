@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [4.0.0](https://github.com/jolars/basin/compare/v3.6.0...v4.0.0) (2026-12-04)
 
 ### Highlights
 
@@ -13,6 +13,92 @@ Basin 4.0 is a major release with many breaking changes. Review these changes be
 - **Custom solvers and hooks.** Solver initialization and steps now update state in place. Custom line searches use a shared context for step bounds and evaluation accounting. Call `.into_local()` before registering hooks that capture thread-local data such as `Rc`.
 
 See the [Basin 4.0 migration guide](https://github.com/jolars/basin/blob/main/web/src/guide/migrating-to-v4/index.md) for API replacements and upgrade examples.
+
+### Breaking changes
+
+- count nonlinear constraint evaluations separately ([`0d5e74c`](https://github.com/jolars/basin/commit/0d5e74cd9c6f4f93c4b22af935af1f3285c799d4))
+- use authoritative counts in `cost_evals()` ([`f474e40`](https://github.com/jolars/basin/commit/f474e409cdf59e955c3d4f3f18506b1cb750635e))
+- hide scratch storage in `TrustRegion` models ([`355dc0f`](https://github.com/jolars/basin/commit/355dc0f8d8eddeb32dc4ddec015c5e53d6be54fe))
+- use `NormInfinity` for BFGS stationarity ([`4a5fb3b`](https://github.com/jolars/basin/commit/4a5fb3b5cd6ff52107ddf5dbb30bde7cf79645cc))
+- name convergence setters after their tests ([`24c2997`](https://github.com/jolars/basin/commit/24c2997ba5c78895a9bdad8667b836ce3a2c6cd2))
+- unify scalar root errors under `RootError` ([`89cfdeb`](https://github.com/jolars/basin/commit/89cfdeb8ece9b2820acedacf90c89750a537f9fb))
+- require `State::publish_selection` ([`64b6554`](https://github.com/jolars/basin/commit/64b655437e7139194aa4d99b2a19aa23dbc3d30f))
+- support clean stops during solver initialization ([`dd506f4`](https://github.com/jolars/basin/commit/dd506f4bdee9d9b554f82a34009d1df189ff747b))
+- forward problem traits through shared references ([`0caf428`](https://github.com/jolars/basin/commit/0caf4287a962cd54cd7e7d67f48995ff4b54a219))
+- make `Lbfgs` unconstrained by default ([`34fcc49`](https://github.com/jolars/basin/commit/34fcc493bb6b963169263512f4c2b7659a5ae89c))
+- standardize absolute stationarity defaults ([`71c771e`](https://github.com/jolars/basin/commit/71c771e2be27944c312e421b74cf1db85491e9d8))
+- set default stationarity tolerance for `ProjectedGradientDescent` ([`3b72076`](https://github.com/jolars/basin/commit/3b720763763c2aee13b5997eb6763fec7af6bf65))
+- use gradient infinity norm by default in `GradientDescent` ([`c8a2dc8`](https://github.com/jolars/basin/commit/c8a2dc8e0cb3fd16cea538cc5631e812aa220482))
+- use gradient infinity norm by default in `TrustRegion` ([`0205202`](https://github.com/jolars/basin/commit/02052020ca9b39cd6e1ac2c13332aec150af9772))
+- expose Jacobian product evaluation accounting ([`840c69e`](https://github.com/jolars/basin/commit/840c69eb0b6754f181311cfb8c901c68e1214c62))
+- consolidate the line search contract ([`2bfabd1`](https://github.com/jolars/basin/commit/2bfabd1695db4bca06004b6400da82be056a7a04))
+- allow configured executors to move between threads ([`b15fb13`](https://github.com/jolars/basin/commit/b15fb13a303efc3034e5dc5ac7167383cebb9fb3))
+- enforce evaluation budgets from problem counts ([`4a27bd4`](https://github.com/jolars/basin/commit/4a27bd419b96a434d4951d8eccb54e08684e27d3))
+- step solvers in place ([`c5431eb`](https://github.com/jolars/basin/commit/c5431eb716709dcc2d426418e059c297bd09dc68)), refs [#140](https://github.com/jolars/basin/issues/140)
+- make evaluation buffer reuse automatic ([`c900e57`](https://github.com/jolars/basin/commit/c900e574232cbffe22af5ae8f1244180927e6a71))
+- make threaded finite differences opt-in ([`93ff7e2`](https://github.com/jolars/basin/commit/93ff7e2a188d735095a18f6f9ec599ff9ffbe213))
+- default to square finite-difference Hessians ([`d938089`](https://github.com/jolars/basin/commit/d9380890ccae828f144a129bdfeb806543ccd5a9))
+- remove Nelder-Mead cost-change tolerances ([`c02a9e9`](https://github.com/jolars/basin/commit/c02a9e9fbf541b6a60457ab0b9282936bce7c82f)), closes [#146](https://github.com/jolars/basin/issues/146)
+- make solver batch evaluation opt-in ([`a01c1b6`](https://github.com/jolars/basin/commit/a01c1b657abb86bcb1f6cd9f4cf0b4cd605ae41d))
+- make checked records the progress API ([`55443f9`](https://github.com/jolars/basin/commit/55443f97fca7792c32977389bc4a84f59dc5afca))
+- rename checkpoints and state snapshots ([`c3946d7`](https://github.com/jolars/basin/commit/c3946d7aa20a0749c2088f134a2556a15d741d49))
+- split Serde support from Postcard checkpoint files ([`e731fe1`](https://github.com/jolars/basin/commit/e731fe132e93a304f072682b6b1f56e8086bbb47))
+
+### Features
+
+- support scoped hooks and solver-aware stops ([`186bc83`](https://github.com/jolars/basin/commit/186bc83eaf41940fb34f0acad2cb3f49802b6570))
+- count nonlinear constraint evaluations separately ([`0d5e74c`](https://github.com/jolars/basin/commit/0d5e74cd9c6f4f93c4b22af935af1f3285c799d4))
+- return progress on opt-in callback stops ([`3ccc688`](https://github.com/jolars/basin/commit/3ccc6889272318496e71859886d74b6023ef3eb0))
+- support clean stops during solver initialization ([`dd506f4`](https://github.com/jolars/basin/commit/dd506f4bdee9d9b554f82a34009d1df189ff747b))
+- forward problem traits through shared references ([`0caf428`](https://github.com/jolars/basin/commit/0caf4287a962cd54cd7e7d67f48995ff4b54a219))
+- make `Lbfgs` unconstrained by default ([`34fcc49`](https://github.com/jolars/basin/commit/34fcc493bb6b963169263512f4c2b7659a5ae89c))
+- standardize absolute stationarity defaults ([`71c771e`](https://github.com/jolars/basin/commit/71c771e2be27944c312e421b74cf1db85491e9d8))
+- set default stationarity tolerance for `ProjectedGradientDescent` ([`3b72076`](https://github.com/jolars/basin/commit/3b720763763c2aee13b5997eb6763fec7af6bf65))
+- use gradient infinity norm by default in `GradientDescent` ([`c8a2dc8`](https://github.com/jolars/basin/commit/c8a2dc8e0cb3fd16cea538cc5631e812aa220482))
+- use gradient infinity norm by default in `TrustRegion` ([`0205202`](https://github.com/jolars/basin/commit/02052020ca9b39cd6e1ac2c13332aec150af9772))
+- unify stationarity defaults for `Bfgs`, `Lbfgs`, and `NonlinearCg` ([`12bea64`](https://github.com/jolars/basin/commit/12bea64abe80e9ac5d401387fab7b0f822b443d8))
+- add default stationarity thresholds to unbounded `Lbfgs` ([`d257964`](https://github.com/jolars/basin/commit/d2579646d9c7d0831e1ebd1e185cdbd6aa263d87))
+- add default stationarity thresholds to `Bfgs` ([`7173a4e`](https://github.com/jolars/basin/commit/7173a4e081600825d8bda568ee9bb28609d18485))
+- add solver-aware stopping hooks ([`a89283f`](https://github.com/jolars/basin/commit/a89283fdfa2afea0080df3a78833a4f7e55b4046))
+- let line-search wrappers restrict step bounds ([`b0d3078`](https://github.com/jolars/basin/commit/b0d3078d9d88ccf16bd5335d5f55428c2a471d7f))
+- expose Jacobian product evaluation accounting ([`840c69e`](https://github.com/jolars/basin/commit/840c69eb0b6754f181311cfb8c901c68e1214c62))
+- consolidate the line search contract ([`2bfabd1`](https://github.com/jolars/basin/commit/2bfabd1695db4bca06004b6400da82be056a7a04))
+- allow configured executors to move between threads ([`b15fb13`](https://github.com/jolars/basin/commit/b15fb13a303efc3034e5dc5ac7167383cebb9fb3))
+- enforce evaluation budgets from problem counts ([`4a27bd4`](https://github.com/jolars/basin/commit/4a27bd419b96a434d4951d8eccb54e08684e27d3))
+- step solvers in place ([`c5431eb`](https://github.com/jolars/basin/commit/c5431eb716709dcc2d426418e059c297bd09dc68)), refs [#140](https://github.com/jolars/basin/issues/140)
+- add Ask AI to the Basin docs ([`a026ab3`](https://github.com/jolars/basin/commit/a026ab390a4291443480af2fa08ee116ac0308ed))
+- make evaluation buffer reuse automatic ([`c900e57`](https://github.com/jolars/basin/commit/c900e574232cbffe22af5ae8f1244180927e6a71))
+- make threaded finite differences opt-in ([`93ff7e2`](https://github.com/jolars/basin/commit/93ff7e2a188d735095a18f6f9ec599ff9ffbe213))
+- default to square finite-difference Hessians ([`d938089`](https://github.com/jolars/basin/commit/d9380890ccae828f144a129bdfeb806543ccd5a9))
+- make solver batch evaluation opt-in ([`a01c1b6`](https://github.com/jolars/basin/commit/a01c1b657abb86bcb1f6cd9f4cf0b4cd605ae41d))
+- make checked records the progress API ([`55443f9`](https://github.com/jolars/basin/commit/55443f97fca7792c32977389bc4a84f59dc5afca))
+- rename checkpoints and state snapshots ([`c3946d7`](https://github.com/jolars/basin/commit/c3946d7aa20a0749c2088f134a2556a15d741d49))
+- split Serde support from Postcard checkpoint files ([`e731fe1`](https://github.com/jolars/basin/commit/e731fe132e93a304f072682b6b1f56e8086bbb47))
+
+### Bug Fixes
+
+- handle missing inner objectives in `BasinHopping` ([`1aead47`](https://github.com/jolars/basin/commit/1aead47e86fecc1be858a46bcec7446fa1bb2a73))
+- preserve curvature search for `MoreSorensen` ([`cf0cb4a`](https://github.com/jolars/basin/commit/cf0cb4aba50638320e5e65e57f2e17a21ad142ab))
+- return usable line-search results on exhaustion ([`ae36f0f`](https://github.com/jolars/basin/commit/ae36f0fdb0d557ce071a852b375f17a7fd895e0e))
+- preserve small projected gradients in convergence checks ([`7c52409`](https://github.com/jolars/basin/commit/7c52409845f9122442a3fb9e9d73a0bfe2f09b64))
+- remove Nelder-Mead cost-change tolerances ([`c02a9e9`](https://github.com/jolars/basin/commit/c02a9e9fbf541b6a60457ab0b9282936bce7c82f)), closes [#146](https://github.com/jolars/basin/issues/146)
+- require checked state record readers ([`b5ba11c`](https://github.com/jolars/basin/commit/b5ba11c2250f7bb4035a3e776727faacd76908ce))
+
+### Performance Improvements
+
+- use LAPACK SVD for `ndarray-blas` in `TrustRegionReflective` ([`90f3dae`](https://github.com/jolars/basin/commit/90f3daed61dc4dba567bd963a688a7b23a209d88))
+- add opt-in parallel SVD to `TrustRegionReflective` ([`6ece89f`](https://github.com/jolars/basin/commit/6ece89f28049d9c00b1550cbd7721b59fea1d118))
+- compress tall `TrustRegionReflective` models with QR ([`1527c50`](https://github.com/jolars/basin/commit/1527c503f717d36475919b5773e484daba0b5480))
+- reduce Jacobi SVD column normalization cost ([`3e11517`](https://github.com/jolars/basin/commit/3e11517871d7461c91fa0d5b87879b8b6b2aa88b))
+- use LAPACK thin SVD in `TrustRegionReflective` ([`a2d65c1`](https://github.com/jolars/basin/commit/a2d65c17460a37595b448e7d7944113abb1b1243))
+- use nalgebra thin SVD in `TrustRegionReflective` ([`c235e3f`](https://github.com/jolars/basin/commit/c235e3fd9dfea888affeb9ed0b308fea85dcbf31))
+- speed up the portable Jacobi SVD ([`87d78bf`](https://github.com/jolars/basin/commit/87d78bfeea7afbd4ba2878ef558064f997d5373a))
+- use faer thin SVD in `TrustRegionReflective` ([`410878c`](https://github.com/jolars/basin/commit/410878cb7203a5b5a8e4e5e263a6590168381819))
+- validate COBYLA constraint layouts in place ([`fbc1517`](https://github.com/jolars/basin/commit/fbc151701cf4dd8f8c04e144d269e90481a62a0e))
+- reduce COBYLA and SLSQP bookkeeping overhead ([`fbd5c17`](https://github.com/jolars/basin/commit/fbd5c17d2adcd9836b43c38732284271024d2873))
+- reduce COBYLA and SLSQP constraint overhead ([`3c7247f`](https://github.com/jolars/basin/commit/3c7247fc2dfc7fb0718d51893f7d43885eb333a1))
+- write backtracking retries in one pass ([`b6ccf77`](https://github.com/jolars/basin/commit/b6ccf77f1b7ef962190a85afc0d7023929f45858))
+- reuse accepted backtracking costs ([`e7d97cc`](https://github.com/jolars/basin/commit/e7d97cc919b95f07615266dffca974dbb178abab))
 
 ## [3.6.0](https://github.com/jolars/basin/compare/v3.5.0...v3.6.0) (2026-11-24)
 
