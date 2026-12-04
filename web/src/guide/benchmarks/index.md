@@ -12,6 +12,7 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 ## Constrained optimization
 
 - [L-BFGS-B](../solvers/quasi-newton/l-bfgs-b/#benchmarks)
+- [BOBYQA](../solvers/derivative-free/bobyqa/#benchmarks)
 - [SLSQP](../solvers/general-constrained/slsqp/#benchmarks)
 - [COBYLA](../solvers/derivative-free/cobyla/#benchmarks)
 

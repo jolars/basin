@@ -84,6 +84,31 @@ fixtures define the problems and settings. The
 [collection script](scripts/collect-competitors.ts) validates the results and
 adds machine and version metadata before updating the committed data.
 
+### BOBYQA
+
+The BOBYQA comparison uses the sum of five copies of Basin's Powell singular
+objective on `[-5, 5]^20`, starting at `[3, -1, 0, 1]` in each block. The
+rotated quadratic is `3(x - 2)^2 + 2(x + y - 1)^2`, starting at `(0, 1)`
+with bounds `[-2, 1] × [-3, 2]`. Basin uses `Vec<f64>` and NLopt 2.9.1 runs
+through the locked `nlopt` crate. Basin checks the objective target and call
+budget at step boundaries. NLopt can check them during a step.
+
+From the repository root in the development shell, build and verify both cases.
+Choose an available CPU in place of 7 for the timed run.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_bobyqa
+target/release/verify_bobyqa --verify-only
+taskset -c 7 target/release/verify_bobyqa --out web/src/lib/data/bobyqa-benchmarks.json
+```
+
+The verifier checks that both implementations start at the supplied point,
+reach the objective target within the budget, and stay within the boxes to
+`1e-12` on all trials. Traced and untraced solves must return identical
+results and evaluation counts. Timing includes solver construction,
+callbacks, and teardown. Trace recording and accuracy checks are outside the
+timed batches.
+
 ### Trust-region reflective
 
 The native Rust comparison runs Basin TRF and `rmpfit` on a bounded exponential

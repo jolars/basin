@@ -12,6 +12,7 @@ let {
     series,
     ariaLabel = "convergence chart",
     yLabel = "suboptimality f(x) − f*",
+    xLabel,
     xScale = "log",
     xUnit = "time",
     /** Drop the per-chart axis titles ("suboptimality f(x) − f*",
@@ -26,6 +27,7 @@ let {
     series: Series[];
     ariaLabel?: string;
     yLabel?: string;
+    xLabel?: string;
     xScale?: "log" | "linear";
     xUnit?: "time" | "evaluations";
     compact?: boolean;
@@ -239,11 +241,12 @@ const g = computed(() => {
                 text-anchor="middle"
             >
                 {{
-                    xUnit === "evaluations"
+                    xLabel ??
+                    (xUnit === "evaluations"
                         ? "residual evaluations"
                         : xScale === "linear"
                           ? "time (ms)"
-                          : "time"
+                          : "time")
                 }}
             </text>
         </template>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+    import BobyqaFigure from "#lib/benchmarks/BobyqaFigure.vue";
+    import data from "#lib/data/bobyqa-benchmarks.json";
     import References from "#lib/docs/References.vue";
 </script>
 
@@ -104,6 +106,34 @@ than a certificate of global optimality or parameter accuracy.
 `with_absolute_radius_tolerance` optionally stops at a coarser `rho` without
 changing the schedule and is disabled by default. Keep evaluation budgets on
 the executor and inspect the termination report after the run.
+
+## Benchmarks
+
+Basin and NLopt run BOBYQA on two smooth objectives with box bounds.
+
+- **Bounded Powell singular.** Five four-variable blocks give a
+  20-variable objective with coupled variables and flat quartic directions
+  near the minimum. The origin is inside the box and has objective value zero.
+- **Rotated quadratic with an active bound.** The cross term couples two
+  variables. The first coordinate reaches its upper bound at the solution
+  `(1, 0)`, where the objective is 3.
+
+Both solvers use the same starting points and boxes, double precision,
+`2n + 1` interpolation points, and initial and final radii of
+{{ data.initial_radius }} and {{ data.final_radius.toExponential() }}.
+The evaluation budget is {{ data.evaluation_budget.toLocaleString("en-US") }}
+objective calls per solve.
+
+The curves show the best feasible objective gap by objective call, sampled
+at regular intervals for longer runs. The vertical axis is logarithmic and
+gaps are floored at $10^{-16}$ for display. The harness independently checks
+the returned objective and box violation before timing solves with trace
+recording disabled. Both solvers reached both targets with zero observed bound
+violation across all trials.
+
+<BobyqaFigure />
+
+[Reproduce the BOBYQA benchmark](https://github.com/jolars/basin/blob/main/web/README.md#bobyqa)
 
 ## Implementation
 

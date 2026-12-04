@@ -322,11 +322,9 @@ compatibility and numerical behavior still need verification.
 - [ ] **Expand comparisons using existing argmin and NLopt dependencies.** Use
   [argmin](https://docs.rs/argmin/0.11.0/argmin/solver/index.html) and the C
   implementations exposed through the existing [`nlopt` Rust
-  bindings](https://docs.rs/nlopt/0.8.1/nlopt/). Start with bounded BOBYQA
-  and constrained SLSQP. For constrained comparisons, check feasibility,
-  stationarity, and complementarity where available.
+  bindings](https://docs.rs/nlopt/0.8.1/nlopt/). For constrained comparisons,
+  check feasibility, stationarity, and complementarity where available.
 
-  - [ ] **Compare bounded BOBYQA against NLopt.**
   - [ ] **Compare trust-region Steihaug against argmin.**
   - [ ] **Compare trust-region dogleg against argmin.**
   - [ ] **Compare particle swarm against argmin.** Reuse the existing PSO
