@@ -224,40 +224,44 @@ whether to adopt the conditional changes below.
   tests](crates/basin/tests/callback_stops.rs).
 - [x] **Require one selection publication hook.** Custom states implement
   `publish_selection() -> Option<SelectionChange>` and `reset_selection()`.
-  The [regression test](crates/basin/tests/owned_execution.rs) covers observer
-  and checkpoint notifications from a custom state during initialization and
-  partial and completed steps. See the [migration
+  The [regression test](crates/basin/tests/owned_execution.rs) covers
+  observer and checkpoint notifications from a custom state during
+  initialization and partial and completed steps. See the [migration
   guide](web/src/guide/migrating-to-v4/index.md#checked-progress-records).
 - [x] **Use authoritative counts in result getters.** Both result types read
-  `cost_evals()` from their raw run counts. Use `EvalCounts::total_work()` for
-  the sum of categories. Step and cost convergence checks cache per solver
-  boundary and preserve that history across exact resume. See the [migration
-  guide](web/src/guide/migrating-to-v4/index.md#checked-progress-records) and
-  [custom-state regression test](crates/basin/tests/state_capabilities.rs).
-- [x] **Count nonlinear constraint work separately.** `ConstraintValues`
-  counts each attempted equality or inequality block callback.
-  `ConstraintJacobian` counts each attempted combined Jacobian callback.
-  Both contribute to total work and carry through nested runs and exact
-  checkpoints. See the [migration guide](web/src/guide/migrating-to-v4/index.md#evaluation-budgets)
-  for replacing existing constraint budgets.
+  `cost_evals()` from their raw run counts. Use `EvalCounts::total_work()`
+  for the sum of categories. Step and cost convergence checks cache per
+  solver boundary and preserve that history across exact resume. See the
+  [migration
+  guide](web/src/guide/migrating-to-v4/index.md#checked-progress-records)
+  and [custom-state regression
+  test](crates/basin/tests/state_capabilities.rs).
+- [x] **Count nonlinear constraint work separately.** `ConstraintValues` counts
+  each attempted equality or inequality block callback. `ConstraintJacobian`
+  counts each attempted combined Jacobian callback. Both contribute to total
+  work and carry through nested runs and exact checkpoints. See the
+  [migration
+  guide](web/src/guide/migrating-to-v4/index.md#evaluation-budgets) for
+  replacing existing constraint budgets.
 - [x] **Make L-BFGS and L-BFGS-B constructors explicit.** `Lbfgs::new()` selects
   unconstrained L-BFGS and `Lbfgsb::new()` selects L-BFGS-B. Both use the
   shared implementation. The [migration
   guide](web/src/guide/migrating-to-v4/index.md#l-bfgs-and-l-bfgs-b-construction)
   calls out 3.x bounded `Lbfgs` call sites because they can still compile
   after upgrading and silently ignore their constraints.
-- [x] **Hide trust-region scratch types from public annotations.**
-  `TrustRegion` uses `ExactHessian<M>`, `MatrixFree`, or
-  `GaussNewtonModel<R, M, G>` as its third type argument.
-  The model owns any retained storage. Regression tests cover inferred and
-  explicit types and continuation from in-memory and serialized checkpoints.
-  See [TrustRegion](crates/basin/src/solver/trust_region.rs) and [the documented
+- [x] **Hide trust-region scratch types from public annotations.** `TrustRegion`
+  uses `ExactHessian<M>`, `MatrixFree`, or `GaussNewtonModel<R, M, G>` as
+  its third type argument. The model owns any retained storage. Regression
+  tests cover inferred and explicit types and continuation from in-memory
+  and serialized checkpoints. See
+  [TrustRegion](crates/basin/src/solver/trust_region.rs) and [the documented
   annotations](web/src/guide/migrating-to-v4/index.md#evaluation-buffer-reuse).
 - [x] **Use the existing infinity-norm capability in BFGS.** BFGS requires
   `NormInfinity` for stationarity. `DenseBackend` handles matrix inference,
-  and custom vectors can use an explicit matrix without implementing it.
-  The [regression tests](crates/basin/tests/bfgs_progress.rs) cover both paths.
-  See the [migration guide](web/src/guide/migrating-to-v4/index.md#bfgs-default-stationarity).
+  and custom vectors can use an explicit matrix without implementing it. The
+  [regression tests](crates/basin/tests/bfgs_progress.rs) cover both paths.
+  See the [migration
+  guide](web/src/guide/migrating-to-v4/index.md#bfgs-default-stationarity).
 - [x] **Make borrowing a problem straightforward.** Shared references forward
   problem traits, including fused and in-place callbacks and typed
   constraints. See the [migration
@@ -268,21 +272,17 @@ whether to adopt the conditional changes below.
   [local history](crates/basin/tests/starter_observers.rs).
   `run_loop_with_solver_stop` exposes the solver to application stops.
   `WithConvergenceCheck` composes a typed numerical check with native
-  convergence. The [COBYLA regression](crates/basin/tests/cobyla_progress.rs)
-  matches the radius-stage adapter's stop report, state, and evaluation counts.
-- [x] **Unify root-finding errors.** `BrentRoot::solve` returns `RootError`
-  and preserves typed callback errors and invalid bracket details. See the
-  [migration guide](web/src/guide/migrating-to-v4/index.md#root-finding-errors).
+  convergence. The [COBYLA
+  regression](crates/basin/tests/cobyla_progress.rs) matches the
+  radius-stage adapter's stop report, state, and evaluation counts.
+- [x] **Unify root-finding errors.** `BrentRoot::solve` returns `RootError` and
+  preserves typed callback errors and invalid bracket details. See the
+  [migration
+  guide](web/src/guide/migrating-to-v4/index.md#root-finding-errors).
 - [x] **Name tolerance setters after their tests.** The setters identify the
-  gradient infinity norm, Euclidean gradient norm, LM trial step, and observed
-  iterate change. See the [migration
+  gradient infinity norm, Euclidean gradient norm, LM trial step, and
+  observed iterate change. See the [migration
   guide](web/src/guide/migrating-to-v4/index.md#tolerance-setter-names).
-- [ ] **Document History's optional costs in the migration guide.** Both
-  `records()` and `into_records()` now return `(u64, Option<F>, Option<F>)`
-  entries. Show how callers handle a missing current or selected cost
-  separately from an evaluated non-finite value. See
-  [History](crates/basin/src/core/observer/history.rs) and [checked
-  progress](web/src/guide/migrating-to-v4/index.md#checked-progress-records).
 
 ## Solvers and integrations
 
@@ -543,19 +543,19 @@ epsilon:
   - [x] **`nalgebra`.** Benchmarked nalgebra's pure-Rust thin SVD and enabled it
     for augmented models with at least six free coordinates.
   - [x] **`nalgebra-lapack`.** Benchmarked economy-size LAPACK `xGESDD` and
-    enabled it for augmented models with at least 32 free coordinates and
-    at least five rows per column.
+    enabled it for augmented models with at least 32 free coordinates and at
+    least five rows per column.
   - [x] **ndarray.** Benchmarked economy-size LAPACK `xGESDD` and enabled it
     with the matching BLAS feature for augmented models with at least 16
     columns, or at least eight columns and six rows per column.
   - [x] **faer.** Benchmarked `Mat::thin_svd` and enabled it for augmented
     models with at least four free coordinates.
-- [x] **Benchmark QR compression for tall dense TRF models.** The portable
-  path tries Householder QR when the augmented matrix has at least 12
-  columns and four rows per column. It applies the reflectors to the
-  residual, factors the triangular matrix with Jacobi SVD, and bases the
-  rank cutoff on the original dimensions. Full-solve comparisons covered
-  tall, nearly square, and rank-deficient fits in both scalar precisions.
+- [x] **Benchmark QR compression for tall dense TRF models.** The portable path
+  tries Householder QR when the augmented matrix has at least 12 columns and
+  four rows per column. It applies the reflectors to the residual, factors
+  the triangular matrix with Jacobi SVD, and bases the rank cutoff on the
+  original dimensions. Full-solve comparisons covered tall, nearly square,
+  and rank-deficient fits in both scalar precisions.
 - [x] **Parallelize Jacobi sweeps for dense TRF.** With the native `parallel`
   feature, `with_parallel(true)` enables round-robin sweeps for portable
   `f32` and `f64` factorizations with at least 64 columns and 32,768 entries
