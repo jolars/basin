@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.0.1](https://github.com/jolars/basin/compare/v4.0.0...v4.0.1) (2026-12-04)
+
+### Performance Improvements
+
+- speed up small `TrustRegionReflective` solves ([`f6630cc`](https://github.com/jolars/basin/commit/f6630cc4722f241cffb0f98663cd143b2c2b6258))
+
 ## [4.0.0](https://github.com/jolars/basin/compare/v3.6.0...v4.0.0) (2026-12-04)
 
 ### Highlights
