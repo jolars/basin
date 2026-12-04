@@ -474,7 +474,7 @@ impl<V, F: Scalar> sealed::Sealed for StepChecks<V, F> {}
 impl<P, S, V, F> Check<P, S> for StepChecks<V, F>
 where
     F: Scalar,
-    S: crate::CountsMirror<Param = V, Float = F>,
+    S: State<Param = V, Float = F>,
     V: Clone + ScaledAdd<F> + NormSquared<F>,
 {
     fn reset(&mut self) {
@@ -489,7 +489,7 @@ where
         _: &Problem<P>,
         state: &S,
     ) -> Option<Termination<S::Float>> {
-        let boundary = (state.iter(), state.cost_evals());
+        let boundary = state.iter();
         if let Some((previous, result)) = &self.cache {
             if *previous == boundary {
                 return result.clone();
@@ -557,7 +557,7 @@ struct CostChangeCheck<F: Scalar> {
     last: Option<F>,
 }
 
-type CheckCache<F> = ((u64, u64), Option<Termination<F>>);
+type CheckCache<F> = (u64, Option<Termination<F>>);
 
 /// Fixed objective-change settings; constructed by solver setters.
 #[doc(hidden)]
@@ -581,7 +581,7 @@ impl<F: Scalar> sealed::Sealed for CostChecks<F> {}
 impl<P, S, F> Check<P, S> for CostChecks<F>
 where
     F: Scalar,
-    S: crate::CountsMirror<Float = F>,
+    S: State<Float = F>,
 {
     fn reset(&mut self) {
         self.cache = None;
@@ -600,7 +600,7 @@ where
         _: &Problem<P>,
         state: &S,
     ) -> Option<Termination<S::Float>> {
-        let boundary = (state.iter(), state.cost_evals());
+        let boundary = state.iter();
         if let Some((previous, result)) = &self.cache {
             if *previous == boundary {
                 return result.clone();
@@ -915,7 +915,7 @@ where
         state: &mut S,
     ) -> Result<SolverStep<S::Float>, Self::Error> {
         let step = self.solver.next_iter(problem, state)?;
-        // A partial step can publish new state without advancing either cache key.
+        // A partial step can publish new state without advancing the iteration.
         self.step.invalidate_cache();
         self.cost.invalidate_cache();
         Ok(step)

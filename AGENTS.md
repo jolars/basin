@@ -24,6 +24,9 @@ and faer backends.
   changes and default-bodied trait methods for compatible updates. Breaking
   changes require a major release. Document replacement types, signatures,
   settings, and behavior in a migration guide as part of each change.
+- Schema, policy, and file format changes can share the current version until
+  that version ships in a release. Apply the documented compatibility rules to
+  released versions.
 - Preserve the default `wasm32-unknown-unknown` build. Gate file I/O, threads,
   rayon, and BLAS/LAPACK-linked math behind non-default features. Use `web-time`
   rather than `std::time::Instant` in default paths.

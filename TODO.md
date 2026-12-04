@@ -228,15 +228,12 @@ whether to adopt the conditional changes below.
   and checkpoint notifications from a custom state during initialization and
   partial and completed steps. See the [migration
   guide](web/src/guide/migrating-to-v4/index.md#checked-progress-records).
-- [ ] **Use authoritative counts in result getters.** A legal custom
-  `CountsMirror` that maps cost to total work can report
-  `result.cost_evals() == 3` and `result.counts.cost_evals == 2` for the
-  same run. Return the raw category from result convenience getters or
-  retire them. Keep mirroring for state storage, migrate aggregates to
-  `EvalCounts::total_work()` or explicit application logic, and audit the
-  convergence cache's use of the mapped count. See
-  [Executor](crates/basin/src/core/executor.rs) and [shared
-  convergence](crates/basin/src/core/convergence.rs).
+- [x] **Use authoritative counts in result getters.** Both result types read
+  `cost_evals()` from their raw run counts. Use `EvalCounts::total_work()` for
+  the sum of categories. Step and cost convergence checks cache per solver
+  boundary and preserve that history across exact resume. See the [migration
+  guide](web/src/guide/migrating-to-v4/index.md#checked-progress-records) and
+  [custom-state regression test](crates/basin/tests/state_capabilities.rs).
 - [ ] **Count nonlinear constraint work separately.** Nonlinear constraint
   values and Jacobians currently share `Residual` and `Jacobian` budgets
   with least-squares callbacks. Give each constraint family its own category

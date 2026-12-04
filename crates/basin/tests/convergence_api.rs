@@ -376,13 +376,14 @@ fn exact_resume_preserves_relative_gradient_anchor() {
 #[test]
 fn repeated_boundary_checks_do_not_create_zero_changes() {
     use basin::{
-        Checkpoint, Problem, RunControl, Solver, run_loop_with_control,
+        Checkpoint, CountsMirror, Problem, RunControl, Solver,
+        run_loop_with_control,
     };
     let mut solver = GradientDescent::new(0.1)
         .with_absolute_step_tolerance(0.0)
         .with_absolute_cost_change_tolerance(0.0);
     let mut problem = Problem::new(Sphere);
-    let first = run_loop_with_control(
+    let mut first = run_loop_with_control(
         &mut problem,
         FirstOrderState::new(vec![1.0]),
         &mut solver,
@@ -390,6 +391,9 @@ fn repeated_boundary_checks_do_not_create_zero_changes() {
     )
     .unwrap();
     assert_eq!(solver.check_convergence(&problem, &first.state), None);
+    // An extra request updates the counts at the same solver boundary.
+    problem.cost(first.param()).unwrap();
+    first.state.mirror(problem.counts());
     assert_eq!(solver.check_convergence(&problem, &first.state), None);
     let checkpoint =
         Checkpoint::from_parts(solver, first.state, *problem.counts());
@@ -821,7 +825,9 @@ fn projected_check_preserves_small_interior_gradients() {
 #[cfg(feature = "serde")]
 #[test]
 fn serialized_checkpoint_preserves_observed_convergence_history() {
-    use basin::{Checkpoint, Problem, RunControl, run_loop_with_control};
+    use basin::{
+        Checkpoint, Problem, RunControl, Solver, run_loop_with_control,
+    };
     fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned>(
         value: &T,
     ) -> T {
@@ -841,6 +847,7 @@ fn serialized_checkpoint_preserves_observed_convergence_history() {
     )
     .unwrap();
     assert_eq!(first.report.code(), TerminationCode::MaxIter);
+    let convergence = solver.check_convergence(&problem, &first.state).unwrap();
     let checkpoint =
         Checkpoint::from_parts(solver, first.state, *problem.counts());
     let restored = round_trip(&checkpoint);
@@ -851,6 +858,7 @@ fn serialized_checkpoint_preserves_observed_convergence_history() {
         .run()
         .unwrap();
     assert_eq!(direct.iter(), 4);
+    assert_eq!(direct.report.termination, convergence);
     assert_eq!(direct.report, decoded.report);
     assert_eq!(direct.param(), decoded.param());
     assert_eq!(direct.cost_evals(), decoded.cost_evals());

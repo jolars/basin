@@ -61,6 +61,9 @@ major release and a migration guide under `web/src/guide/`.
   types. Give new optional fields on extensible records defaults that preserve
   constructor behavior. Consider source, serialization, and checkpoint
   compatibility separately.
+- You can fold changes to a versioned schema, policy, or file format into the
+  current version if that version has never shipped in a release. Once it
+  ships, follow the applicable compatibility and migration rules.
 - Give each supported backend release its own Cargo feature and implementation.
   Unversioned aliases select the newest supported release, and deprecated
   `*_latest` features forward to those aliases. Test simultaneous versions

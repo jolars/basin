@@ -346,7 +346,8 @@ fn owned_completion_matches_ordinary_results_and_callbacks() {
         );
         assert_eq!(result.report.code(), ordinary.report.code());
         assert_eq!(result.counts, counts(3));
-        assert_ne!(result.cost_evals(), result.counts.cost_evals);
+        assert_eq!(result.cost_evals(), result.counts.cost_evals);
+        assert_eq!(result.state.cost_evals(), result.counts.total_work());
         assert_eq!(result.solver.workspace[0], 3);
         let state = result.into_result().into_state();
         assert_eq!(state.param(), ordinary.param());

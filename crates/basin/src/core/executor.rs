@@ -175,12 +175,9 @@ impl<S: State> OptimizationResult<S> {
         self.state.iter()
     }
 
-    /// Cumulative cost-function evaluations across the run.
-    pub fn cost_evals(&self) -> u64
-    where
-        S: CountsMirror,
-    {
-        self.state.cost_evals()
+    /// Cost-function requests recorded in this run's authoritative counts.
+    pub fn cost_evals(&self) -> u64 {
+        self.counts.cost_evals
     }
 
     /// Consume the result and return the final state.
@@ -196,9 +193,7 @@ impl<S: State> OptimizationResult<S> {
 /// history, and other evolving machinery. Neither it nor the state needs to
 /// implement `Clone` or serialization.
 ///
-/// Convenience readers use the same state semantics as [`OptimizationResult`].
-/// Shared states report raw cost calls through [`cost_evals`](Self::cost_evals).
-/// Custom states define their own [`CountsMirror`] mapping.
+/// Convenience readers use the same semantics as [`OptimizationResult`].
 /// [`counts`](Self::counts) always contains the authoritative per-category counters.
 /// Construct results with [`Self::new`]; destructuring patterns must include `..`.
 #[non_exhaustive]
@@ -296,14 +291,9 @@ impl<S: State, So> OptimizationResultWithSolver<S, So> {
         self.state.iter()
     }
 
-    /// Cumulative evaluation work under the state's [`CountsMirror`] mapping.
-    ///
-    /// Use `counts.cost_evals` for the raw number of cost-function calls.
-    pub fn cost_evals(&self) -> u64
-    where
-        S: CountsMirror,
-    {
-        self.state.cost_evals()
+    /// Cost-function requests recorded in this run's authoritative counts.
+    pub fn cost_evals(&self) -> u64 {
+        self.counts.cost_evals
     }
 }
 

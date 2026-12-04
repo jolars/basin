@@ -213,7 +213,8 @@ saved point and pass it to `Executor::from_start` for a fresh run in Basin 4.0.
 The exact checkpoint format is version 7. Both readers reject older formats
 before decoding.
 Application-managed Serde payloads need a new format revision for the
-eight-counter layout and the expanded inner budget array.
+eight-counter layout, the expanded inner budget array, and the step- and
+cost-change convergence caches.
 
 ## Evaluation budgets
 
@@ -283,6 +284,11 @@ solver's policy, or `None` if there is no new selection to publish. Rename
 
 Implement the mapped `cost_evals()` reader on `CountsMirror`. Use
 `result.counts` for authoritative run counts.
+
+`cost_evals()` on both `OptimizationResult` and `OptimizationResultWithSolver`
+returns `result.counts.cost_evals`. If you used it to read the sum of evaluation
+categories, switch to `result.counts.total_work()`. For a custom metric, read it
+from `result.state`.
 
 `ObserverMode::NewBest` now fires only on completed steps that publish the first
 eligible objective or a strict improvement. Switch existing `NewBest` observers

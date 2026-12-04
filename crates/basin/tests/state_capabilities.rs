@@ -777,7 +777,9 @@ fn owned_and_resumed_budgets_ignore_custom_state_mappings() {
         .unwrap();
     assert_eq!(result.iter(), 1);
     assert_eq!(result.counts.cost_evals, 6);
-    assert_eq!(result.cost_evals(), 52);
+    assert_eq!(result.cost_evals(), 6);
+    assert_eq!(result.counts.total_work(), 52);
+    assert_eq!(result.state.cost_evals(), 52);
 
     let resumed = Executor::resume_from_checkpoint(
         Quadratic,
@@ -787,7 +789,9 @@ fn owned_and_resumed_budgets_ignore_custom_state_mappings() {
     .run()
     .unwrap();
     assert_eq!(resumed.iter(), 1);
+    assert_eq!(resumed.cost_evals(), 6);
     assert_eq!(resumed.counts.total_work(), 52);
+    assert_eq!(resumed.state.cost_evals(), 52);
     assert_eq!(
         resumed.report.termination,
         Termination::Limit(vec![ExecutionLimit::Evaluations {
