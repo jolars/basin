@@ -664,4 +664,6 @@ impl<CG, CX, CC, CT, F: Scalar, R, M>
     forward_setting!(TrustRegionReflective, with_rank_tolerance, value: impl Into<Option<F>>);
     forward_setting!(TrustRegionReflective, with_max_inner_attempts, value: usize);
     forward_setting!(TrustRegionReflective, with_max_subproblem_iterations, value: usize);
+    #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+    forward_setting!(TrustRegionReflective, with_parallel, enabled: bool);
 }

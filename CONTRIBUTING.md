@@ -70,6 +70,10 @@ major release and a migration guide under `web/src/guide/`.
   timing in default paths. For WASM-sensitive changes, run
   `cargo build --target wasm32-unknown-unknown` both with and without
   `--no-default-features`.
+- Require the `parallel` feature and an explicit call-site opt-in for
+  Basin's threaded work. Cargo unifies features across dependencies, so
+  default to serial execution and apply thread-safety bounds only to the
+  threaded operations.
 - Check CRAN's Rust toolchain before raising the minimum supported Rust version
   (`rust-version` in [the workspace manifest](Cargo.toml)). Dependencies,
   including dev dependencies, must build on that version for the feature set

@@ -580,11 +580,13 @@ epsilon:
   residual, factors the triangular matrix with Jacobi SVD, and bases the
   rank cutoff on the original dimensions. Full-solve comparisons covered
   tall, nearly square, and rank-deficient fits in both scalar precisions.
-- [ ] **Benchmark parallel Jacobi sweeps for dense TRF.** After evaluating QR
-  compression, test round-robin sweeps that rotate disjoint column pairs
-  concurrently under the existing native `parallel` feature. Check
-  convergence and fit quality against the optimized serial path. Use
-  full-solve timings to find the matrix sizes where threading pays off.
+- [x] **Parallelize Jacobi sweeps for dense TRF.** With the native `parallel`
+  feature, `with_parallel(true)` enables round-robin sweeps for portable
+  `f32` and `f64` factorizations with at least 64 columns and 32,768 entries
+  after any QR compression. On a Ryzen 7 8700G with eight Rayon workers,
+  dense and rank-deficient fits that used the parallel path ran 2.3–4.0×
+  faster at the same accuracy targets and evaluation counts. The
+  already-orthogonal fits gained up to 5%.
 - [x] **Evaluate MossA's reflective least-squares optimizations.** The measured
   mixtures favored QR compression. The velocity-calibration and mixed
   ordinary/distribution fits informed the cutoff for the direct path.

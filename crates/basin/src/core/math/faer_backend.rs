@@ -777,18 +777,27 @@ impl<F: Scalar> super::MatrixIndex<F> for faer::Mat<F> {
     }
 
     fn thin_svd_kernel() -> Option<ThinSvdKernel<F>> {
-        // Keep MatrixIndex available to any Scalar, including scalars that
-        // don't implement faer's arithmetic traits.
-        let f32_kernel: ThinSvdKernel<f32> = thin_svd::<f32>;
-        let f64_kernel: ThinSvdKernel<f64> = thin_svd::<f64>;
-        let kernels: [&dyn Any; 2] = [&f32_kernel, &f64_kernel];
-        kernels.into_iter().find_map(|kernel| {
-            kernel.downcast_ref::<ThinSvdKernel<F>>().copied()
-        })
+        thin_svd_kernel::<F, false>()
+    }
+
+    #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+    fn parallel_thin_svd_kernel() -> Option<ThinSvdKernel<F>> {
+        thin_svd_kernel::<F, true>()
     }
 }
 
-fn thin_svd<F: Scalar + faer_traits::RealField>(
+fn thin_svd_kernel<F: Scalar, const PARALLEL: bool>() -> Option<ThinSvdKernel<F>>
+{
+    // Keep MatrixIndex available to scalars outside faer's arithmetic traits.
+    let f32_kernel: ThinSvdKernel<f32> = thin_svd::<f32, PARALLEL>;
+    let f64_kernel: ThinSvdKernel<f64> = thin_svd::<f64, PARALLEL>;
+    let kernels: [&dyn Any; 2] = [&f32_kernel, &f64_kernel];
+    kernels
+        .into_iter()
+        .find_map(|kernel| kernel.downcast_ref::<ThinSvdKernel<F>>().copied())
+}
+
+fn thin_svd<F: Scalar + faer_traits::RealField, const PARALLEL: bool>(
     rows: usize,
     cols: usize,
     matrix: &[F],
@@ -798,11 +807,42 @@ fn thin_svd<F: Scalar + faer_traits::RealField>(
     if cols <= 3 {
         return None;
     }
+    use faer::dyn_stack::{MemBuffer, MemStack};
+    use faer::linalg::svd::{ComputeSvdVectors, svd, svd_scratch};
+
+    let par = Par::Seq;
+    #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+    let par = if PARALLEL && rayon::current_num_threads() > 1 {
+        Par::rayon(0)
+    } else {
+        par
+    };
     let a = faer::MatRef::from_row_major_slice(matrix, rows, cols);
-    let svd = a.thin_svd().ok()?;
-    let singular = svd.S().column_vector().iter().copied().collect();
-    let left = svd.U();
-    let right = svd.V();
+    let mut singular = faer::diag::Diag::zeros(cols);
+    let mut left = Mat::zeros(rows, cols);
+    let mut right = Mat::zeros(cols, cols);
+    let thin = ComputeSvdVectors::Thin;
+    let mut scratch = MemBuffer::new(svd_scratch::<F>(
+        rows,
+        cols,
+        thin,
+        thin,
+        par,
+        Default::default(),
+    ));
+    svd(
+        a,
+        singular.as_mut(),
+        Some(left.as_mut()),
+        Some(right.as_mut()),
+        par,
+        MemStack::new(&mut scratch),
+        Default::default(),
+    )
+    .ok()?;
+    let singular = singular.column_vector().iter().copied().collect();
+    let left = left.as_ref();
+    let right = right.as_ref();
     let u = (0..rows)
         .flat_map(|i| (0..cols).map(move |j| left[(i, j)]))
         .collect();
@@ -869,10 +909,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::math::MatrixIndex;
 
-    fn check_thin_svd<F: Scalar>() {
-        use crate::core::math::MatrixIndex;
-
+    fn check_thin_svd<F: Scalar>(factor: ThinSvdKernel<F>) {
         let one = F::one();
         let half = F::from_f64(0.5).unwrap();
         let rows = 32;
@@ -886,7 +925,6 @@ mod tests {
                 }
             })
             .collect();
-        let factor = Mat::<F>::thin_svd_kernel().unwrap();
         let svd = factor(rows, 4, &matrix).expect("native thin SVD");
         let step = svd
             .trust_step(&vec![-one; rows], F::from_f64(2.0).unwrap(), None, 50)
@@ -899,8 +937,21 @@ mod tests {
 
     #[test]
     fn thin_svd_rank_deficient_minimum_norm() {
-        check_thin_svd::<f32>();
-        check_thin_svd::<f64>();
+        check_thin_svd(Mat::<f32>::thin_svd_kernel().unwrap());
+        check_thin_svd(Mat::<f64>::thin_svd_kernel().unwrap());
+    }
+
+    #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+    #[test]
+    fn parallel_thin_svd_rank_deficient_minimum_norm() {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(2)
+            .build()
+            .unwrap()
+            .install(|| {
+                check_thin_svd(Mat::<f32>::parallel_thin_svd_kernel().unwrap());
+                check_thin_svd(Mat::<f64>::parallel_thin_svd_kernel().unwrap());
+            });
     }
 
     fn approx_eq(a: f64, b: f64, tol: f64) -> bool {

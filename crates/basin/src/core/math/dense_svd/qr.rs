@@ -31,6 +31,7 @@ pub(super) fn factor<F: Scalar>(
     rhs: &[F],
     scale: F,
     rank_guard: F,
+    parallel: bool,
 ) -> Option<(DenseSvd<F>, Vec<F>)> {
     let rows = rhs.len();
     let mut columns = pack_columns(a, cols);
@@ -77,7 +78,7 @@ pub(super) fn factor<F: Scalar>(
         return None;
     }
     // Keep the Jacobi tolerance of the original augmented model.
-    let svd = DenseSvd::jacobi(cols, cols, r, rows)?;
+    let svd = DenseSvd::jacobi(cols, cols, r, rows, parallel)?;
     let largest = svd.singular.iter().copied().fold(F::zero(), F::max);
     if svd.singular.iter().any(|&s| s <= rank_guard * largest) {
         return None;
@@ -133,6 +134,7 @@ mod tests {
                     rhs.clone(),
                     None,
                     None,
+                    false,
                 )
                 .unwrap();
                 assert_eq!(compressed.svd.rows, cols);
@@ -184,6 +186,7 @@ mod tests {
                     rhs.clone(),
                     None,
                     None,
+                    false,
                 )
                 .unwrap();
                 assert_eq!(fallback.rhs, rhs);
@@ -203,7 +206,7 @@ mod tests {
             cols: usize,
             a: &[f64],
         ) -> Option<DenseSvd<f64>> {
-            DenseSvd::jacobi(rows, cols, a.to_vec(), rows)
+            DenseSvd::jacobi(rows, cols, a.to_vec(), rows, false)
         }
 
         let (rows, cols) = (160, 12);
@@ -215,6 +218,7 @@ mod tests {
             rhs.clone(),
             Some(native),
             None,
+            false,
         )
         .unwrap();
         assert_eq!(backend.svd.rows, rows);
@@ -225,6 +229,7 @@ mod tests {
             rhs,
             Some(|_, _, _| None),
             None,
+            false,
         )
         .unwrap();
         assert_eq!(portable.svd.rows, cols);
@@ -244,12 +249,13 @@ mod tests {
             rhs.clone(),
             None,
             Some(0.2),
+            false,
         )
         .unwrap();
         assert_eq!(compressed.svd.rows, cols);
         assert_eq!(compressed.rank_cutoff, 0.2);
         let fallback =
-            TrustRegionSubproblem::factor(a, cols, rhs, None, Some(0.3))
+            TrustRegionSubproblem::factor(a, cols, rhs, None, Some(0.3), false)
                 .unwrap();
         assert_eq!(fallback.svd.rows, rows);
         assert_eq!(fallback.trust_step(100.0, 50).unwrap()[0], 0.0);

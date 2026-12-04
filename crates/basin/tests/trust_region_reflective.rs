@@ -470,6 +470,52 @@ fn settings_compose_in_both_orders() {
         .with_relative_step_tolerance::<Vec<f64>, f64>(1e-12);
 }
 
+#[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+#[test]
+fn parallel_svd_is_opt_in() {
+    let n = 128;
+    let mut a = vec![0.0; n * n];
+    for i in 0..n {
+        a[i * n + i] = 2.0;
+        if i % 4 != 3 {
+            a[i * n + i + 1] = 0.25;
+        }
+    }
+    let b: Vec<_> = a.chunks_exact(n).map(|row| row.iter().sum()).collect();
+    let model = Model::linear(
+        &a,
+        &b,
+        &vec![f64::NEG_INFINITY; n],
+        &vec![f64::INFINITY; n],
+    );
+    let solve = |setting| {
+        let solver =
+            TrustRegionReflective::new().with_relative_step_tolerance(1e-12);
+        let solver = match setting {
+            Some(enabled) => solver.with_parallel(enabled),
+            None => solver,
+        };
+        Executor::from_start(&model, solver, vec![0.0; n])
+            .run()
+            .unwrap()
+    };
+
+    let pool = |workers| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap()
+    };
+    let serial = pool(1).install(|| solve(None));
+    pool(4).install(|| {
+        assert_eq!(solve(None).param(), serial.param());
+        assert_eq!(solve(Some(false)).param(), serial.param());
+        let threaded = solve(Some(true));
+        assert_eq!(threaded.report.code(), TerminationCode::SolverConverged);
+        assert!(threaded.param().iter().all(|&x| (x - 1.0).abs() < 1e-8));
+    });
+}
+
 fn cost_floor_problem(constant: f64) -> Model {
     Model::linear(
         &[1.0, 0.0, 0.0, 1.0, 0.0, 0.0],

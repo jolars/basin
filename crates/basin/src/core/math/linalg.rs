@@ -502,6 +502,14 @@ pub trait MatrixIndex<F = f64>: MatrixShape {
     {
         None
     }
+
+    #[doc(hidden)]
+    fn parallel_thin_svd_kernel() -> Option<super::dense_svd::ThinSvdKernel<F>>
+    where
+        Self: Sized,
+    {
+        Self::thin_svd_kernel()
+    }
 }
 
 /// Multiply each matrix row by the corresponding entry in `factors`.

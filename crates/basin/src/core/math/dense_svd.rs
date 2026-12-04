@@ -8,7 +8,12 @@
 
 use super::{Scalar, norm_l2};
 
+#[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+mod parallel;
 mod qr;
+
+const JACOBI_SWEEP_LIMIT: usize = 100;
+type JacobiSweeps<F> = fn(&mut [F], &mut [F], &mut [F], F) -> bool;
 
 pub(crate) fn norm<F: Scalar>(values: &[F]) -> F {
     values.iter().fold(F::zero(), |s, &x| s.hypot(x))
@@ -72,6 +77,103 @@ fn rotate_columns<F: Scalar>(p: &mut [F], q: &mut [F], c: F, s: F) {
     }
 }
 
+fn jacobi_rotation<F: Scalar>(
+    p: &[F],
+    q: &[F],
+    pn: F,
+    qn: F,
+    tol: F,
+    small_model: bool,
+) -> Option<(F, F)> {
+    if pn == F::zero() || qn == F::zero() {
+        return None;
+    }
+    let entries = p.iter().zip(q);
+    let corr: F = if !small_model
+        && pn >= F::min_positive_value()
+        && qn >= F::min_positive_value()
+    {
+        let p_inv = F::one() / pn;
+        let q_inv = F::one() / qn;
+        entries.map(|(&x, &y)| (x * p_inv) * (y * q_inv)).sum()
+    } else {
+        // A subnormal norm may have an infinite reciprocal.
+        entries.map(|(&x, &y)| (x / pn) * (y / qn)).sum()
+    };
+    if corr.abs() <= tol {
+        return None;
+    }
+    // Normalize before computing the rotation to avoid squaring large norms
+    // or dividing by an unrepresentable tangent.
+    let mx = pn.max(qn);
+    let ap = pn / mx;
+    let aq = qn / mx;
+    let cross = corr * ap * aq;
+    if cross == F::zero() {
+        return None;
+    }
+    let delta = (aq * aq - ap * ap) / (F::one() + F::one());
+    let t = if delta == F::zero() {
+        F::one()
+    } else {
+        cross / (delta + delta.hypot(cross).copysign(delta))
+    };
+    let c = F::one() / F::one().hypot(t);
+    let s = c * t;
+    (s != F::zero()).then_some((c, s))
+}
+
+fn jacobi_column_norm<F: Scalar>(column: &[F], small_model: bool) -> F {
+    // Preserve the arithmetic on tiny models, where rounding can change the
+    // TRF stopping decision near a fit at single precision.
+    if small_model {
+        norm(column)
+    } else {
+        scaled_column_norm(column)
+    }
+}
+
+fn cyclic_sweeps<F: Scalar>(
+    columns: &mut [F],
+    v: &mut [F],
+    norms: &mut [F],
+    tol: F,
+) -> bool {
+    let cols = norms.len();
+    let rows = columns.len() / cols;
+    let small_model = cols <= 3;
+    for _ in 0..JACOBI_SWEEP_LIMIT {
+        let mut changed = false;
+        for p in 0..cols {
+            for q in p + 1..cols {
+                let (p_column, q_column) = column_pair(columns, rows, p, q);
+                let Some((c, s)) = jacobi_rotation(
+                    p_column,
+                    q_column,
+                    norms[p],
+                    norms[q],
+                    tol,
+                    small_model,
+                ) else {
+                    continue;
+                };
+                rotate_columns(p_column, q_column, c, s);
+                // Remeasure after rotation to avoid cancellation in the
+                // norms of nearly dependent columns.
+                norms[p] = jacobi_column_norm(p_column, small_model);
+                norms[q] = jacobi_column_norm(q_column, small_model);
+                let (p_right, q_right) = column_pair(v, cols, p, q);
+                rotate_columns(p_right, q_right, c, s);
+                changed = true;
+            }
+        }
+        if !changed {
+            return true;
+        }
+    }
+    false
+}
+
 #[derive(Clone, Debug)]
 pub struct DenseSvd<F> {
     pub(crate) singular: Vec<F>,
@@ -95,6 +197,7 @@ impl<F: Scalar> TrustRegionSubproblem<F> {
         rhs: Vec<F>,
         native: Option<ThinSvdKernel<F>>,
         rank_tolerance: Option<F>,
+        parallel: bool,
     ) -> Option<Self> {
         let rows = rhs.len();
         assert!(rows >= cols && cols > 0);
@@ -112,7 +215,9 @@ impl<F: Scalar> TrustRegionSubproblem<F> {
             && qr::should_compress(rows, cols)
         {
             let guard = F::epsilon().sqrt().max(rank_cutoff);
-            if let Some((svd, rhs)) = qr::factor(&a, cols, &rhs, scale, guard) {
+            if let Some((svd, rhs)) =
+                qr::factor(&a, cols, &rhs, scale, guard, parallel)
+            {
                 return Some(Self {
                     svd,
                     rhs,
@@ -121,7 +226,7 @@ impl<F: Scalar> TrustRegionSubproblem<F> {
             }
         }
         let svd = native_svd
-            .or_else(|| DenseSvd::jacobi(rows, cols, a, rows))?
+            .or_else(|| DenseSvd::jacobi(rows, cols, a, rows, parallel))?
             .rescale(scale)?;
         Some(Self {
             svd,
@@ -156,93 +261,41 @@ impl<F: Scalar> DenseSvd<F> {
         cols: usize,
         mut a: Vec<F>,
         tolerance_rows: usize,
+        parallel: bool,
     ) -> Option<Self> {
         // A sweep accesses two whole columns at a time. Pack the workspace
         // by column and reuse the input buffer for the row-major left factor.
-        let mut columns = pack_columns(&a, cols);
-        // Preserve the arithmetic on tiny models, where rounding can change
-        // the TRF stopping decision near a fit at single precision.
-        let small_model = cols <= 3;
-        let column_norm = |column: &[F]| {
-            if small_model {
-                norm(column)
-            } else {
-                scaled_column_norm(column)
-            }
-        };
-        let mut column_norms: Vec<F> =
-            columns.chunks_exact(rows).map(column_norm).collect();
-        let mut v = vec![F::zero(); cols * cols];
-        for i in 0..cols {
-            v[i * cols + i] = F::one();
-        }
         let tol = F::epsilon() * F::from_usize(tolerance_rows).unwrap().sqrt();
-        let mut converged = false;
-        for _ in 0..100 {
-            let mut changed = false;
-            for p in 0..cols {
-                for q in p + 1..cols {
-                    let pn = column_norms[p];
-                    let qn = column_norms[q];
-                    if pn == F::zero() || qn == F::zero() {
-                        continue;
-                    }
-                    let (p_column, q_column) =
-                        column_pair(&mut columns, rows, p, q);
-                    let entries = p_column.iter().zip(q_column.iter());
-                    let corr: F = if !small_model
-                        && pn >= F::min_positive_value()
-                        && qn >= F::min_positive_value()
-                    {
-                        let p_inv = F::one() / pn;
-                        let q_inv = F::one() / qn;
-                        entries.map(|(&x, &y)| (x * p_inv) * (y * q_inv)).sum()
-                    } else {
-                        // A subnormal norm may have an infinite reciprocal.
-                        entries.map(|(&x, &y)| (x / pn) * (y / qn)).sum()
-                    };
-                    if corr.abs() <= tol {
-                        continue;
-                    }
-                    // Normalize before computing the rotation to avoid squaring
-                    // large norms or dividing by an unrepresentable tangent.
-                    let mx = pn.max(qn);
-                    let ap = pn / mx;
-                    let aq = qn / mx;
-                    let cross = corr * ap * aq;
-                    if cross == F::zero() {
-                        continue;
-                    }
-                    let delta = (aq * aq - ap * ap) / (F::one() + F::one());
-                    let t = if delta == F::zero() {
-                        F::one()
-                    } else {
-                        cross / (delta + delta.hypot(cross).copysign(delta))
-                    };
-                    let c = F::one() / F::one().hypot(t);
-                    let s = c * t;
-                    if s == F::zero() {
-                        continue;
-                    }
-                    rotate_columns(p_column, q_column, c, s);
-                    // Nearly dependent columns can lose most of their norm in
-                    // a rotation. Measure the rotated values to avoid
-                    // cancellation in a norm downdate.
-                    column_norms[p] = column_norm(p_column);
-                    column_norms[q] = column_norm(q_column);
-                    let (p_column, q_column) = column_pair(&mut v, cols, p, q);
-                    rotate_columns(p_column, q_column, c, s);
-                    changed = true;
-                }
+        let try_sweeps = |sweeps: JacobiSweeps<F>| {
+            let mut columns = pack_columns(&a, cols);
+            let mut norms: Vec<_> = columns
+                .chunks_exact(rows)
+                .map(|column| jacobi_column_norm(column, cols <= 3))
+                .collect();
+            let mut v = vec![F::zero(); cols * cols];
+            for i in 0..cols {
+                v[i * cols + i] = F::one();
             }
-            if !changed {
-                converged = true;
-                break;
+            sweeps(&mut columns, &mut v, &mut norms, tol)
+                .then_some((columns, v, norms))
+        };
+        let threaded = if parallel {
+            #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+            {
+                parallel::kernel(rows, cols).and_then(try_sweeps)
             }
-        }
-        if !converged {
-            return None;
-        }
+            #[cfg(not(all(
+                feature = "parallel",
+                not(target_arch = "wasm32")
+            )))]
+            None
+        } else {
+            None
+        };
+        // Retry from the original matrix if the round-robin order reaches
+        // the sweep limit.
+        let (columns, mut v, column_norms) =
+            threaded.or_else(|| try_sweeps(cyclic_sweeps))?;
         for (j, column) in columns.chunks_exact(rows).enumerate() {
             let length = column_norms[j];
             let divisor = if length > F::zero() { length } else { F::one() };
@@ -409,7 +462,7 @@ mod tests {
         mut a: Vec<F>,
     ) -> Option<DenseSvd<F>> {
         let scale = scale_matrix(&mut a)?;
-        DenseSvd::jacobi(rows, cols, a, rows)?.rescale(scale)
+        DenseSvd::jacobi(rows, cols, a, rows, false)?.rescale(scale)
     }
 
     #[test]

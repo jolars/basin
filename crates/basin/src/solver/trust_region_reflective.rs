@@ -58,6 +58,13 @@ use step::{Model, interior, number, update_radius};
 /// matrix. Smaller models and failed or nearly rank-deficient reductions use
 /// Jacobi SVD directly, with a limit of 100 sweeps. The default rank cutoff
 /// uses the original augmented dimensions.
+///
+/// Portable and faer SVDs run serially by default. On native builds with
+/// the `parallel` feature, call `with_parallel(true)` to use the active
+/// Rayon pool for large portable SVDs and faer SVDs. A portable parallel
+/// attempt that reaches the sweep limit restarts serially. Linked LAPACK
+/// providers manage their own threads.
+///
 /// The minimum-norm Gauss–Newton step is used when it fits; otherwise a
 /// safeguarded secular solve places the step on the trust-region boundary
 /// (relative radius accuracy `0.01`). The factorization is reused on rejection.
@@ -214,6 +221,7 @@ pub struct TrustRegionReflective<
     rank_tolerance: Option<F>,
     max_inner_attempts: usize,
     max_subproblem_iterations: usize,
+    parallel: bool,
     work: Option<Work<F>>,
     native_convergence: Vec<NativeConvergenceTest>,
     trace: Option<Trace<F>>,
@@ -252,6 +260,7 @@ impl<F: Scalar> TrustRegionReflective<F> {
             rank_tolerance: None,
             max_inner_attempts: 50,
             max_subproblem_iterations: 50,
+            parallel: false,
             work: None,
             native_convergence: Vec::new(),
             trace: None,
@@ -261,6 +270,16 @@ impl<F: Scalar> TrustRegionReflective<F> {
 }
 
 impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
+    /// Toggle Rayon parallelism for portable and faer SVDs (default `false`).
+    ///
+    /// Available on native builds with the `parallel` Cargo feature.
+    /// Problem callbacks run on the calling thread.
+    #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+    pub fn with_parallel(mut self, enabled: bool) -> Self {
+        self.parallel = enabled;
+        self
+    }
+
     /// Enable native model and trial observations (disabled by default).
     ///
     /// Recording adds allocations but no problem evaluations. Fresh runs reset
@@ -792,12 +811,18 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         }
         let mut rhs = work.residual.clone();
         rhs.resize(m + n, F::zero());
+        let native_svd = if self.parallel {
+            M::parallel_thin_svd_kernel()
+        } else {
+            M::thin_svd_kernel()
+        };
         let Some(subproblem) = TrustRegionSubproblem::factor(
             augmented,
             n,
             rhs,
-            M::thin_svd_kernel(),
+            native_svd,
             self.rank_tolerance,
+            self.parallel,
         ) else {
             if let Some(trace) = &mut self.trace {
                 let index = trace.event(
