@@ -20,20 +20,23 @@ fn raw_categories_read_the_wrapper_counts() {
         hessian_product_evals: 13,
         jacobian_product_evals: 17,
         transpose_jacobian_product_evals: 19,
+        constraint_value_evals: 23,
+        constraint_jacobian_evals: 29,
     };
     for (kind, count) in EvaluationKind::ALL
         .into_iter()
-        .zip([2, 3, 5, 7, 11, 13, 17, 19, 77])
+        .zip([2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 129])
     {
         let mut control = RunControl::new().max_evaluations(kind, count + 1);
         assert_eq!(control.check(&state, &counts, None), None);
         control = control.max_evaluations(kind, count);
         assert_eq!(
-            control
-                .check(&state, &counts, None)
-                .as_ref()
-                .map(|stop| stop.code()),
-            Some(crate::TerminationCode::MaxEvaluations)
+            control.check(&state, &counts, None),
+            Some(Termination::Limit(vec![ExecutionLimit::Evaluations {
+                kind,
+                observed: count,
+                limit: count,
+            }]))
         );
     }
 }

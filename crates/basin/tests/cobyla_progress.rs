@@ -62,7 +62,7 @@ fn fresh_run_resets_iteration_history() {
 }
 
 #[test]
-fn inequality_callbacks_are_residual_evaluations() {
+fn inequality_callbacks_are_constraint_value_evaluations() {
     let mut problem = Problem::new(LowerBound);
     let mut solver = Cobyla::new();
     assert!(
@@ -72,7 +72,8 @@ fn inequality_callbacks_are_residual_evaluations() {
             .is_ready()
     );
     assert_eq!(problem.counts().cost_evals, 3);
-    assert_eq!(problem.counts().residual_evals, 3);
+    assert_eq!(problem.counts().constraint_value_evals, 3);
+    assert_eq!(problem.counts().residual_evals, 0);
 }
 
 #[test]
@@ -98,7 +99,10 @@ fn selection_preserves_feasibility_and_stamps_only_changes() {
         assert_eq!(state.current(), state.best());
         assert_eq!(state.counts(), stepper.counts());
         assert_eq!(state.cost_evals(), state.counts().cost_evals);
-        assert_eq!(state.counts().residual_evals, state.counts().cost_evals);
+        assert_eq!(
+            state.counts().constraint_value_evals,
+            state.counts().cost_evals
+        );
         if state.current() == previous.current() {
             unchanged += 1;
             assert_eq!(
@@ -398,14 +402,34 @@ fn serialized_checkpoints_preserve_every_model_buffer() {
 }
 
 #[test]
-fn residual_budget_counts_constraint_blocks_separately_from_objectives() {
-    let result = Executor::from_start(LowerBound, Cobyla::new(), vec![0.0; 2])
-        .max_evaluations(basin::EvaluationKind::Residual, 4)
+fn constraint_budget_uses_cumulative_counts_after_resume() {
+    let make = || Executor::from_start(LowerBound, Cobyla::new(), vec![0.0; 2]);
+    let checkpoint = make()
+        .max_iter(0)
         .run_with_solver()
+        .unwrap()
+        .into_checkpoint()
         .unwrap();
-    assert_eq!(result.counts.residual_evals, 4);
-    assert_eq!(result.counts.cost_evals, 4);
-    assert_eq!(result.state.counts(), &result.counts);
+    let kind = EvaluationKind::ConstraintValues;
+    let fresh = make().max_evaluations(kind, 4).run().unwrap();
+    let resumed = Executor::resume_from_checkpoint(LowerBound, checkpoint)
+        .max_evaluations(kind, 4)
+        .run()
+        .unwrap();
+
+    assert_eq!(resumed.counts, fresh.counts);
+    assert_eq!(resumed.state, fresh.state);
+    assert_eq!(resumed.state.counts(), &resumed.counts);
+    assert_eq!(resumed.counts.constraint_value_evals, 4);
+    assert_eq!(resumed.counts.cost_evals, 4);
+    assert_eq!(
+        resumed.report.termination,
+        Termination::Limit(vec![basin::ExecutionLimit::Evaluations {
+            kind,
+            observed: 4,
+            limit: 4,
+        }])
+    );
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -500,7 +524,7 @@ fn folded_callbacks_count_each_block_including_failure_attempts() {
             None => {
                 assert!(output.is_ok());
                 assert_eq!(problem.counts().cost_evals, 3);
-                assert_eq!(problem.counts().residual_evals, 6);
+                assert_eq!(problem.counts().constraint_value_evals, 6);
             }
             Some(error) => {
                 assert_eq!(
@@ -509,7 +533,7 @@ fn folded_callbacks_count_each_block_including_failure_attempts() {
                 );
                 assert_eq!(problem.counts().cost_evals, 1);
                 assert_eq!(
-                    problem.counts().residual_evals,
+                    problem.counts().constraint_value_evals,
                     if error == CallbackError::Inequality {
                         1
                     } else {
@@ -606,5 +630,8 @@ fn folded_checkpoints_preserve_constraint_counts_and_selected_records() {
         .unwrap();
     assert_eq!(resumed.state, expected.state);
     assert_eq!(resumed.counts, expected.counts);
-    assert_eq!(resumed.counts.residual_evals, 2 * resumed.counts.cost_evals);
+    assert_eq!(
+        resumed.counts.constraint_value_evals,
+        2 * resumed.counts.cost_evals
+    );
 }

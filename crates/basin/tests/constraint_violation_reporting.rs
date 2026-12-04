@@ -137,7 +137,7 @@ macro_rules! native_reports {
                 ViolationTransformation::Identity,
             );
             assert_eq!(mads.counts.cost_evals, 1);
-            assert_eq!(mads.counts.residual_evals, 1);
+            assert_eq!(mads.counts.constraint_value_evals, 1);
             let slsqp = Executor::from_start(
                 problem(),
                 basin::Slsqp::new(),
@@ -154,8 +154,8 @@ macro_rules! native_reports {
             );
             assert_eq!(slsqp.counts.cost_evals, 1);
             assert_eq!(slsqp.counts.gradient_evals, 1);
-            assert_eq!(slsqp.counts.residual_evals, 1);
-            assert_eq!(slsqp.counts.jacobian_evals, 1);
+            assert_eq!(slsqp.counts.constraint_value_evals, 1);
+            assert_eq!(slsqp.counts.constraint_jacobian_evals, 1);
             let cobyla = Executor::from_start(
                 problem(),
                 basin::Cobyla::new(),
@@ -171,7 +171,7 @@ macro_rules! native_reports {
                 ViolationTransformation::PrimaModeration,
             );
             assert_eq!(cobyla.counts.cost_evals, 3);
-            assert_eq!(cobyla.counts.residual_evals, 3);
+            assert_eq!(cobyla.counts.constraint_value_evals, 3);
             let linear =
                 ConstraintSet::new().with_linear_equalities(LinearBlock::new(
                     DenseMatrix::from_row_slice(

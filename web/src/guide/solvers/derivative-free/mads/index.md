@@ -130,14 +130,15 @@ without changing the mesh schedule. A failed poll can require `2n` objective
 evaluations in the unconstrained mode. Constrained iterations may poll around
 more than one center. Keep an evaluation budget on the executor, and budget
 nonlinear callbacks separately with
-`max_evaluations(EvaluationKind::Residual, limit)` when needed.
+`max_evaluations(EvaluationKind::ConstraintValues, limit)` when needed.
 
 ## Implementation
 
 Unconstrained and box-bounded MADS publish their incumbent through
 `PointState`. Progressive-barrier MADS uses `SelectedState` with an unscaled
-`SquaredL2` violation report and identity transformation. Constraint calls
-count as residual evaluations; box-rejected probes make no objective call.
+`SquaredL2` violation report and identity transformation. Each attempted
+nonlinear inequality callback counts once. Box-rejected probes skip the
+objective callback.
 
 The solver owns the mesh, Halton counters, and barrier history. Use
 `Executor::run_with_solver` to retain it and inspect `poll_size()` and

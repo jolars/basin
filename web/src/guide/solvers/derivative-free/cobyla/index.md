@@ -97,9 +97,9 @@ termination report together with the violation report.
 ### Budget objective and constraint calls
 
 `max_evaluations(EvaluationKind::Cost, limit)` limits objective calls.
-Nonlinear inequality and equality callbacks count as residual evaluations. Use
-`max_evaluations(EvaluationKind::Residual, limit)` when those callbacks have
-their own budget. Bound and linear arithmetic require no residual callbacks.
+Use `max_evaluations(EvaluationKind::ConstraintValues, limit)` to budget
+nonlinear constraints. Each attempted equality or inequality block callback
+counts once.
 
 The selected point follows COBYLA's feasibility and merit rules. Its objective
 can increase as feasibility improves, so objective-only executor targets and

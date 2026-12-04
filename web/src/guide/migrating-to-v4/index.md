@@ -213,7 +213,7 @@ saved point and pass it to `Executor::from_start` for a fresh run in Basin 4.0.
 The exact checkpoint format is version 7. Both readers reject older formats
 before decoding.
 Application-managed Serde payloads need a new format revision for the
-eight-counter layout, the expanded inner budget array, and the step- and
+ten-counter layout, the expanded inner budget array, and the step- and
 cost-change convergence caches.
 
 ## Evaluation budgets
@@ -224,10 +224,20 @@ cost-change convergence caches.
   | `max_gradient_evals(n)` | `max_evaluations(EvaluationKind::Gradient, n)` |
 
 Budgets read the problem wrapper's callback counts. Use
-`EvaluationKind::Residual` for residual or nonlinear constraint requests and
-`EvaluationKind::TotalWork` for the sum of all categories. If a custom state's
-`cost_evals()` reports a different aggregate, use `stop_when` to check that
-value and return an `ApplicationStop`.
+`EvaluationKind::Residual` and `EvaluationKind::Jacobian` for least-squares
+work. Use `EvaluationKind::TotalWork` for the sum of all categories. If a custom
+state's `cost_evals()` reports a different aggregate, use `stop_when` to check
+that value and return an `ApplicationStop`.
+
+Replace `max_evaluations(EvaluationKind::Residual, n)` with
+`max_evaluations(EvaluationKind::ConstraintValues, n)` where you budget
+nonlinear values in COBYLA, MADS, or SLSQP. For SLSQP's nonlinear Jacobian,
+replace `EvaluationKind::Jacobian` with `EvaluationKind::ConstraintJacobian`.
+The old calls still compile and now budget least-squares callbacks only.
+Read the corresponding counts in `constraint_value_evals` and
+`constraint_jacobian_evals`. Each equality or inequality block callback
+counts once, and the callback that returns the combined Jacobian counts once.
+Failed attempts also count.
 
 Custom solvers can request products through `Problem` using the
 `JacobianProduct` and `TransposeJacobianProduct` traits. Budget them with the

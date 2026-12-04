@@ -102,9 +102,11 @@ their values are available.
 
 Numerical failures report `SolverFailed` with details in `failure()`; callback
 errors propagate through the typed error. `with_max_subproblem_iterations`
-overrides the NNLS active-set limit. Keep overall limits on the executor: one
-iteration can contain several line-search trials, constraint values count as
-residual evaluations, and constraint derivatives count as Jacobian work.
+overrides the NNLS active-set limit. Set overall limits on the executor since
+one iteration can contain several line-search trials.
+Use `EvaluationKind::ConstraintValues` to budget nonlinear block callbacks
+and `EvaluationKind::ConstraintJacobian` to budget requests for the combined
+nonlinear Jacobian.
 
 ## Implementation
 

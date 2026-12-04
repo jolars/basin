@@ -511,9 +511,9 @@ column set match.
 - `crates/basin/src/core/numdiff.rs`: `FiniteDiff` expands a derivative request
   into multiple underlying cost or residual calls. Count those raw callbacks
   separately when comparing analytic derivatives, finite differences, or
-  libraries with different evaluation accounting. Nonlinear constraint-vector
-  calls also need separate instrumentation; `EvalCounts` has no constraint
-  counter.
+  libraries with different evaluation accounting. Basin records one request per
+  nonlinear value block callback and one per combined constraint Jacobian
+  callback in `EvalCounts`.
 - For an executor-overhead comparison, pass the state by mutable reference to
   `Solver::init` and `next_iter`. Match the executor's publication and stopping
   order, including initialization stops and any `check_convergence` calls.

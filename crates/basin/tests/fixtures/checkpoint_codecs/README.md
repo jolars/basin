@@ -23,7 +23,7 @@ check truncation and trailing bytes.
 
 The second command uses rkyv, wincode, and native bincode-next to encode the
 same explicit wire type and resume an application-owned solver. The test
-reconstructs a Basin checkpoint from the solver, progress, and eight raw counters.
+reconstructs a Basin checkpoint from the solver, progress, and ten raw counters.
 Serde is absent from this build's dependency graph.
 
 All eight codec paths preserve the tested `f32` and `f64` bit patterns,

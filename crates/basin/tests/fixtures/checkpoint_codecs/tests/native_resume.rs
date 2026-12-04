@@ -113,7 +113,7 @@ struct WireCheckpointV2 {
     point: f64,
     cost: f64,
     iter: u64,
-    eval_counts: [u64; 8],
+    eval_counts: [u64; 10],
 }
 
 impl From<Checkpoint<Halving, Progress>> for WireCheckpointV2 {
@@ -133,6 +133,8 @@ impl From<Checkpoint<Halving, Progress>> for WireCheckpointV2 {
                 counts.hessian_product_evals,
                 counts.jacobian_product_evals,
                 counts.transpose_jacobian_product_evals,
+                counts.constraint_value_evals,
+                counts.constraint_jacobian_evals,
             ],
         }
     }
@@ -150,6 +152,8 @@ impl From<WireCheckpointV2> for Checkpoint<Halving, Progress> {
             counts.hessian_product_evals,
             counts.jacobian_product_evals,
             counts.transpose_jacobian_product_evals,
+            counts.constraint_value_evals,
+            counts.constraint_jacobian_evals,
         ] = wire.eval_counts;
         Self::from_parts(
             Halving { scale: wire.scale },
@@ -185,6 +189,8 @@ fn native_codecs_resume_an_application_solver() {
         let (solver, state, mut counts) = checkpoint.into_parts();
         counts.jacobian_product_evals = 7;
         counts.transpose_jacobian_product_evals = 9;
+        counts.constraint_value_evals = 11;
+        counts.constraint_jacobian_evals = 13;
         let checkpoint = Checkpoint::from_parts(solver, state, counts);
         Executor::resume_from_checkpoint(Square, checkpoint)
             .max_iter(7)
@@ -198,7 +204,7 @@ fn native_codecs_resume_an_application_solver() {
         assert_eq!(split.step().unwrap(), StepOutcome::Continue);
     }
     let wire = WireCheckpointV2::from(split.into_checkpoint().unwrap());
-    assert_eq!(wire.eval_counts, [4, 0, 0, 0, 0, 0, 7, 9]);
+    assert_eq!(wire.eval_counts, [4, 0, 0, 0, 0, 0, 7, 9, 11, 13]);
 
     let rkyv_bytes = rkyv::to_bytes::<Error>(&wire).unwrap();
     let archived =

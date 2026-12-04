@@ -368,7 +368,7 @@ where
         vec![]
     } else {
         // Attempted and malformed callbacks still consume one request.
-        problem.counts_mut().residual_evals += 1;
+        problem.counts_mut().constraint_value_evals += 1;
         let values = problem.inner().nonlinear_inequalities(&param)?;
         dimension(
             ConstraintBlock::NonlinearInequalities,

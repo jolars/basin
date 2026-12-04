@@ -1019,7 +1019,7 @@ pub trait TransposeJacobianProduct: Residual {
 
 /// Per-kind evaluation counters carried by [`Problem`].
 ///
-/// One field per problem-trait method family. The
+/// One field per counted request category. The
 /// [`Executor`](crate::core::executor::Executor) mirrors these onto the
 /// solver `State` after every successful
 /// [`Solver::next_iter`](crate::core::solver::Solver::next_iter) /
@@ -1067,11 +1067,10 @@ pub struct EvalCounts {
     /// [`Gradient::gradient`] calls (including the gradient side of fused
     /// calls).
     pub gradient_evals: u64,
-    /// Residual and nonlinear constraint-block calls, including the residual
-    /// side of fused [`Jacobian::residual_and_jacobian`].
+    /// [`Residual::residual`] calls, including the residual side of fused
+    /// [`Jacobian::residual_and_jacobian`].
     pub residual_evals: u64,
-    /// Residual and constraint Jacobian calls, including the Jacobian side
-    /// of fused calls.
+    /// [`Jacobian::jacobian`] calls, including the Jacobian side of fused calls.
     pub jacobian_evals: u64,
     /// [`Hessian::hessian`] calls (including the Hessian side of fused
     /// calls).
@@ -1085,6 +1084,12 @@ pub struct EvalCounts {
     pub jacobian_product_evals: u64,
     /// Attempted transpose-Jacobian-vector products.
     pub transpose_jacobian_product_evals: u64,
+    /// Attempted nonlinear constraint value requests, one per equality or
+    /// inequality block callback invoked.
+    pub constraint_value_evals: u64,
+    /// Attempted [`ConstraintJacobian::constraint_jacobian`](crate::ConstraintJacobian::constraint_jacobian)
+    /// requests, one per callback covering all declared nonlinear blocks.
+    pub constraint_jacobian_evals: u64,
 }
 
 /// A raw evaluation category or the explicitly named sum of all categories.
@@ -1101,9 +1106,9 @@ pub enum EvaluationKind {
     Cost,
     /// Gradient evaluations, including mini-batch gradients.
     Gradient,
-    /// Residual and nonlinear constraint-block evaluations.
+    /// Least-squares residual evaluations.
     Residual,
-    /// Residual and nonlinear constraint Jacobian evaluations.
+    /// Least-squares residual Jacobian evaluations.
     Jacobian,
     /// Hessian evaluations.
     Hessian,
@@ -1116,10 +1121,14 @@ pub enum EvaluationKind {
     JacobianProduct,
     /// Products with the transpose of a Jacobian.
     TransposeJacobianProduct,
+    /// Nonlinear constraint value evaluations, one per block callback.
+    ConstraintValues,
+    /// Nonlinear constraint Jacobian evaluations.
+    ConstraintJacobian,
 }
 
 impl EvaluationKind {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Cost,
         Self::Gradient,
         Self::Residual,
@@ -1128,6 +1137,8 @@ impl EvaluationKind {
         Self::HessianProduct,
         Self::JacobianProduct,
         Self::TransposeJacobianProduct,
+        Self::ConstraintValues,
+        Self::ConstraintJacobian,
         Self::TotalWork,
     ];
 
@@ -1143,6 +1154,8 @@ impl EvaluationKind {
             Self::TransposeJacobianProduct => {
                 counts.transpose_jacobian_product_evals
             }
+            Self::ConstraintValues => counts.constraint_value_evals,
+            Self::ConstraintJacobian => counts.constraint_jacobian_evals,
             Self::TotalWork => counts.total_work(),
         }
     }
@@ -1163,6 +1176,8 @@ impl EvalCounts {
             + self.hessian_product_evals
             + self.jacobian_product_evals
             + self.transpose_jacobian_product_evals
+            + self.constraint_value_evals
+            + self.constraint_jacobian_evals
     }
 
     /// Componentwise `self − base`. Used by
@@ -1182,6 +1197,10 @@ impl EvalCounts {
             transpose_jacobian_product_evals: self
                 .transpose_jacobian_product_evals
                 - base.transpose_jacobian_product_evals,
+            constraint_value_evals: self.constraint_value_evals
+                - base.constraint_value_evals,
+            constraint_jacobian_evals: self.constraint_jacobian_evals
+                - base.constraint_jacobian_evals,
         }
     }
 
@@ -1201,6 +1220,8 @@ impl EvalCounts {
         self.jacobian_product_evals += other.jacobian_product_evals;
         self.transpose_jacobian_product_evals +=
             other.transpose_jacobian_product_evals;
+        self.constraint_value_evals += other.constraint_value_evals;
+        self.constraint_jacobian_evals += other.constraint_jacobian_evals;
     }
 }
 

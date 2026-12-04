@@ -155,12 +155,10 @@ use driver::{CobylaWork, Transition};
 /// With `serde`, the solver and state serialize the complete run. Legacy
 /// `CobylaState` payloads are incompatible; use their parameters for a fresh run.
 ///
-/// Raw counts distinguish objective calls from constraint work. Inequality-only
-/// calls count as one residual evaluation each. The folded path counts its
-/// nonlinear inequality and equality callbacks separately, including empty
-/// blocks and failing calls; bound and linear arithmetic does not call a
-/// residual function. Use [`crate::Executor::max_evaluations`] with
-/// [`crate::EvaluationKind::Residual`] to budget constraint calls.
+/// Use [`crate::Executor::max_evaluations`] with
+/// [`crate::EvaluationKind::ConstraintValues`] to budget nonlinear constraint
+/// calls. Each attempted equality or inequality block callback counts once,
+/// including callbacks that return an error. Empty blocks are skipped.
 ///
 /// # Backends
 ///

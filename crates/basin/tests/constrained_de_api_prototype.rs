@@ -290,7 +290,7 @@ where
         1
     );
     assert_eq!(initial.raw_counts().cost_evals, 1);
-    assert_eq!(initial.raw_counts().residual_evals, 4);
+    assert_eq!(initial.raw_counts().constraint_value_evals, 4);
     assert!(!initial.best().unwrap().feasible());
     assert_eq!(
         trace.borrow().iter().filter(|(kind, _)| *kind == 0).count(),
@@ -311,7 +311,7 @@ where
         &make(&[num(-1.0), num(4.0)])
     );
     assert_eq!(selected.raw_counts().cost_evals, 2);
-    assert_eq!(selected.raw_counts().residual_evals, 8);
+    assert_eq!(selected.raw_counts().constraint_value_evals, 8);
     stepper.step().unwrap();
     let state = stepper.state();
     assert_eq!(state.selected_record().unwrap().iter, 1);
@@ -438,8 +438,8 @@ fn storage_updates_are_atomic_and_pending_selections_own_their_records() {
     let mut counts = EvalCounts::default();
     counts.cost_evals = 2;
     counts.gradient_evals = 3;
-    counts.residual_evals = 5;
-    counts.jacobian_evals = 7;
+    counts.constraint_value_evals = 5;
+    counts.constraint_jacobian_evals = 7;
     counts.hessian_evals = 11;
     counts.hessian_product_evals = 13;
     state.mirror(&counts);
@@ -548,7 +548,7 @@ fn representative_errors_and_constraint_errors_keep_their_charges() {
         .unwrap_err();
     assert_eq!(error, ConstraintSolveError::Evaluation(CallbackError::Cost));
     assert_eq!(p.counts().cost_evals, 1);
-    assert_eq!(p.counts().residual_evals, 4);
+    assert_eq!(p.counts().constraint_value_evals, 4);
     let mut p = fixture();
     p.fail_constraint = Some(-2.0);
     let mut p = Problem::new(p);
@@ -559,7 +559,7 @@ fn representative_errors_and_constraint_errors_keep_their_charges() {
         error,
         ConstraintSolveError::Evaluation(CallbackError::Constraint)
     );
-    assert_eq!(p.counts().residual_evals, 2);
+    assert_eq!(p.counts().constraint_value_evals, 2);
     assert_eq!(p.counts().cost_evals, 0);
     let mut p = fixture();
     p.override_values = Some(vec![0.0]);
@@ -570,7 +570,7 @@ fn representative_errors_and_constraint_errors_keep_their_charges() {
             basin::ConstraintError::DimensionMismatch { .. }
         ))
     ));
-    assert_eq!(p.counts().residual_evals, 1);
+    assert_eq!(p.counts().constraint_value_evals, 1);
 }
 
 #[test]
@@ -582,7 +582,7 @@ fn absent_callbacks_layout_changes_and_nonfinite_constraints_are_explicit() {
         .run()
         .unwrap();
     assert_eq!(result.counts.cost_evals, 4);
-    assert_eq!(result.counts.residual_evals, 0);
+    assert_eq!(result.counts.constraint_value_evals, 0);
     let p = fixture();
     let count = p.count.clone();
     let mut stepper =
@@ -620,12 +620,12 @@ fn absent_callbacks_layout_changes_and_nonfinite_constraints_are_explicit() {
 fn constraint_work_can_exhaust_a_budget_before_any_generation() {
     let result =
         Executor::new(fixture(), de(), SelectedPopulationProgress::empty())
-            .max_evaluations(EvaluationKind::Residual, 4)
+            .max_evaluations(EvaluationKind::ConstraintValues, 4)
             .run()
             .unwrap();
     assert_eq!(result.iter(), 0);
     assert_eq!(result.counts.cost_evals, 1);
-    assert_eq!(result.counts.residual_evals, 4);
+    assert_eq!(result.counts.constraint_value_evals, 4);
     assert!(matches!(result.report.termination, Termination::Limit(_)));
 }
 
@@ -692,7 +692,7 @@ fn local_search_can_improve_an_infeasible_member_without_objective_ordering() {
     assert_eq!(result.state.best().unwrap().violations(), &[0.5, 0.0]);
     assert!(!result.state.best().unwrap().feasible());
     assert_eq!(result.counts.cost_evals, 5);
-    assert_eq!(result.counts.residual_evals, 7);
+    assert_eq!(result.counts.constraint_value_evals, 7);
 }
 
 impl basin::Gradient for Fixture<Vec<f64>> {
@@ -770,7 +770,7 @@ impl Solver<Fixture<Vec<f64>>, SelectedPopulationProgress<Vec<f64>>>
 }
 
 #[test]
-fn local_derivative_work_retains_all_six_raw_categories_once() {
+fn local_derivative_work_rolls_up_alongside_constraint_values() {
     let solver = ConstrainedDeInjectPrototype::with_inner_solver(
         de(),
         AuditInner(ScriptedInner::new(vec![1.0, 0.0])),
@@ -784,8 +784,9 @@ fn local_derivative_work_retains_all_six_raw_categories_once() {
     let counts = &result.counts;
     assert_eq!(result.iter(), 1);
     assert_eq!(counts.cost_evals, 6);
-    assert_eq!(counts.residual_evals, 12);
+    assert_eq!(counts.constraint_value_evals, 11);
     assert_eq!(counts.gradient_evals, 1);
+    assert_eq!(counts.residual_evals, 1);
     assert_eq!(counts.jacobian_evals, 1);
     assert_eq!(counts.hessian_evals, 1);
     assert_eq!(counts.hessian_product_evals, 1);
@@ -866,7 +867,7 @@ fn fresh_explicit_populations_can_change_dimension_and_reset_script_position() {
     assert_eq!(result.selected_record().unwrap().param, &[5.0, 0.0, 2.0]);
     assert_eq!(result.selected_record().unwrap().cost.unwrap(), 29.0);
     assert_eq!(result.counts.cost_evals, 1);
-    assert_eq!(result.counts.residual_evals, 2);
+    assert_eq!(result.counts.constraint_value_evals, 2);
 }
 
 fn failure() -> Termination {
@@ -895,7 +896,7 @@ fn partial_refinement_failure_publishes_prior_selection_and_all_work() {
     assert_eq!(result.iter(), 0);
     assert_eq!(result.selected_record().unwrap().param, &[1.0, 0.0]);
     assert_eq!(result.counts.cost_evals, 9);
-    assert_eq!(result.counts.residual_evals, 9);
+    assert_eq!(result.counts.constraint_value_evals, 9);
     assert_eq!(result.state.raw_counts(), &result.counts);
     assert_eq!(
         result.state.selected_record().unwrap().counts,
@@ -987,7 +988,7 @@ fn fresh_runs_and_exact_checkpoints_preserve_the_right_history() {
         .run()
         .unwrap();
     assert_eq!(warm.iter(), 0);
-    assert_eq!(warm.counts.residual_evals, 4);
+    assert_eq!(warm.counts.constraint_value_evals, 4);
     assert_eq!(
         warm.state
             .members()
@@ -1118,7 +1119,7 @@ fn zero_objective_progress_is_observable_and_resumes_exactly() {
         delayed_feasibility(),
         SelectedPopulationProgress::empty(),
     )
-    .max_evaluations(EvaluationKind::Residual, 6)
+    .max_evaluations(EvaluationKind::ConstraintValues, 6)
     .into_local();
     for mode in [ObserverMode::Always, ObserverMode::SelectionChanged] {
         let observations = observations.clone();
@@ -1151,7 +1152,7 @@ fn zero_objective_progress_is_observable_and_resumes_exactly() {
                     boundary,
                     state.iter(),
                     selection.iter,
-                    selection.counts.residual_evals,
+                    selection.counts.constraint_value_evals,
                 ));
             },
             mode,
@@ -1159,12 +1160,19 @@ fn zero_objective_progress_is_observable_and_resumes_exactly() {
     }
     let stopped = executor.run_with_solver().unwrap();
     assert_eq!(stopped.selected_record().unwrap().cost, None);
-    assert_eq!(stopped.selected_record().unwrap().counts.residual_evals, 4);
+    assert_eq!(
+        stopped
+            .selected_record()
+            .unwrap()
+            .counts
+            .constraint_value_evals,
+        4
+    );
     assert_eq!(stopped.report.stage, TerminationStage::Boundary);
     assert_eq!(
         stopped.report.termination,
         Termination::Limit(vec![ExecutionLimit::Evaluations {
-            kind: EvaluationKind::Residual,
+            kind: EvaluationKind::ConstraintValues,
             observed: 6,
             limit: 6,
         }])
@@ -1245,7 +1253,7 @@ fn partial_step_publishes_constraint_selection_after_feasibility_only_refinement
                 observed.borrow_mut().push((
                     change,
                     record.iter,
-                    record.counts.residual_evals,
+                    record.counts.constraint_value_evals,
                 ));
             }
         },
@@ -1262,7 +1270,7 @@ fn partial_step_publishes_constraint_selection_after_feasibility_only_refinement
     );
     assert_eq!(result.selected_record().unwrap().cost, None);
     assert_eq!(result.counts.cost_evals, 0);
-    assert_eq!(result.counts.residual_evals, 9);
+    assert_eq!(result.counts.constraint_value_evals, 9);
     assert!(matches!(
         result.report.termination,
         Termination::Failed(NumericalFailure::Inner { .. })
@@ -1296,7 +1304,10 @@ fn feasibility_only_refinement_uses_outer_trial_rules() {
 
         let selected = result.selected_record().unwrap();
         assert_eq!(selected.param, &expected);
-        assert_eq!(result.counts.residual_evals, 6 + u64::from(rechecked));
+        assert_eq!(
+            result.counts.constraint_value_evals,
+            6 + u64::from(rechecked)
+        );
         let trace = trace.borrow();
         if expected[0] >= 1.0 {
             assert_eq!(selected.cost, Some(5.0));

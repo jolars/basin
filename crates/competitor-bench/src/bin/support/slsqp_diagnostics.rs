@@ -202,8 +202,8 @@ pub fn run() {
             run.iter(),
             run.counts.cost_evals,
             run.counts.gradient_evals,
-            run.counts.residual_evals,
-            run.counts.jacobian_evals,
+            run.counts.constraint_value_evals,
+            run.counts.constraint_jacobian_evals,
         );
         println!(
             "  native: violation={:.3e} stationarity={native_stationarity:.3e} \

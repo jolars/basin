@@ -118,7 +118,7 @@ fn hs71_allocations_preserve_constraints_and_reference_work() {
     let counts = result.state.raw_counts();
     assert_eq!(counts.cost_evals, 6);
     assert_eq!(counts.gradient_evals, 6);
-    assert_eq!(counts.residual_evals, 12);
-    assert_eq!(counts.jacobian_evals, 6);
+    assert_eq!(counts.constraint_value_evals, 12);
+    assert_eq!(counts.constraint_jacobian_evals, 6);
     assert!(requests <= 250, "{requests} allocation requests");
 }

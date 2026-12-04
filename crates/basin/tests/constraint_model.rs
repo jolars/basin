@@ -72,7 +72,10 @@ where
         .abs()
             < tolerance
     );
-    assert_eq!(result.counts.cost_evals, result.counts.residual_evals);
+    assert_eq!(
+        result.counts.cost_evals,
+        result.counts.constraint_value_evals
+    );
 }
 #[test]
 fn independent_vec_values_in_both_precisions() {
@@ -307,7 +310,7 @@ fn malformed_output_and_callback_errors_preserve_attempt_counts() {
             );
         }
         assert_eq!(p.counts().cost_evals, 1);
-        assert_eq!(p.counts().residual_evals, 1);
+        assert_eq!(p.counts().constraint_value_evals, 1);
         assert_eq!(p.inner().calls.get(), 1);
     }
 }
@@ -326,7 +329,7 @@ fn zero_count_blocks_never_invoke_callbacks() {
             .is_ready()
     );
     assert_eq!(p.inner().calls.get(), 0);
-    assert_eq!(p.counts().residual_evals, 0);
+    assert_eq!(p.counts().constraint_value_evals, 0);
 }
 #[test]
 fn a_changed_declaration_is_a_typed_error() {
@@ -409,8 +412,8 @@ fn linear_only_slsqp_uses_independent_matrices_without_a_nonlinear_jacobian() {
     .unwrap();
     assert!((result.param()[0] - 0.25).abs() < 1e-6);
     assert!((result.param()[1] - 0.75).abs() < 1e-6);
-    assert_eq!(result.counts.residual_evals, 0);
-    assert_eq!(result.counts.jacobian_evals, 0);
+    assert_eq!(result.counts.constraint_value_evals, 0);
+    assert_eq!(result.counts.constraint_jacobian_evals, 0);
 }
 #[test]
 fn malformed_linear_shapes_are_errors_before_matrix_multiplication() {
@@ -623,8 +626,8 @@ fn linear_storage_does_not_require_a_parameter_backend() {
         assert!((point[0] - 0.5).abs() < 1e-4);
         assert!((point[1] - 0.5).abs() < 1e-4);
     }
-    assert_eq!(cobyla.counts.residual_evals, 0);
-    assert_eq!(lincoa.counts.residual_evals, 0);
+    assert_eq!(cobyla.counts.constraint_value_evals, 0);
+    assert_eq!(lincoa.counts.constraint_value_evals, 0);
 }
 
 #[test]
@@ -736,6 +739,6 @@ fn slsqp_skips_zero_count_values_and_jacobians() {
             .is_ready()
     );
     assert_eq!(problem.inner().calls.get(), 0);
-    assert_eq!(problem.counts().residual_evals, 0);
-    assert_eq!(problem.counts().jacobian_evals, 0);
+    assert_eq!(problem.counts().constraint_value_evals, 0);
+    assert_eq!(problem.counts().constraint_jacobian_evals, 0);
 }

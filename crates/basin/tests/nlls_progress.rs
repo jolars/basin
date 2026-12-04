@@ -57,6 +57,8 @@ fn check<So: Solver<Linear, PointState<Vec<f64>>, Error = Infallible>>(
     assert_eq!(fresh.state.selected_record().unwrap().iter, 0);
     assert_eq!(fresh.counts.residual_evals, 1);
     assert_eq!(fresh.counts.jacobian_evals, 1);
+    assert_eq!(fresh.counts.constraint_value_evals, 0);
+    assert_eq!(fresh.counts.constraint_jacobian_evals, 0);
     assert_eq!(fresh.state.counts(), &fresh.counts);
 }
 

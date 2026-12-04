@@ -268,7 +268,7 @@ fn postcard_preserves_ndarray_float_bits() {
 }
 
 #[test]
-fn eval_counts_use_the_eight_counter_postcard_layout() {
+fn eval_counts_use_the_ten_counter_postcard_layout() {
     let mut counts = basin::EvalCounts::default();
     counts.cost_evals = 1;
     counts.gradient_evals = 2;
@@ -278,16 +278,21 @@ fn eval_counts_use_the_eight_counter_postcard_layout() {
     counts.hessian_product_evals = 6;
     counts.jacobian_product_evals = 7;
     counts.transpose_jacobian_product_evals = 8;
+    counts.constraint_value_evals = 9;
+    counts.constraint_jacobian_evals = 10;
     assert!(
-        postcard::from_bytes::<basin::EvalCounts>(&[1, 2, 3, 4, 5, 6]).is_err()
+        postcard::from_bytes::<basin::EvalCounts>(&[1, 2, 3, 4, 5, 6, 7, 8])
+            .is_err()
     );
     assert_eq!(
         postcard::to_allocvec(&counts).unwrap(),
-        [1, 2, 3, 4, 5, 6, 7, 8]
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     );
     assert_eq!(
-        postcard::from_bytes::<basin::EvalCounts>(&[1, 2, 3, 4, 5, 6, 7, 8])
-            .unwrap(),
+        postcard::from_bytes::<basin::EvalCounts>(&[
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+        ])
+        .unwrap(),
         counts
     );
 }

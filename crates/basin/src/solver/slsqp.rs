@@ -90,8 +90,9 @@ pub enum SlsqpFailure {
 /// reference, but never accepts non-finite values. Failed subproblems, exhausted
 /// recovery, and invalid derivatives return `SolverFailed` with details on the
 /// solver. Typed callback errors abort immediately without promising rollback.
-/// Constraint blocks count as residual evaluations and their Jacobians count
-/// as Jacobian evaluations through [`Problem`].
+/// Use [`crate::EvaluationKind::ConstraintValues`] for nonlinear block callbacks
+/// and [`crate::EvaluationKind::ConstraintJacobian`] for requests for the
+/// combined nonlinear Jacobian.
 ///
 /// # Lifecycle and diagnostics
 ///
@@ -106,7 +107,7 @@ pub enum SlsqpFailure {
 /// residual makes the reported aggregate positive infinity.
 /// [`crate::ConstraintViolationState`] borrows current and incumbent reports
 /// without evaluations. Category readers report raw objective and gradient
-/// calls; residual and Jacobian work remain distinct in `state.counts()`.
+/// calls. Read nonlinear value and Jacobian counts through `state.counts()`.
 ///
 /// Fresh initialization reevaluates the clipped seed and rebuilds the Hessian
 /// approximation, constraint layout, and line-search history. Exact continuation

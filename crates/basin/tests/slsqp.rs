@@ -1,7 +1,9 @@
 use basin::CountsMirror as _;
 use basin::{
-    CostFunction, DenseMatrix, Executor, Gradient, GradientState,
-    RawEvaluationState, SelectedFirstOrderState, Slsqp, State, TerminationCode,
+    CostFunction, DenseMatrix, EvaluationKind, ExecutionLimit, Executor,
+    Gradient, GradientState, InnerExecutor, Problem, RawEvaluationState,
+    SelectedFirstOrderState, Slsqp, Solver, State, Termination,
+    TerminationCode,
 };
 use std::convert::Infallible;
 
@@ -102,8 +104,8 @@ fn borrowed_problem_solves_nonlinear_equality() {
     );
     assert!(result.solver.constraint_violation().unwrap() < 1e-10);
     assert!(result.solver.stationarity().unwrap() < 1e-6);
-    assert!(result.state.raw_counts().residual_evals > 0);
-    assert!(result.state.raw_counts().jacobian_evals > 0);
+    assert!(result.state.raw_counts().constraint_value_evals > 0);
+    assert!(result.state.raw_counts().constraint_jacobian_evals > 0);
 }
 
 #[test]
@@ -251,6 +253,59 @@ impl<V: VectorIndex<F> + DenseMatrixFromFn<F>, F: Scalar>
             }))
         }
         .map_err(basin::ConstraintSolveError::Evaluation)
+    }
+}
+
+#[test]
+fn nested_constraint_budgets_use_per_run_counts() {
+    let mut problem = Problem::new(Hs71::new(|x: &[f64]| x.to_vec()));
+    let inner: InnerExecutor<SelectedFirstOrderState<Vec<f64>>, Slsqp> =
+        InnerExecutor::new(Slsqp::new())
+            .max_evaluations(EvaluationKind::Residual, 1)
+            .max_evaluations(EvaluationKind::Jacobian, 1)
+            .max_evaluations(EvaluationKind::ConstraintValues, 2)
+            .max_evaluations(EvaluationKind::ConstraintJacobian, 1)
+            .max_evaluations(EvaluationKind::TotalWork, 5);
+    #[cfg(feature = "serde")]
+    let inner: InnerExecutor<SelectedFirstOrderState<Vec<f64>>, Slsqp> =
+        postcard::from_bytes(&postcard::to_allocvec(&inner).unwrap()).unwrap();
+    let mut inner = inner;
+
+    for runs in 1..=2 {
+        let result = inner
+            .run(
+                &mut problem,
+                SelectedFirstOrderState::new(vec![1.0, 5.0, 5.0, 1.0]),
+            )
+            .unwrap();
+        assert_eq!(result.iter(), 0);
+        assert_eq!(result.counts.cost_evals, 1);
+        assert_eq!(result.counts.gradient_evals, 1);
+        assert_eq!(result.counts.residual_evals, 0);
+        assert_eq!(result.counts.jacobian_evals, 0);
+        assert_eq!(result.state.counts(), &result.counts);
+        assert_eq!(problem.counts().constraint_value_evals, 2 * runs);
+        assert_eq!(problem.counts().constraint_jacobian_evals, runs);
+        assert_eq!(
+            result.report.termination,
+            Termination::Limit(vec![
+                ExecutionLimit::Evaluations {
+                    kind: EvaluationKind::ConstraintValues,
+                    observed: 2,
+                    limit: 2,
+                },
+                ExecutionLimit::Evaluations {
+                    kind: EvaluationKind::ConstraintJacobian,
+                    observed: 1,
+                    limit: 1,
+                },
+                ExecutionLimit::Evaluations {
+                    kind: EvaluationKind::TotalWork,
+                    observed: 5,
+                    limit: 5,
+                },
+            ])
+        );
     }
 }
 
@@ -575,8 +630,8 @@ fn linear_blocks_fixed_coordinates_active_bounds_and_unconstrained() {
             assert!((a - b).abs() < 1e-7, "{:?}", r.state.param());
         }
         assert!(r.solver.stationarity().unwrap() < 1e-7);
-        assert_eq!(r.state.raw_counts().jacobian_evals, 0);
-        assert_eq!(r.state.raw_counts().residual_evals, 0);
+        assert_eq!(r.state.raw_counts().constraint_jacobian_evals, 0);
+        assert_eq!(r.state.raw_counts().constraint_value_evals, 0);
         if mode > 0 {
             assert!(
                 (r.solver.equality_multipliers().unwrap()[0] - 3.5).abs()
@@ -887,6 +942,27 @@ fn callback_errors_propagate_at_initialization_and_during_steps() {
             );
         }
     }
+}
+
+#[test]
+fn failed_constraint_jacobian_is_charged_once() {
+    let mut problem = Problem::new(Faulty {
+        callback: 3,
+        after_initial: false,
+        nonfinite: false,
+    });
+    let error = Slsqp::new()
+        .init(
+            &mut problem,
+            &mut SelectedFirstOrderState::new(vec![3., -1.]),
+        )
+        .unwrap_err();
+    assert_eq!(
+        error,
+        basin::ConstraintSolveError::Evaluation(CallbackError(3))
+    );
+    assert_eq!(problem.counts().constraint_jacobian_evals, 1);
+    assert_eq!(problem.counts().jacobian_evals, 0);
 }
 #[test]
 fn nonfinite_callbacks_fail_without_publishing_a_partial_trial() {

@@ -392,7 +392,7 @@ macro_rules! nonlinear_values {
                 if view.count == 0 {
                     return Ok(vec![]);
                 }
-                counts.residual_evals += 1;
+                counts.constraint_value_evals += 1;
                 let values = <P as $callback>::$method(p, x)?;
                 dimension(
                     ConstraintBlock::$block,
@@ -417,7 +417,7 @@ macro_rules! nonlinear_values {
                 if view.count == 0 {
                     return Ok(());
                 }
-                counts.residual_evals += 1;
+                counts.constraint_value_evals += 1;
                 let values = <P as $callback>::$method(p, x)?;
                 dimension(
                     ConstraintBlock::$block,
@@ -1009,7 +1009,7 @@ where
     if m == 0 {
         return Ok(None);
     }
-    counts.jacobian_evals += 1;
+    counts.constraint_jacobian_evals += 1;
     let jac = <P as ConstraintJacobian>::constraint_jacobian(p, x)?;
     dimension(
         ConstraintBlock::Jacobian,

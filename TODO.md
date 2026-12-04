@@ -234,14 +234,12 @@ whether to adopt the conditional changes below.
   boundary and preserve that history across exact resume. See the [migration
   guide](web/src/guide/migrating-to-v4/index.md#checked-progress-records) and
   [custom-state regression test](crates/basin/tests/state_capabilities.rs).
-- [ ] **Count nonlinear constraint work separately.** Nonlinear constraint
-  values and Jacobians currently share `Residual` and `Jacobian` budgets
-  with least-squares callbacks. Give each constraint family its own category
-  so callers can budget each independently. Migrate users of residual
-  budgets in constrained solvers and update count roll-up, checkpoint
-  formats, and termination evidence. Check fused and failed callbacks and
-  nested runs. See [evaluation kinds](crates/basin/src/core/problem.rs) and
-  [constraint evaluation](crates/basin/src/core/constraint/evaluation.rs).
+- [x] **Count nonlinear constraint work separately.** `ConstraintValues`
+  counts each attempted equality or inequality block callback.
+  `ConstraintJacobian` counts each attempted combined Jacobian callback.
+  Both contribute to total work and carry through nested runs and exact
+  checkpoints. See the [migration guide](web/src/guide/migrating-to-v4/index.md#evaluation-budgets)
+  for replacing existing constraint budgets.
 - [x] **Make L-BFGS and L-BFGS-B constructors explicit.** `Lbfgs::new()` selects
   unconstrained L-BFGS and `Lbfgsb::new()` selects L-BFGS-B. Both use the
   shared implementation. The [migration

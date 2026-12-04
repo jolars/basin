@@ -154,7 +154,8 @@ pub struct Constrained;
 /// Use [`PointState::new`] for unbounded and box-bounded runs, and
 /// [`SelectedState::new`] for progressive-barrier runs. [`crate::Executor::from_start`]
 /// chooses the matching state. Shared progress preserves every raw evaluation
-/// category. Constraint callbacks count as residual evaluations, including
+/// category. Nonlinear callbacks count toward
+/// [`crate::EvaluationKind::ConstraintValues`], including
 /// failures; box-rejected probes make no objective call. The constrained
 /// state's `current()` and `best()` return the selected point, objective, and
 /// violation report with [`ViolationMeasure::SquaredL2`], unscaled and with
@@ -827,7 +828,7 @@ where
     if m == 0 {
         return Ok(vec![]);
     }
-    p.counts_mut().residual_evals += 1;
+    p.counts_mut().constraint_value_evals += 1;
     let values =
         <P as NonlinearInequalityValues>::nonlinear_inequalities(p.inner(), x)?;
     crate::core::constraint::model::dimension(

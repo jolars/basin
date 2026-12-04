@@ -103,7 +103,7 @@ fresh!(
 );
 
 #[test]
-fn constraints_are_counted_as_residual_calls() {
+fn constraints_are_counted_as_value_requests() {
     let mut problem = Problem::new(constrained(2));
     let mut solver = Mads::new().constrained();
     assert!(
@@ -113,7 +113,8 @@ fn constraints_are_counted_as_residual_calls() {
             .is_ready()
     );
     assert_eq!(problem.counts().cost_evals, 1);
-    assert_eq!(problem.counts().residual_evals, 1);
+    assert_eq!(problem.counts().constraint_value_evals, 1);
+    assert_eq!(problem.counts().residual_evals, 0);
 }
 
 macro_rules! lifecycle {
@@ -286,7 +287,7 @@ fn constrained_selection_preserves_feasibility_and_publication_counts() {
         );
         assert_eq!(state.current(), state.best());
         assert_eq!(state.counts(), stepper.counts());
-        assert_eq!(state.counts().residual_evals, state.cost_evals());
+        assert_eq!(state.counts().constraint_value_evals, state.cost_evals());
         if state.current() == previous.current() {
             assert_eq!(
                 state.selected_record().unwrap().iter,

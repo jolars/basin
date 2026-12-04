@@ -364,7 +364,8 @@ mod file {
     /// Read the result with [`read_checkpoint`] and pass it to
     /// [`Executor::resume_from_checkpoint`](crate::Executor::resume_from_checkpoint).
     ///
-    /// Writes format version 7 with postcard-encoded metadata and payload.
+    /// Writes format version 7 with postcard-encoded metadata and payload,
+    /// including the evaluation counts for nonlinear constraints.
     /// The file records the exact Basin version and the solver and state types.
     #[derive(Clone, Debug)]
     pub struct CheckpointWriter {

@@ -248,7 +248,7 @@ impl Quadratic  {
                 assert_eq!(result.state.current(), result.state.best());
                 assert_eq!(result.state.counts(), &result.counts);
                 assert_eq!(
-                    result.counts.residual_evals,
+                    result.counts.constraint_value_evals,
                     $blocks * result.counts.cost_evals
                 );
                 assert_eq!(result.state.cost_evals(), result.counts.cost_evals);
@@ -278,7 +278,7 @@ impl Quadratic  {
                 );
                 assert_eq!(result.state.counts(), &result.counts);
                 assert_eq!(
-                    result.counts.residual_evals,
+                    result.counts.constraint_value_evals,
                     $blocks * result.counts.cost_evals
                 );
                 assert_eq!(result.state.cost_evals(), result.counts.cost_evals);
@@ -316,8 +316,8 @@ impl Quadratic  {
             basin::GradientState::gradient_evals(&slsqp.state),
             slsqp.counts.gradient_evals
         );
-        assert!(slsqp.counts.residual_evals > 0);
-        assert!(slsqp.counts.jacobian_evals > 0);
+        assert!(slsqp.counts.constraint_value_evals > 0);
+        assert!(slsqp.counts.constraint_jacobian_evals > 0);
         macro_rules! cma_run {
             ($solver:expr, $bounded:expr, $problem:expr) => {{
                 let result = Executor::new(
