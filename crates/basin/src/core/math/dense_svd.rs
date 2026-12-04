@@ -80,11 +80,19 @@ impl<F: Scalar> DenseSvd<F> {
         for j in 0..cols {
             columns.extend(a.chunks_exact(cols).map(|row| row[j]));
         }
-        // Preserve the norm rounding on tiny models, where it can change
+        // Preserve the arithmetic on tiny models, where rounding can change
         // the TRF stopping decision near a fit at single precision.
+        let small_model = cols <= 3;
+        let min_squared_norm = F::min_positive_value() / F::epsilon();
         let column_norm = |column: &[F]| {
-            if cols <= 3 {
-                norm(column)
+            if small_model {
+                return norm(column);
+            }
+            // The input is globally scaled. Accumulate squares directly
+            // unless underflow could affect the norm or the sum overflowed.
+            let squared: F = column.iter().map(|&x| x * x).sum();
+            if squared >= min_squared_norm && squared.is_finite() {
+                squared.sqrt()
             } else {
                 norm_l2(column.iter().copied())
             }
@@ -108,11 +116,18 @@ impl<F: Scalar> DenseSvd<F> {
                     }
                     let (p_column, q_column) =
                         column_pair(&mut columns, rows, p, q);
-                    let corr: F = p_column
-                        .iter()
-                        .zip(q_column.iter())
-                        .map(|(&x, &y)| (x / pn) * (y / qn))
-                        .sum();
+                    let entries = p_column.iter().zip(q_column.iter());
+                    let corr: F = if !small_model
+                        && pn >= F::min_positive_value()
+                        && qn >= F::min_positive_value()
+                    {
+                        let p_inv = F::one() / pn;
+                        let q_inv = F::one() / qn;
+                        entries.map(|(&x, &y)| (x * p_inv) * (y * q_inv)).sum()
+                    } else {
+                        // A subnormal norm may have an infinite reciprocal.
+                        entries.map(|(&x, &y)| (x / pn) * (y / qn)).sum()
+                    };
                     if corr.abs() <= tol {
                         continue;
                     }
@@ -413,6 +428,35 @@ mod tests {
             assert!((singular[1] / tiny - F::one() / phi).abs() <= tol);
             assert!((singular[2] / tiny - phi).abs() <= tol);
             assert_eq!(singular[3], F::one());
+        }
+
+        check::<f32>();
+        check::<f64>();
+    }
+
+    #[test]
+    fn subnormal_column_norms_can_still_be_normalized() {
+        fn check<F: Scalar>() {
+            let zero = F::zero();
+            let one = F::one();
+            let tiny = F::min_positive_value() * F::from_f64(0.125).unwrap();
+            assert!(!(one / tiny).is_finite());
+            let mut matrix = vec![zero; 16];
+            matrix[0] = one;
+            matrix[5] = tiny;
+            matrix[6] = tiny;
+            let mut singular =
+                DenseSvd::factor(4, 4, matrix, None).unwrap().singular;
+            singular.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+            assert_eq!(singular[0], zero);
+            assert_eq!(singular[1], zero);
+            let expected = tiny * (one + one).sqrt();
+            assert!(
+                (singular[2] / expected - one).abs()
+                    <= F::from_f64(16.0).unwrap() * F::epsilon()
+            );
+            assert_eq!(singular[3], one);
         }
 
         check::<f32>();
