@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Highlights
+
+Basin 4.0 is a major release with many breaking changes. Review these changes before upgrading from Basin 3.x.
+
+- **Box-constrained L-BFGS.** Switch to `Lbfgsb::new()` for problems with box bounds. Existing `Lbfgs::new()` calls may still compile while silently ignoring those bounds.
+- **Progress records and evaluation budgets.** Use `current_record()` or `selected_record()` to read the point and its optional objective. Evaluation limits count callbacks by kind. Least-squares and nonlinear constraint callbacks now have separate budgets.
+- **Saved runs.** Use `checkpoint-postcard` for the built-in checkpoint and snapshot file APIs. Open 3.x files with the Basin version that wrote them. Export the saved point to start a fresh run in 4.0.
+- **Convergence settings.** Several solvers now stop on an absolute infinity-norm test for stationarity. Tolerance setters name the tests they control. Nelder–Mead removes best-cost change tolerances and checks the simplex size and cost spread by default.
+- **Custom solvers and hooks.** Solver initialization and steps now update state in place. Custom line searches use a shared context for step bounds and evaluation accounting. Call `.into_local()` before registering hooks that capture thread-local data such as `Rc`.
+
+See the [Basin 4.0 migration guide](https://github.com/jolars/basin/blob/main/web/src/guide/migrating-to-v4/index.md) for API replacements and upgrade examples.
+
 ## [3.6.0](https://github.com/jolars/basin/compare/v3.5.0...v3.6.0) (2026-11-24)
 
 ### Features
