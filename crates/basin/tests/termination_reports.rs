@@ -1,6 +1,7 @@
 use basin::{
-    ConvergenceTest, DenseMatrix, EvaluationKind, Executor, Jacobian,
-    LevenbergMarquardtQr, PointState, Residual, Termination, TerminationStage,
+    ConvergenceTest, DenseMatrix, EvaluationKind, Executor, GaussNewton,
+    Jacobian, LevenbergMarquardt, LevenbergMarquardtQr, PointState, Residual,
+    Termination, TerminationCode, TerminationStage,
 };
 use std::convert::Infallible;
 
@@ -19,13 +20,15 @@ impl Residual for Fit {
     type Output = Vec<f64>;
     type Error = Infallible;
     fn residual(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
-        Ok(vec![x[0] - 1.])
+        Ok(x.iter().map(|&value| value - 1.).collect())
     }
 }
 impl Jacobian for Fit {
     type Jacobian = DenseMatrix;
-    fn jacobian(&self, _: &Vec<f64>) -> Result<DenseMatrix, Infallible> {
-        Ok(DenseMatrix::from_row_slice(1, 1, &[1.]))
+    fn jacobian(&self, x: &Vec<f64>) -> Result<DenseMatrix, Infallible> {
+        Ok(DenseMatrix::from_fn(x.len(), x.len(), |row, col| {
+            if row == col { 1. } else { 0. }
+        }))
     }
 }
 
@@ -34,7 +37,7 @@ fn ordinary_result_owns_native_criteria_measurements_and_counts() {
     let result = Executor::new(
         Fit,
         LevenbergMarquardtQr::<Vec<f64>, DenseMatrix>::new()
-            .with_absolute_gradient_tolerance(0.)
+            .with_absolute_gradient_infinity_tolerance(0.)
             .with_gradient_orthogonality_tolerance(0.),
         PointState::new(vec![1.]),
     )
@@ -138,14 +141,66 @@ impl CostFunction for Fit {
     type Output = f64;
     type Error = Infallible;
     fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
-        Ok(0.5 * (x[0] - 1.).powi(2))
+        Ok(0.5 * x.iter().map(|&value| (value - 1.).powi(2)).sum::<f64>())
     }
 }
 impl Gradient for Fit {
     type Gradient = Vec<f64>;
     fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
-        Ok(vec![x[0] - 1.])
+        self.residual(x)
     }
+}
+
+#[test]
+fn absolute_gradient_setters_use_the_named_norm() {
+    let start = vec![2., 2.];
+    let tolerance = 1.2;
+    let gauss_newton = GaussNewton::new()
+        .with_absolute_cost_change_tolerance(None)
+        .with_absolute_gradient_infinity_tolerance(tolerance);
+    let lm = LevenbergMarquardt::new()
+        .with_absolute_gradient_infinity_tolerance(tolerance)
+        .with_absolute_cost_change_tolerance(None);
+    let qr = LevenbergMarquardt::new()
+        .with_absolute_cost_change_tolerance(None)
+        .with_pivoted_qr()
+        .with_absolute_gradient_infinity_tolerance(tolerance);
+
+    for result in [
+        Executor::from_start(Fit, gauss_newton, start.clone())
+            .max_iter(1)
+            .run()
+            .unwrap(),
+        Executor::from_start(Fit, lm, start.clone())
+            .max_iter(1)
+            .run()
+            .unwrap(),
+        Executor::from_start(Fit, qr, start.clone())
+            .max_iter(1)
+            .run()
+            .unwrap(),
+    ] {
+        assert_eq!(result.iter(), 0);
+        assert_eq!(result.report.code(), TerminationCode::SolverConverged);
+        let Termination::Converged(convergence) = result.report.termination
+        else {
+            panic!("expected gradient convergence");
+        };
+        assert_eq!(
+            convergence.criteria()[0].test,
+            ConvergenceTest::AbsoluteGradientInfinity,
+        );
+    }
+
+    let solver = GradientDescent::new(0.1)
+        .with_absolute_cost_change_tolerance(None)
+        .with_absolute_gradient_l2_tolerance(tolerance);
+    let result = Executor::from_start(Fit, solver, start)
+        .max_iter(1)
+        .run()
+        .unwrap();
+    assert_eq!(result.iter(), 1);
+    assert_eq!(result.report.code(), TerminationCode::MaxIter);
 }
 
 #[test]
@@ -153,7 +208,7 @@ fn shared_checks_retain_simultaneous_predicates_and_reference_values() {
     let result = Executor::from_start(
         Fit,
         GradientDescent::new(0.1)
-            .with_absolute_gradient_tolerance(2.)
+            .with_absolute_gradient_l2_tolerance(2.)
             .with_relative_gradient_tolerance(1.),
         vec![3.],
     )
@@ -314,7 +369,7 @@ fn completion_controls_iteration_observation_and_final_report_is_sticky() {
 fn all_exhausted_budgets_are_reported_before_numerical_checks() {
     let result = Executor::from_start(
         Fit,
-        GradientDescent::new(0.1).with_absolute_gradient_tolerance(2.),
+        GradientDescent::new(0.1).with_absolute_gradient_l2_tolerance(2.),
         vec![1.],
     )
     .max_iter(0)

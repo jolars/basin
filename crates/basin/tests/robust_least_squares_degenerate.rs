@@ -218,7 +218,7 @@ fn check_extreme_scales<F: Scalar>(large: F, small: F) {
         let result = Executor::from_start(
             objective,
             LevenbergMarquardt::<Vec<F>, DenseMatrix<F>, F>::default()
-                .with_absolute_gradient_tolerance(tolerance),
+                .with_absolute_gradient_infinity_tolerance(tolerance),
             vec![one],
         )
         .max_iter(100)

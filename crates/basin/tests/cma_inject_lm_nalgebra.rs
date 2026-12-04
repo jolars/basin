@@ -158,7 +158,7 @@ fn consumes_lm_no_progress_and_accounts_for_each_fresh_inner_run() {
         LevenbergMarquardt::new()
             .with_damping(LmDamping::Nielsen)
             .with_tau(1e20)
-            .with_absolute_gradient_tolerance(0.),
+            .with_absolute_gradient_infinity_tolerance(0.),
     )
     .with_k(1)
     .with_inner_max_iter(50);

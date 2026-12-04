@@ -480,7 +480,7 @@ fn gradient_descent_f32_with_f32_termination_converges() {
 
     let result = Executor::new(
         problem,
-        (solver).with_absolute_gradient_tolerance(1e-3),
+        (solver).with_absolute_gradient_l2_tolerance(1e-3),
         state,
     )
     .max_iter(500)
@@ -505,7 +505,7 @@ fn unbounded_lbfgs_f32_round_trips_state_solver_termination() {
     let result = Executor::new(
         problem,
         (((solver).with_relative_cost_change_tolerance(1e-6))
-            .with_absolute_gradient_tolerance(1e-3))
+            .with_absolute_gradient_l2_tolerance(1e-3))
         .with_absolute_cost_change_tolerance(1e-6),
         state,
     )
@@ -531,7 +531,7 @@ fn hager_zhang_f32_round_trips_line_search_and_lbfgs() {
 
     let result = Executor::new(
         problem,
-        (solver).with_absolute_gradient_tolerance(1e-3),
+        (solver).with_absolute_gradient_l2_tolerance(1e-3),
         state,
     )
     .max_iter(100)
@@ -581,7 +581,7 @@ fn matrix_free_trust_region_f32_round_trips_state_solver_termination() {
 
     let result = Executor::new(
         problem,
-        (solver).with_absolute_gradient_tolerance(1e-4),
+        (solver).with_absolute_gradient_l2_tolerance(1e-4),
         state,
     )
     .max_iter(100)
@@ -669,7 +669,7 @@ fn trust_region_f32_round_trips_state_solver_termination() {
 
     let result = Executor::new(
         problem,
-        (solver).with_absolute_gradient_tolerance(1e-4),
+        (solver).with_absolute_gradient_l2_tolerance(1e-4),
         state,
     )
     .max_iter(100)
@@ -693,7 +693,7 @@ fn more_sorensen_f32_round_trips_state_solver_termination() {
 
     let result = Executor::new(
         problem,
-        (solver).with_absolute_gradient_tolerance(1e-4),
+        (solver).with_absolute_gradient_l2_tolerance(1e-4),
         state,
     )
     .max_iter(100)
@@ -728,7 +728,7 @@ fn levenberg_marquardt_qr_f32_round_trip() {
         }
     }
     let solver = basin::LevenbergMarquardtQr::<_, _, f32>::new()
-        .with_absolute_gradient_tolerance(1e-5);
+        .with_absolute_gradient_infinity_tolerance(1e-5);
     let result = Executor::from_start(Fit, solver, vec![0., 0.])
         .max_iter(50)
         .run()

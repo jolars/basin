@@ -64,7 +64,7 @@ budgets on the executor, and inspect the termination report and returned fit.
 
 ### Choose a gradient tolerance for the residual scale
 
-`with_absolute_gradient_tolerance` tests `‖Jᵀr‖∞`, with defaults of `1e-8` for
+`with_absolute_gradient_infinity_tolerance` tests `‖Jᵀr‖∞`, with defaults of `1e-8` for
 `f64` and `1e-6` for `f32`. `None`
 disables the test; zero requests exact stationarity. Multiplying every residual
 by a constant scales this gradient by its square. Optional observed step and

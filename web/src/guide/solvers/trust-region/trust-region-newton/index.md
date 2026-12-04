@@ -106,7 +106,7 @@ and before each subsequent subproblem. The threshold is `1e-8` in `f64` and
 first so it can find negative curvature even at a zero gradient.
 
 Use `with_absolute_gradient_infinity_tolerance` to set an early infinity-norm
-check, or use `with_absolute_gradient_tolerance` or
+check, or use `with_absolute_gradient_l2_tolerance` or
 `with_relative_gradient_tolerance` for a Euclidean gradient check. Any of these
 checks can stop at a saddle before the solver examines the model. Pass `None`
 to disable the early gradient check. Steihaug's forcing parameters control

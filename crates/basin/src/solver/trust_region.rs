@@ -303,7 +303,7 @@ where
 /// it can find a negative-curvature step even at a zero gradient. Use
 /// [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance)
 /// to set an early infinity-norm cutoff, or use
-/// [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance)
+/// [`with_absolute_gradient_l2_tolerance`](Self::with_absolute_gradient_l2_tolerance)
 /// or [`with_relative_gradient_tolerance`](Self::with_relative_gradient_tolerance)
 /// for an early Euclidean gradient check. Any of these checks can stop at
 /// a saddle. Pass `None` to disable the early gradient check. Observed step
@@ -460,7 +460,7 @@ where
 ///     }
 /// }
 ///
-/// let result = Executor::new(Rosenbrock, (TrustRegion::new()).with_absolute_gradient_tolerance(1e-8), basin::FirstOrderState::new(DVector::from_vec(vec![-1.2, 1.0])))
+/// let result = Executor::new(Rosenbrock, (TrustRegion::new()).with_absolute_gradient_l2_tolerance(1e-8), basin::FirstOrderState::new(DVector::from_vec(vec![-1.2, 1.0])))
 ///     .max_iter(100)
 ///
 ///     .run()
@@ -506,7 +506,7 @@ where
 ///
 /// let result = Executor::new(
 ///     IllQuadratic,
-///     TrustRegion::matrix_free().with_absolute_gradient_tolerance(1e-10),
+///     TrustRegion::matrix_free().with_absolute_gradient_l2_tolerance(1e-10),
 ///     FirstOrderState::new(vec![5.0, 1.0]),
 /// )
 /// .max_iter(100)
@@ -1327,7 +1327,7 @@ mod tests {
             .unwrap();
         let euclidean = Executor::new(
             Quadratic,
-            TrustRegion::new().with_absolute_gradient_tolerance(1e-8),
+            TrustRegion::new().with_absolute_gradient_l2_tolerance(1e-8),
             seed(),
         )
         .max_iter(1)
@@ -1349,7 +1349,7 @@ mod tests {
         let result = Executor::new(
             Quadratic,
             (TrustRegion::with_subproblem(CauchyPoint))
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
             FirstOrderState::new(vec![5.0, 1.0]),
         )
         .max_iter(500)
@@ -1371,7 +1371,7 @@ mod tests {
         let result = Executor::new(
             Quadratic,
             (TrustRegion::with_subproblem(Steihaug::new()))
-                .with_absolute_gradient_tolerance(1e-10),
+                .with_absolute_gradient_l2_tolerance(1e-10),
             FirstOrderState::new(vec![5.0, 1.0]),
         )
         .max_iter(100)
@@ -1389,7 +1389,7 @@ mod tests {
         let result = Executor::new(
             Quadratic,
             (TrustRegion::with_subproblem(Dogleg))
-                .with_absolute_gradient_tolerance(1e-10),
+                .with_absolute_gradient_l2_tolerance(1e-10),
             FirstOrderState::new(vec![5.0, 1.0]),
         )
         .max_iter(100)
@@ -1503,7 +1503,7 @@ mod tests {
         let result = Executor::new(
             Quadratic,
             (TrustRegion::with_subproblem(MoreSorensen::new()))
-                .with_absolute_gradient_tolerance(1e-10),
+                .with_absolute_gradient_l2_tolerance(1e-10),
             FirstOrderState::new(vec![5.0, 1.0]),
         )
         .max_iter(100)
@@ -1523,7 +1523,7 @@ mod tests {
         // handled by the negative-curvature-to-boundary rule.
         let result = Executor::new(
             Rosenbrock,
-            (TrustRegion::new()).with_absolute_gradient_tolerance(1e-8),
+            (TrustRegion::new()).with_absolute_gradient_l2_tolerance(1e-8),
             FirstOrderState::new(vec![-1.2, 1.0]),
         )
         .max_iter(200)
@@ -1543,7 +1543,7 @@ mod tests {
         let result = Executor::new(
             Rosenbrock,
             (TrustRegion::with_subproblem(Dogleg))
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
             FirstOrderState::new(vec![-1.2, 1.0]),
         )
         .max_iter(500)
@@ -1561,7 +1561,7 @@ mod tests {
         let result = Executor::new(
             Rosenbrock,
             (TrustRegion::with_subproblem(MoreSorensen::new()))
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
             FirstOrderState::new(vec![-1.2, 1.0]),
         )
         .max_iter(200)
@@ -1654,7 +1654,7 @@ mod tests {
         let result = Executor::new(
             QuadraticHvOnly,
             (TrustRegion::matrix_free())
-                .with_absolute_gradient_tolerance(1e-10),
+                .with_absolute_gradient_l2_tolerance(1e-10),
             FirstOrderState::new(vec![5.0, 1.0]),
         )
         .max_iter(100)
@@ -1671,7 +1671,8 @@ mod tests {
     fn matrix_free_steihaug_minimizes_rosenbrock() {
         let result = Executor::new(
             RosenbrockHvOnly,
-            (TrustRegion::matrix_free()).with_absolute_gradient_tolerance(1e-8),
+            (TrustRegion::matrix_free())
+                .with_absolute_gradient_l2_tolerance(1e-8),
             FirstOrderState::new(vec![-1.2, 1.0]),
         )
         .max_iter(200)
@@ -1689,7 +1690,7 @@ mod tests {
         let result = Executor::new(
             QuadraticHvOnly,
             (TrustRegion::matrix_free_with(CauchyPoint))
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
             FirstOrderState::new(vec![5.0, 1.0]),
         )
         .max_iter(500)
@@ -1710,7 +1711,7 @@ mod tests {
         // iterations, up to product-vs-matvec rounding.
         let exact = Executor::new(
             Quadratic,
-            (TrustRegion::new()).with_absolute_gradient_tolerance(1e-10),
+            (TrustRegion::new()).with_absolute_gradient_l2_tolerance(1e-10),
             FirstOrderState::new(vec![5.0, 1.0]),
         )
         .max_iter(100)
@@ -1719,7 +1720,7 @@ mod tests {
         let free = Executor::new(
             QuadraticHvOnly,
             (TrustRegion::matrix_free())
-                .with_absolute_gradient_tolerance(1e-10),
+                .with_absolute_gradient_l2_tolerance(1e-10),
             FirstOrderState::new(vec![5.0, 1.0]),
         )
         .max_iter(100)

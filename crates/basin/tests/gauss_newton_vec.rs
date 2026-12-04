@@ -110,7 +110,7 @@ fn gauss_newton_caches_residual_and_jacobian_across_iterations() {
 
     let result = Executor::new(
         problem,
-        GaussNewton::new().with_absolute_gradient_tolerance(None),
+        GaussNewton::new().with_absolute_gradient_infinity_tolerance(None),
         PointState::new(initial),
     )
     .max_iter(3)

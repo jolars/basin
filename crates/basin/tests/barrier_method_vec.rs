@@ -31,7 +31,7 @@ fn active_constraint_converges_to_projection() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -86,7 +86,7 @@ fn inactive_constraint_recovers_unconstrained_minimum() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -113,7 +113,7 @@ fn infeasible_start_runs_phase_one_then_converges() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -136,7 +136,7 @@ fn target_cost_does_not_bypass_phase_one() {
         active_problem(),
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(vec![2.0, 2.0]),
     )
@@ -193,7 +193,7 @@ fn run_probe(problem: LinearProbe, initial: Vec<f64>) -> TerminationCode {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -210,7 +210,7 @@ fn boundary_start_runs_phase_one_then_phase_two() {
         active_problem(),
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(vec![1.0, 1.0]),
     )
@@ -245,7 +245,7 @@ fn distant_feasible_system_is_not_reported_infeasible() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(vec![1000.0]),
     )
@@ -272,7 +272,7 @@ fn empty_strict_interior_reports_failure() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         // At the feasible singleton the Phase I gradient is exactly zero, so
         // each auxiliary subproblem is demonstrably centered.
@@ -326,7 +326,7 @@ fn eval_counts_are_recorded() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -360,7 +360,7 @@ fn two_constraints_both_active() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )

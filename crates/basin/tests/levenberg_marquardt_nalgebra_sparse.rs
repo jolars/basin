@@ -78,7 +78,8 @@ fn levenberg_marquardt_handles_sparse_diagonal_damping() {
     let (problem, initial) = fixture();
     let result = Executor::new(
         problem,
-        LevenbergMarquardt::new().with_absolute_gradient_tolerance(1e-12),
+        LevenbergMarquardt::new()
+            .with_absolute_gradient_infinity_tolerance(1e-12),
         PointState::new(initial),
     )
     .max_iter(100)
@@ -102,7 +103,7 @@ fn trust_region_limits_sparse_steps_and_converges() {
             LevenbergMarquardt::new()
                 .with_damping(LmDamping::TrustRegion)
                 .with_initial_step_bound(0.1)
-                .with_absolute_gradient_tolerance(1e-12),
+                .with_absolute_gradient_infinity_tolerance(1e-12),
             PointState::new(initial),
         )
         .max_iter(max_iter)

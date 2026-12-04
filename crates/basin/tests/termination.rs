@@ -78,7 +78,7 @@ fn gradient_tolerance_fires_at_iter_zero_when_starting_at_optimum() {
     // doing any iterations.
     let result = Executor::new(
         Quadratic,
-        GradientDescent::new(0.1).with_absolute_gradient_tolerance(1e-8),
+        GradientDescent::new(0.1).with_absolute_gradient_l2_tolerance(1e-8),
         FirstOrderState::new(vec![0.0, 0.0]),
     )
     .run()
@@ -92,7 +92,7 @@ fn gradient_tolerance_fires_at_iter_zero_when_starting_at_optimum() {
 fn gradient_tolerance_fires_after_convergence() {
     let result = Executor::new(
         Quadratic,
-        GradientDescent::new(0.5).with_absolute_gradient_tolerance(1e-6),
+        GradientDescent::new(0.5).with_absolute_gradient_l2_tolerance(1e-6),
         FirstOrderState::new(vec![1.0, -1.0, 0.5]),
     )
     .max_iter(1_000)
@@ -259,7 +259,8 @@ fn relative_param_tolerance_fires_when_relative_step_small() {
     // x → 0).
     let result = Executor::new(
         Quadratic,
-        GradientDescent::new(0.001).with_relative_step_tolerance(1e-2),
+        GradientDescent::new(0.001)
+            .with_relative_iterate_change_tolerance(1e-2),
         FirstOrderState::new(vec![1.0, 1.0]),
     )
     .max_iter(1_000)

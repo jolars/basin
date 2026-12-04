@@ -140,7 +140,7 @@ use self::subsm::subsm;
 /// for `f64` and `1e-6` for `f32`. Use
 /// [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance)
 /// to change or disable it. Explicit Euclidean tolerances from
-/// [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance)
+/// [`with_absolute_gradient_l2_tolerance`](Self::with_absolute_gradient_l2_tolerance)
 /// and [`with_relative_gradient_tolerance`](Self::with_relative_gradient_tolerance)
 /// also replace the default test.
 ///
@@ -164,7 +164,7 @@ use self::subsm::subsm;
 /// The projected-gradient threshold is absolute and depends on the scaling
 /// of the objective and parameters. Choose it for the problem's units and
 /// required accuracy. [`with_relative_cost_change_tolerance`](Self::with_relative_cost_change_tolerance)
-/// and [`with_relative_step_tolerance`](Self::with_relative_step_tolerance)
+/// and [`with_relative_iterate_change_tolerance`](Self::with_relative_iterate_change_tolerance)
 /// provide additional stopping tests, but do not replace the existing
 /// gradient check. A small cost or step change does not establish stationarity.
 ///

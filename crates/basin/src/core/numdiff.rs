@@ -185,7 +185,7 @@ impl Method {
 ///
 /// let result = Executor::new(
 ///     FiniteDiff::new(Sphere),
-///     GradientDescent::new(0.1).with_absolute_gradient_tolerance(1e-8),
+///     GradientDescent::new(0.1).with_absolute_gradient_l2_tolerance(1e-8),
 ///     FirstOrderState::new(vec![1.0, 1.0]),
 /// )
 /// .max_iter(1_000)
@@ -2464,7 +2464,8 @@ mod tests {
             FiniteDiff::new(DiagQuadratic {
                 a: vec![1.0, 50.0, 2.5],
             }),
-            (TrustRegion::matrix_free()).with_absolute_gradient_tolerance(1e-6),
+            (TrustRegion::matrix_free())
+                .with_absolute_gradient_l2_tolerance(1e-6),
             FirstOrderState::new(vec![5.0, 1.0, -3.0]),
         )
         .max_iter(100)

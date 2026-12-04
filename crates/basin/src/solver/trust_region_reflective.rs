@@ -120,7 +120,7 @@ use step::{Model, interior, number, update_radius};
 /// The native gradient scaling accounts for bounds; its absolute threshold
 /// is still sensitive to residual and parameter units. Tune it for the
 /// problem's scale. [`with_relative_cost_change_tolerance`](Self::with_relative_cost_change_tolerance)
-/// and [`with_relative_step_tolerance`](Self::with_relative_step_tolerance)
+/// and [`with_relative_iterate_change_tolerance`](Self::with_relative_iterate_change_tolerance)
 /// enable additional observed checks, without replacing the gradient check
 /// or establishing solution accuracy when progress stalls.
 ///

@@ -90,7 +90,7 @@ where
 
         for tolerance in [F::zero(), half * magnitude] {
             let solver = GradientDescent::new(F::one())
-                .with_absolute_gradient_tolerance(tolerance);
+                .with_absolute_gradient_l2_tolerance(tolerance);
             let result = Executor::from_start(
                 Linear {
                     gradient: make(&[magnitude]),
@@ -129,7 +129,7 @@ where
             }
         }
         let solver = GradientDescent::new(F::one())
-            .with_absolute_gradient_tolerance(two * magnitude);
+            .with_absolute_gradient_l2_tolerance(two * magnitude);
         let result = Executor::from_start(
             Linear {
                 gradient: make(&[magnitude]),
@@ -153,7 +153,7 @@ where
     ] {
         let solver = GradientDescent::new(small)
             .with_absolute_step_tolerance(absolute)
-            .with_relative_step_tolerance(relative);
+            .with_relative_iterate_change_tolerance(relative);
         let result = Executor::from_start(
             Linear {
                 gradient: make(&[F::one()]),
@@ -180,7 +180,7 @@ where
     ] {
         let solver = GradientDescent::new(small)
             .with_absolute_step_tolerance(absolute)
-            .with_relative_step_tolerance(relative);
+            .with_relative_iterate_change_tolerance(relative);
         let result = Executor::from_start(
             Linear {
                 gradient: make(&[F::one()]),

@@ -185,7 +185,7 @@ fn levenberg_marquardt_pairs_with_relative_cost_tolerance() {
     let result = Executor::new(
         problem,
         LevenbergMarquardt::new()
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_relative_cost_change_tolerance(1e-8),
         PointState::new(initial),
     )
@@ -219,7 +219,7 @@ fn levenberg_marquardt_converges_via_relative_gradient_tolerance() {
     let result = Executor::new(
         problem,
         LevenbergMarquardt::new()
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_gradient_orthogonality_tolerance(1e-10),
         PointState::new(initial),
     )
@@ -259,7 +259,7 @@ fn levenberg_marquardt_converges_via_ftol() {
     let result = Executor::new(
         problem,
         LevenbergMarquardt::new()
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_gradient_orthogonality_tolerance(None)
             .with_relative_model_reduction_tolerance(1e-10),
         PointState::new(initial),
@@ -297,9 +297,9 @@ fn levenberg_marquardt_converges_via_xtol() {
     let result = Executor::new(
         problem,
         LevenbergMarquardt::new()
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_gradient_orthogonality_tolerance(None)
-            .with_relative_step_tolerance(1e-10),
+            .with_relative_trial_step_tolerance(1e-10),
         PointState::new(initial),
     )
     .max_iter(200)
@@ -343,7 +343,7 @@ fn relative_gradient_tolerance_is_invariant_to_residual_scaling() {
         Executor::new(
             problem,
             LevenbergMarquardt::new()
-                .with_absolute_gradient_tolerance(None)
+                .with_absolute_gradient_infinity_tolerance(None)
                 .with_gradient_orthogonality_tolerance(1e-8),
             PointState::new(initial),
         )
@@ -390,7 +390,8 @@ fn levenberg_marquardt_caches_residual_and_jacobian_across_iterations() {
 
     let result = Executor::new(
         problem,
-        LevenbergMarquardt::new().with_absolute_gradient_tolerance(None),
+        LevenbergMarquardt::new()
+            .with_absolute_gradient_infinity_tolerance(None),
         PointState::new(initial),
     )
     .max_iter(3)

@@ -28,7 +28,7 @@ macro_rules! check_solvers {
         check(
             fit.clone(),
             GaussNewton::<V, M, F>::default()
-                .with_absolute_gradient_tolerance(gradient),
+                .with_absolute_gradient_infinity_tolerance(gradient),
             tolerance,
          basin::SamplingDomain::new);
         for damping in [LmDamping::Nielsen, LmDamping::TrustRegion] {
@@ -36,7 +36,7 @@ macro_rules! check_solvers {
                 fit.clone(),
                 LevenbergMarquardt::<V, M, F>::default()
                     .with_damping(damping)
-                    .with_absolute_gradient_tolerance(gradient),
+                    .with_absolute_gradient_infinity_tolerance(gradient),
                 tolerance,
              basin::SamplingDomain::new);
             check_cauchy_gradient(
@@ -64,7 +64,7 @@ macro_rules! dense_solvers {
                 $fit.clone(),
                 LevenbergMarquardtQr::new()
                     .with_damping(damping)
-                    .with_absolute_gradient_tolerance($grad),
+                    .with_absolute_gradient_infinity_tolerance($grad),
                 $tol,
                 basin::SamplingDomain::new,
             );

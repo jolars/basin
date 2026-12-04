@@ -33,7 +33,7 @@ fn converges_to_affine_projection() {
         problem,
         AugmentedLagrangianMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         SelectedState::new(initial),
     )
@@ -66,7 +66,7 @@ fn fully_determined_system() {
         problem,
         AugmentedLagrangianMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         SelectedState::new(initial),
     )
@@ -92,7 +92,7 @@ fn eval_counts_are_recorded() {
         problem,
         AugmentedLagrangianMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         SelectedState::new(initial),
     )
@@ -121,7 +121,7 @@ fn lbfgs_inner_converges_to_affine_projection() {
     let result = Executor::new(
         problem,
         AugmentedLagrangianMethod::with_inner_solver(
-            Lbfgs::new().with_absolute_gradient_tolerance(1e-8),
+            Lbfgs::new().with_absolute_gradient_l2_tolerance(1e-8),
         ),
         SelectedState::new(initial),
     )

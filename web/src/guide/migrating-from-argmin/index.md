@@ -261,7 +261,7 @@ fn main() {
     let solver = Lbfgs::new().with_m_capacity(7);
     let result = Executor::from_start(
         Sphere,
-        (solver).with_absolute_gradient_tolerance(1e-12),
+        (solver).with_absolute_gradient_l2_tolerance(1e-12),
         vec![3.0, -4.0],
     )
     .max_iter(200)
@@ -331,7 +331,7 @@ fn main() {
 `LevenbergMarquardt::<Vec<f64>, DenseMatrix<f64>>::new()` is a drop-in solver
 change for the same problem and initial point. Its
 `with_gradient_orthogonality_tolerance`,
-`with_relative_model_reduction_tolerance`, and `with_relative_step_tolerance`
+`with_relative_model_reduction_tolerance`, and `with_relative_trial_step_tolerance`
 methods expose the corresponding MINPACK-style stopping tests.
 
 ## Typed errors
@@ -415,7 +415,7 @@ fn main() {
     let problem = FiniteDiff::new(Sphere);
     let result = Executor::from_start(
         problem,
-        (GradientDescent::new(0.25)).with_absolute_gradient_tolerance(1e-12),
+        (GradientDescent::new(0.25)).with_absolute_gradient_l2_tolerance(1e-12),
         vec![2.0, -1.0],
     )
     .max_iter(100)

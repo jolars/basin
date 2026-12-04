@@ -293,7 +293,7 @@ fn explicit_euclidean_tolerance_replaces_the_default() {
     let calls = Calls::default();
     let result = Executor::from_start(
         Sphere::new(&calls),
-        GradientDescent::new(0.25).with_absolute_gradient_tolerance(1e-8),
+        GradientDescent::new(0.25).with_absolute_gradient_l2_tolerance(1e-8),
         vec![5e-9, -5e-9],
     )
     .max_iter(2)

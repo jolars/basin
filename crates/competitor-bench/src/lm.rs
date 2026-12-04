@@ -177,10 +177,10 @@ pub fn run(library: Library) -> Run {
             let solver = LevenbergMarquardt::new()
                 .with_damping(LmDamping::TrustRegion)
                 .with_initial_step_bound(STEP_BOUND)
-                .with_absolute_gradient_tolerance(None)
+                .with_absolute_gradient_infinity_tolerance(None)
                 .with_gradient_orthogonality_tolerance(LM_DEFAULT_TOL)
                 .with_relative_model_reduction_tolerance(LM_DEFAULT_TOL)
-                .with_relative_step_tolerance(None)
+                .with_relative_trial_step_tolerance(None)
                 .with_relative_trust_radius_tolerance(LM_DEFAULT_TOL)
                 .with_pivoted_qr();
             let result = Executor::new(&model, solver, PointState::new(start))

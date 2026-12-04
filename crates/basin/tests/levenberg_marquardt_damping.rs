@@ -148,7 +148,7 @@ impl Residual for Deficient {
                         Deficient(insensitive),
                         ($solver)
                             .with_damping(LmDamping::TrustRegion)
-                            .with_absolute_gradient_tolerance(tolerance),
+                            .with_absolute_gradient_infinity_tolerance(tolerance),
                         ($vector_new)(&[0., if insensitive { 7. } else { 0. }]),
                     )
                     .max_iter(100)
@@ -212,7 +212,7 @@ impl Residual for Insensitive {
                     Insensitive,
                     ($solver)
                         .with_damping(LmDamping::TrustRegion)
-                        .with_absolute_gradient_tolerance(tolerance),
+                        .with_absolute_gradient_infinity_tolerance(tolerance),
                     ($vector_new)(&[0., inactive]),
                 )
                 .max_iter(100)
@@ -234,7 +234,7 @@ impl Residual for Insensitive {
                     ($solver)
                         .with_damping(LmDamping::TrustRegion)
                         .with_no_progress_check(false)
-                        .with_absolute_gradient_tolerance(None),
+                        .with_absolute_gradient_infinity_tolerance(None),
                     ($vector_new)(&[1., 2.]),
                 )
                 .max_iter(4)
@@ -588,10 +588,10 @@ fn trust_qr_recovers_weak_linear_direction_with_relative_stopping() {
         NearlyCollinear,
         LevenbergMarquardtQr::new()
             .with_damping(LmDamping::TrustRegion)
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_gradient_orthogonality_tolerance(1e-12)
             .with_relative_model_reduction_tolerance(1e-12)
-            .with_relative_step_tolerance(1e-12),
+            .with_relative_trial_step_tolerance(1e-12),
         vec![0., 0.],
     )
     .max_iter(100)

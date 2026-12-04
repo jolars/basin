@@ -82,7 +82,7 @@ use crate::core::state::{PointState, State};
 /// ```compile_fail,E0599
 /// use basin::Sgd;
 /// let solver = Sgd::<Vec<f64>>::new(0.1, 1, 42)
-///     .with_absolute_gradient_tolerance(0.0);
+///     .with_absolute_gradient_l2_tolerance(0.0);
 /// ```
 ///
 /// ```compile_fail,E0599
@@ -95,7 +95,7 @@ use crate::core::state::{PointState, State};
 /// use basin::Sgd;
 /// let solver = Sgd::<Vec<f64>>::new(0.1, 1, 42)
 ///     .with_absolute_cost_change_tolerance(0.0)
-///     .with_absolute_gradient_tolerance(0.0);
+///     .with_absolute_gradient_l2_tolerance(0.0);
 /// ```
 ///
 /// ```compile_fail,E0599

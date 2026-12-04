@@ -114,7 +114,7 @@ fn gradient_descent_runs_with_no_opt_in() {
     let state = FirstOrderState::new(vec![1.0, 1.0]);
     let result = Executor::new(
         Sphere,
-        (solver).with_absolute_gradient_tolerance(1e-10),
+        (solver).with_absolute_gradient_l2_tolerance(1e-10),
         state,
     )
     .max_iter(200)
@@ -182,7 +182,7 @@ fn solver_calls_borrowed_fused_override() {
     let state = FirstOrderState::new(vec![1.0, 1.0]);
     let result = Executor::new(
         &problem,
-        (solver).with_absolute_gradient_tolerance(1e-10),
+        (solver).with_absolute_gradient_l2_tolerance(1e-10),
         state,
     )
     .max_iter(200)
@@ -482,7 +482,7 @@ fn finite_diff_runs_through_solver() {
     let state = FirstOrderState::new(vec![0.0, 0.0]);
     let result = Executor::new(
         problem,
-        (solver).with_absolute_gradient_tolerance(1e-8),
+        (solver).with_absolute_gradient_l2_tolerance(1e-8),
         state,
     )
     .max_iter(200)

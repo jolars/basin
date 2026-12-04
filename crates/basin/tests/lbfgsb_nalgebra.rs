@@ -159,7 +159,7 @@ fn lbfgsb_matches_bfgs_more_thuente_on_unbounded_rosenbrock() {
     let bfgs_result = Executor::new(
         basin::problems::Rosenbrock::<DVector<f64>>::default(),
         (Bfgs::with_line_search(MoreThuente::new()))
-            .with_absolute_gradient_tolerance(1e-8),
+            .with_absolute_gradient_l2_tolerance(1e-8),
         FirstOrderState::new(initial.clone()),
     )
     .max_iter(200)

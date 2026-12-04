@@ -158,7 +158,10 @@ fn diagnostics_follow_fresh_and_exact_runs() {
         |p| p,
     );
     check_lifecycle(
-        || TrustRegionReflective::new().with_relative_step_tolerance(None),
+        || {
+            TrustRegionReflective::new()
+                .with_relative_iterate_change_tolerance(None)
+        },
         bounded,
     );
 }
@@ -166,9 +169,9 @@ fn diagnostics_follow_fresh_and_exact_runs() {
 #[test]
 fn gradient_tests_are_reported_together_before_trial_tests() {
     let solver = LevenbergMarquardtQr::<Vec<f64>, DenseMatrix>::new()
-        .with_absolute_gradient_tolerance(0.)
+        .with_absolute_gradient_infinity_tolerance(0.)
         .with_gradient_orthogonality_tolerance(0.)
-        .with_relative_step_tolerance(1.);
+        .with_relative_trial_step_tolerance(1.);
     let result = Executor::from_start(Fit::new(1.), solver, vec![1.])
         .run_with_solver()
         .unwrap();
@@ -185,7 +188,7 @@ fn gradient_tests_are_reported_together_before_trial_tests() {
 fn orthogonality_is_distinct_from_absolute_gradient_and_robust_normalization() {
     let solver = || {
         LevenbergMarquardtQr::<Vec<f64>, DenseMatrix>::new()
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_gradient_orthogonality_tolerance(1.)
     };
     let result = Executor::from_start(Fit::new(3.), solver(), vec![1.])
@@ -235,7 +238,7 @@ fn continuing_a_native_stop_replaces_its_record() {
     let (solver, state, counts) =
         result.into_checkpoint().unwrap().into_parts();
     let checkpoint = basin::Checkpoint::from_parts(
-        solver.with_absolute_gradient_tolerance(None),
+        solver.with_absolute_gradient_infinity_tolerance(None),
         state,
         counts,
     );
@@ -266,9 +269,10 @@ fn trial_tests_report_all_passing_tests_without_changing_work() {
     ] {
         let solver = LevenbergMarquardtQr::<Vec<f64>, DenseMatrix>::new()
             .with_damping(LmDamping::TrustRegion)
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_relative_model_reduction_tolerance(model)
-            .with_relative_step_tolerance(step)
+            .with_absolute_cost_change_tolerance(None)
+            .with_relative_trial_step_tolerance(step)
             .with_relative_trust_radius_tolerance(radius);
         let result = Executor::from_start(Fit::new(3.), solver, vec![1.])
             .max_iter(1)
@@ -318,7 +322,7 @@ fn safeguards_failures_and_observed_checks_are_not_native_convergence() {
     let result = Executor::from_start(
         Fit::new(1.),
         LevenbergMarquardtQr::<Vec<f64>, DenseMatrix>::new()
-            .with_absolute_gradient_tolerance(None),
+            .with_absolute_gradient_infinity_tolerance(None),
         vec![1.],
     )
     .run_with_solver()
@@ -340,7 +344,7 @@ fn safeguards_failures_and_observed_checks_are_not_native_convergence() {
     let observed = Executor::from_start(
         Fit::new(3.),
         LevenbergMarquardtQr::<Vec<f64>, DenseMatrix>::new()
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_absolute_step_tolerance(10.),
         vec![1.],
     )

@@ -43,7 +43,7 @@
 //!
 //! let result = Executor::new(
 //!     Sphere,
-//!     (GradientDescent::new(0.1)).with_absolute_gradient_tolerance(1e-8),
+//!     (GradientDescent::new(0.1)).with_absolute_gradient_l2_tolerance(1e-8),
 //!     FirstOrderState::new(vec![1.0, 1.0]),
 //! )
 //! .max_iter(1_000)

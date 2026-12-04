@@ -22,7 +22,7 @@ impl Gradient for Quadratic {
 }
 
 fn main() {
-    let solver = NonlinearCg::new().with_absolute_gradient_tolerance(1e-8);
+    let solver = NonlinearCg::new().with_absolute_gradient_l2_tolerance(1e-8);
 
     let result = Executor::from_start(Quadratic, solver, vec![-3.0, 5.0])
         .max_iter(200)

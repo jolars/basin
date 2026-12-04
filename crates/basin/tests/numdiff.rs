@@ -20,7 +20,7 @@ fn gradient_descent_on_finite_diff_sphere_converges() {
 
     let result = Executor::new(
         problem,
-        GradientDescent::new(0.2).with_absolute_gradient_tolerance(1e-9),
+        GradientDescent::new(0.2).with_absolute_gradient_l2_tolerance(1e-9),
         FirstOrderState::new(initial),
     )
     .max_iter(500)
@@ -58,7 +58,7 @@ mod nalgebra {
 
         let result = Executor::new(
             problem,
-            TrustRegion::new().with_absolute_gradient_tolerance(1e-6),
+            TrustRegion::new().with_absolute_gradient_l2_tolerance(1e-6),
             FirstOrderState::new(DVector::from_vec(vec![-1.2, 1.0])),
         )
         .max_iter(300)

@@ -159,7 +159,7 @@ macro_rules! dense_checks {
             let guarded = || {
                 solver()
                     .with_relative_model_reduction_tolerance(1e-4)
-                    .with_relative_step_tolerance(1e-4)
+                    .with_relative_trial_step_tolerance(1e-4)
                     .with_absolute_progress_gradient_tolerance(1e-8)
             };
             check(false, make, full_matrix.clone(), ArctanLoss, 0., guarded());

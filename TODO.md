@@ -287,14 +287,10 @@ whether to adopt the conditional changes below.
 - [x] **Unify root-finding errors.** `BrentRoot::solve` returns `RootError`
   and preserves typed callback errors and invalid bracket details. See the
   [migration guide](web/src/guide/migrating-to-v4/index.md#root-finding-errors).
-- [ ] **Name tolerance setters after their tests.** LM and Gauss–Newton use
-  `with_absolute_gradient_tolerance` for the infinity norm, while the shared
-  setter with that name uses the Euclidean norm. LM's
-  `with_relative_step_tolerance` measures the attempted step, while the
-  shared setter measures changes between published iterates. Use names that
-  expose those distinctions and document the old-to-new mapping. See
-  [LM](crates/basin/src/solver/levenberg_marquardt.rs) and [shared
-  builders](crates/basin/src/core/convergence/builders.rs).
+- [x] **Name tolerance setters after their tests.** The setters identify the
+  gradient infinity norm, Euclidean gradient norm, LM trial step, and observed
+  iterate change. See the [migration
+  guide](web/src/guide/migrating-to-v4/index.md#tolerance-setter-names).
 - [ ] **Document History's optional costs in the migration guide.** Both
   `records()` and `into_records()` now return `(u64, Option<F>, Option<F>)`
   entries. Show how callers handle a missing current or selected cost

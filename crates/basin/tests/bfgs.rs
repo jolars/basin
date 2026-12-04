@@ -45,7 +45,7 @@ fn bfgs_terminates_on_gradient_tolerance() {
 
     let result = Executor::new(
         problem,
-        (Bfgs::new()).with_absolute_gradient_tolerance(1e-6),
+        (Bfgs::new()).with_absolute_gradient_l2_tolerance(1e-6),
         FirstOrderState::new(initial),
     )
     .max_iter(200)
@@ -84,7 +84,7 @@ fn bfgs_converges_faster_than_gd_with_backtracking() {
 
     let bfgs_result = Executor::new(
         Rosenbrock::<DVector<f64>>::default(),
-        (Bfgs::new()).with_absolute_gradient_tolerance(1e-6),
+        (Bfgs::new()).with_absolute_gradient_l2_tolerance(1e-6),
         FirstOrderState::new(initial.clone()),
     )
     .max_iter(500)
@@ -94,7 +94,7 @@ fn bfgs_converges_faster_than_gd_with_backtracking() {
     let gd_result = Executor::new(
         Rosenbrock::<DVector<f64>>::default(),
         (GradientDescent::with_line_search(Backtracking::new()))
-            .with_absolute_gradient_tolerance(1e-6),
+            .with_absolute_gradient_l2_tolerance(1e-6),
         FirstOrderState::new(initial),
     )
     .max_iter(500)
@@ -176,7 +176,7 @@ fn bfgs_on_5d_quadratic_converges_quickly() {
 
     let result = Executor::new(
         problem,
-        (Bfgs::new()).with_absolute_gradient_tolerance(1e-8),
+        (Bfgs::new()).with_absolute_gradient_l2_tolerance(1e-8),
         FirstOrderState::new(initial),
     )
     .max_iter(50)
@@ -214,7 +214,7 @@ fn bfgs_reports_line_search_failure_at_machine_precision() {
 
     let result = Executor::new(
         problem,
-        (Bfgs::new()).with_absolute_gradient_tolerance(1e-30),
+        (Bfgs::new()).with_absolute_gradient_l2_tolerance(1e-30),
         FirstOrderState::new(initial),
     )
     .max_iter(200)

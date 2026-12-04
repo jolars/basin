@@ -377,7 +377,7 @@ fn initialization_accepts_empty_and_stationary_points() {
             Sphere,
             Bfgs::new()
                 .with_initial_inverse_hessian(DenseMatrix::identity(x.len()))
-                .with_absolute_gradient_tolerance(0.0),
+                .with_absolute_gradient_l2_tolerance(0.0),
             x,
         )
         .max_iter(5)
@@ -394,11 +394,11 @@ fn custom_seed_builders_and_convergence_settings_compose_in_either_order() {
     let fixed = Executor::from_start(
         quadratic(),
         Bfgs::with_line_search(Constant(0.25))
-            .with_absolute_gradient_tolerance(0.0)
+            .with_absolute_gradient_l2_tolerance(0.0)
             .with_initial_inverse_hessian(seed())
             .with_relative_curvature_tolerance(1e-10)
             .with_absolute_cost_change_tolerance(0.0)
-            .with_relative_step_tolerance(0.0),
+            .with_relative_iterate_change_tolerance(0.0),
         vec![2.0, -1.0],
     )
     .max_iter(2)
@@ -412,8 +412,8 @@ fn custom_seed_builders_and_convergence_settings_compose_in_either_order() {
                 |_: &Vec<f64>, _: &Vec<f64>| seed(),
             )
             .with_relative_curvature_tolerance(1e-10)
-            .with_absolute_gradient_tolerance(0.0)
-            .with_relative_step_tolerance(0.0),
+            .with_absolute_gradient_l2_tolerance(0.0)
+            .with_relative_iterate_change_tolerance(0.0),
         vec![2.0, -1.0],
     )
     .max_iter(2)

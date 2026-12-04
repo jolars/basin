@@ -68,7 +68,7 @@ fn exact_step_checks_allow_overflowing_parameter_norms() {
         let solver = GradientDescent::new(0.1)
             .with_absolute_gradient_infinity_tolerance(None)
             .with_absolute_step_tolerance(absolute)
-            .with_relative_step_tolerance(relative);
+            .with_relative_iterate_change_tolerance(relative);
         let result = Executor::from_start(ConstantCost, solver, vec![1e200])
             .max_iter(2)
             .run()
@@ -109,8 +109,8 @@ fn relative_step_checks_scale_large_parameters_before_taking_the_norm() {
         (1e-300, TerminationCode::MaxIter),
         (1e-200, TerminationCode::RelativeParamTolerance),
     ] {
-        let solver =
-            GradientDescent::new(0.5).with_relative_step_tolerance(tolerance);
+        let solver = GradientDescent::new(0.5)
+            .with_relative_iterate_change_tolerance(tolerance);
         let result = Executor::from_start(Linear, solver, vec![1e200, 1.0])
             .max_iter(2)
             .run()
@@ -124,7 +124,7 @@ fn step_checks_reject_nonfinite_steps() {
     for nonfinite in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
         let solver = GradientDescent::<_, Vec<f64>>::new(0.1)
             .with_absolute_step_tolerance(1e200)
-            .with_relative_step_tolerance(1.0);
+            .with_relative_iterate_change_tolerance(1.0);
         let result =
             Executor::from_start(ConstantCost, solver, vec![nonfinite])
                 .max_iter(2)
@@ -262,7 +262,7 @@ fn simplex_group_preserves_settings_in_both_setter_orders() {
 #[test]
 fn solver_gradient_tolerance_stops_before_first_step() {
     let solver =
-        GradientDescent::new(0.1).with_absolute_gradient_tolerance(1e-8);
+        GradientDescent::new(0.1).with_absolute_gradient_l2_tolerance(1e-8);
     let result = Executor::from_start(Sphere, solver, vec![0.0])
         .run()
         .unwrap();
@@ -274,8 +274,8 @@ fn solver_gradient_tolerance_stops_before_first_step() {
 #[test]
 fn repeated_setters_replace_and_none_disables() {
     let solver = GradientDescent::new(0.1)
-        .with_absolute_gradient_tolerance(100.0)
-        .with_absolute_gradient_tolerance(None);
+        .with_absolute_gradient_l2_tolerance(100.0)
+        .with_absolute_gradient_l2_tolerance(None);
     let result = Executor::from_start(Sphere, solver, vec![1.0])
         .max_iter(2)
         .run()
@@ -428,7 +428,7 @@ fn inner_stop_factory_restarts_history_and_counts() {
 #[test]
 fn direct_budgets_take_precedence_over_convergence_and_hooks() {
     let solver =
-        GradientDescent::new(0.1).with_absolute_gradient_tolerance(0.0);
+        GradientDescent::new(0.1).with_absolute_gradient_l2_tolerance(0.0);
     let result = Executor::from_start(Sphere, solver, vec![0.0])
         .max_evaluations(basin::EvaluationKind::Gradient, 1)
         .stop_when(|_| Some(basin::ApplicationStop::new("user_requested")))
@@ -485,7 +485,7 @@ fn native_zero_is_exact_and_none_disables() {
     }
     let exact = Executor::from_start(
         Linear,
-        GaussNewton::new().with_absolute_gradient_tolerance(0.0),
+        GaussNewton::new().with_absolute_gradient_infinity_tolerance(0.0),
         vec![0.0],
     )
     .max_iter(1)
@@ -494,7 +494,7 @@ fn native_zero_is_exact_and_none_disables() {
     assert_eq!(exact.report.code(), TerminationCode::SolverConverged);
     let result = Executor::from_start(
         Linear,
-        GaussNewton::new().with_absolute_gradient_tolerance(None),
+        GaussNewton::new().with_absolute_gradient_infinity_tolerance(None),
         vec![0.0],
     )
     .max_iter(1)

@@ -160,7 +160,7 @@ pub enum LmDamping {
 /// Five native tests combine with OR and report
 /// [`crate::TerminationCode::SolverConverged`]:
 ///
-/// - [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance):
+/// - [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance):
 ///   `‖Jᵀr‖_∞ ≤ tolerance`, default `1e-8` for `f64` and `1e-6` for `f32`.
 /// - [`with_gradient_orthogonality_tolerance`](Self::with_gradient_orthogonality_tolerance):
 ///   `max_j |(Jᵀr)_j| / (‖J[:,j]‖ · ‖r‖) ≤ tolerance`, disabled by default.
@@ -169,8 +169,9 @@ pub enum LmDamping {
 ///   `|actred| ≤ tolerance · f`, `prered ≤ tolerance · f`, and `gain_ratio ≤ 2`,
 ///   disabled by default. Predicted reduction comes from the LM model, so this
 ///   differs from an observed cost-change test.
-/// - [`with_relative_step_tolerance`](Self::with_relative_step_tolerance):
-///   `‖h‖ ≤ tolerance · ‖x‖` for the internal trial step, disabled by default.
+/// - [`with_relative_trial_step_tolerance`](Self::with_relative_trial_step_tolerance):
+///   `‖h‖₂ ≤ tolerance · ‖x‖₂` for the attempted step and the retained
+///   iterate, disabled by default.
 /// - [`with_relative_trust_radius_tolerance`](Self::with_relative_trust_radius_tolerance):
 ///   `δ ≤ tolerance · sqrt(xᵀ D x)` for the updated trust radius, disabled by
 ///   default and inactive under Nielsen damping. A small radius does not
@@ -178,7 +179,7 @@ pub enum LmDamping {
 ///
 /// Each accepts a finite nonnegative scalar or `None`. Zero requests an
 /// exact-zero threshold. Gradient tests run before computing a step; model
-/// reduction, relative step, and trust-radius tests run where the trial
+/// reduction, relative trial-step, and trust-radius tests run where the trial
 /// diagnostics are valid.
 /// Use [`Executor::run_with_solver`](crate::Executor::run_with_solver) and
 /// [`OptimizationResultWithSolver::native_convergence_tests`](crate::OptimizationResultWithSolver::native_convergence_tests)
@@ -200,7 +201,7 @@ pub enum LmDamping {
 ///
 /// let solver: LevenbergMarquardt<Vec<f64>, DenseMatrix> =
 ///     LevenbergMarquardt::new()
-///         .with_absolute_gradient_tolerance(None)
+///         .with_absolute_gradient_infinity_tolerance(None)
 ///         .with_gradient_orthogonality_tolerance(1e-8)
 ///         .with_relative_model_reduction_tolerance(1e-8);
 /// ```
@@ -437,7 +438,7 @@ impl<V, M, F: Scalar, R, G> LevenbergMarquardt<V, M, F, R, G> {
     /// Values must be finite and nonnegative. Enabled tests combine with OR;
     /// each model-based test retains its internal conjunction and observation stage.
     /// Repeated calls replace this setting. Existing solver defaults are retained.
-    pub fn with_absolute_gradient_tolerance(
+    pub fn with_absolute_gradient_infinity_tolerance(
         mut self,
         value: impl Into<Option<F>>,
     ) -> Self {
@@ -513,9 +514,12 @@ impl<V, M, F: Scalar, R, G> LevenbergMarquardt<V, M, F, R, G> {
         self
     }
 
-    /// Configure the attempted step norm relative to the current iterate norm.
+    /// Configure the attempted step's Euclidean norm relative to the retained
+    /// iterate's Euclidean norm.
     ///
-    /// This uses the unscaled internal step under either damping strategy.
+    /// This uses the unscaled trial step under either damping strategy and
+    /// runs after each evaluated trial. The reference is the accepted iterate
+    /// on acceptance and the base iterate on rejection.
     /// [`Self::with_relative_trust_radius_tolerance`] configures the separate
     /// scaled-radius test for trust-region damping.
     ///
@@ -523,7 +527,7 @@ impl<V, M, F: Scalar, R, G> LevenbergMarquardt<V, M, F, R, G> {
     /// Values must be finite and nonnegative. Enabled tests combine with OR;
     /// each model-based test retains its internal conjunction and observation stage.
     /// Repeated calls replace this setting. Existing solver defaults are retained.
-    pub fn with_relative_step_tolerance(
+    pub fn with_relative_trial_step_tolerance(
         mut self,
         value: impl Into<Option<F>>,
     ) -> Self {
@@ -549,7 +553,7 @@ impl<V, M, F: Scalar, R, G> LevenbergMarquardt<V, M, F, R, G> {
     ///
     /// This setting is retained but inactive with [`LmDamping::Nielsen`], so
     /// damping and tolerance can be configured in either order. It does not
-    /// change [`Self::with_relative_step_tolerance`], which tests the unscaled
+    /// change [`Self::with_relative_trial_step_tolerance`], which tests the unscaled
     /// attempted step. A small radius can occur far from a solution and does
     /// not establish fit accuracy or parameter recovery.
     ///
@@ -1710,7 +1714,7 @@ where
 /// use basin::{DenseMatrix, LevenbergMarquardt, LevenbergMarquardtQr};
 /// let solver: LevenbergMarquardtQr<Vec<f64>, DenseMatrix> =
 ///     LevenbergMarquardt::new()
-///         .with_absolute_gradient_tolerance(1e-10)
+///         .with_absolute_gradient_infinity_tolerance(1e-10)
 ///         .with_pivoted_qr();
 /// ```
 pub struct LevenbergMarquardtQr<V, M, F: Scalar = f64, R = V>
@@ -1819,11 +1823,12 @@ where
     /// Values must be finite and nonnegative. Enabled tests combine with OR;
     /// each model-based test retains its internal conjunction and observation stage.
     /// Repeated calls replace this setting. Existing solver defaults are retained.
-    pub fn with_absolute_gradient_tolerance(
+    pub fn with_absolute_gradient_infinity_tolerance(
         mut self,
         value: impl Into<Option<F>>,
     ) -> Self {
-        self.inner = self.inner.with_absolute_gradient_tolerance(value);
+        self.inner =
+            self.inner.with_absolute_gradient_infinity_tolerance(value);
         self
     }
 
@@ -1867,19 +1872,16 @@ where
         self
     }
 
-    /// Configure the attempted step norm relative to the current iterate norm.
-    ///
-    /// `None` disables the test; zero requests an exact-zero threshold.
-    /// Values must be finite and nonnegative. Enabled tests combine with OR;
-    /// each model-based test retains its internal conjunction and observation stage.
-    /// Repeated calls replace this setting. Existing solver defaults are retained.
-    pub fn with_relative_step_tolerance(
+    /// Configure [`LevenbergMarquardt::with_relative_trial_step_tolerance`]
+    /// for the QR route, with the same scaling and stopping behavior.
+    pub fn with_relative_trial_step_tolerance(
         mut self,
         value: impl Into<Option<F>>,
     ) -> Self {
-        self.inner = self.inner.with_relative_step_tolerance(value);
+        self.inner = self.inner.with_relative_trial_step_tolerance(value);
         self
     }
+
     /// Configure [`LevenbergMarquardt::with_relative_trust_radius_tolerance`]
     /// for the QR route, with the same scaling, defaults, and stopping behavior.
     pub fn with_relative_trust_radius_tolerance(

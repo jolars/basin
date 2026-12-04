@@ -202,13 +202,13 @@ macro_rules! backend_checks {
             fn underflowing_squared_gradient_does_not_establish_convergence() {
                 check_stop(
                     TrustRegion::with_subproblem(Steihaug::new())
-                        .with_absolute_gradient_tolerance(None::<$scalar>),
+                        .with_absolute_gradient_l2_tolerance(None::<$scalar>),
                     <$scalar>::MIN_POSITIVE,
                     TerminationCode::NumericalNoProgress,
                 );
                 check_stop(
                     TrustRegion::matrix_free_with(Steihaug::new())
-                        .with_absolute_gradient_tolerance(None::<$scalar>),
+                        .with_absolute_gradient_l2_tolerance(None::<$scalar>),
                     <$scalar>::MIN_POSITIVE,
                     TerminationCode::NumericalNoProgress,
                 );
@@ -220,7 +220,7 @@ macro_rules! backend_checks {
                     TrustRegion::with_subproblem(Steihaug::new())
                         .with_radius(<$scalar>::MIN_POSITIVE)
                         .with_absolute_gradient_infinity_tolerance(0.0)
-                        .with_absolute_gradient_tolerance(0.1),
+                        .with_absolute_gradient_l2_tolerance(0.1),
                     0.01,
                     TerminationCode::GradientTolerance,
                 );
@@ -233,7 +233,7 @@ macro_rules! backend_checks {
                 );
                 check_stop(
                     TrustRegion::matrix_free_with(Steihaug::new())
-                        .with_absolute_gradient_tolerance(0.0)
+                        .with_absolute_gradient_l2_tolerance(0.0)
                         .with_absolute_gradient_infinity_tolerance(0.1),
                     0.01,
                     TerminationCode::SolverConverged,
@@ -244,7 +244,7 @@ macro_rules! backend_checks {
             fn unmet_gradient_tolerance_does_not_establish_convergence() {
                 check_stop(
                     TrustRegion::with_subproblem(Steihaug::new())
-                        .with_absolute_gradient_tolerance(0.),
+                        .with_absolute_gradient_l2_tolerance(0.),
                     1e-9,
                     TerminationCode::NumericalNoProgress,
                 );

@@ -46,7 +46,7 @@ fn bfgs_terminates_on_gradient_tolerance() {
 
     let result = Executor::new(
         problem,
-        (Bfgs::new()).with_absolute_gradient_tolerance(1e-6),
+        (Bfgs::new()).with_absolute_gradient_l2_tolerance(1e-6),
         FirstOrderState::new(initial),
     )
     .max_iter(200)
@@ -115,7 +115,7 @@ fn bfgs_on_5d_quadratic_converges_quickly() {
 
     let result = Executor::new(
         problem,
-        (Bfgs::new()).with_absolute_gradient_tolerance(1e-8),
+        (Bfgs::new()).with_absolute_gradient_l2_tolerance(1e-8),
         FirstOrderState::new(initial),
     )
     .max_iter(50)

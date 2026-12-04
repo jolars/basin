@@ -29,6 +29,25 @@ for L-BFGS-B. Use `basin::solver::lbfgs::LimitedMemoryBfgs<V, F, Mode, S>`
 for code that is generic over both modes. The explicit `.bounded()` and
 `.unbounded()` conversions remain available on the opposite mode.
 
+## Tolerance setter names
+
+Use the replacement for the test your solver runs. Pass the same tolerance
+value or `None` to the new setter.
+
+| Test | Basin 3.x setter | Basin 4.0 setter |
+| --- | --- | --- |
+| Gradient infinity norm in Gauss–Newton, LM, and pivoted-QR LM | `with_absolute_gradient_tolerance` | `with_absolute_gradient_infinity_tolerance` |
+| Shared Euclidean gradient norm | `with_absolute_gradient_tolerance` | `with_absolute_gradient_l2_tolerance` |
+| Relative trial step in LM and pivoted-QR LM | `with_relative_step_tolerance` | `with_relative_trial_step_tolerance` |
+| Shared relative iterate change | `with_relative_step_tolerance` | `with_relative_iterate_change_tolerance` |
+
+Both LM variants compare the Euclidean norm of the attempted step with the
+tolerance times the norm of the retained iterate. That iterate is the accepted
+point on acceptance and the base point on rejection. The shared relative
+iterate-change test compares the Euclidean distance between consecutive
+observed iterates with the tolerance times the current iterate norm.
+Trust-region solvers skip rejected trials in the shared test.
+
 ## Absolute stationarity defaults
 
 Basin 4.0 uses `1e-8` for `f64` and `1e-6` for `f32` when a solver defaults
@@ -38,7 +57,7 @@ threshold, configure the affected solver as follows.
 
 | Solver | Setter | Previous threshold |
 | --- | --- | --- |
-| Gauss–Newton, LM, and pivoted-QR LM | `with_absolute_gradient_tolerance` | `1e-8` in `f32` |
+| Gauss–Newton, LM, and pivoted-QR LM | `with_absolute_gradient_infinity_tolerance` | `1e-8` in `f32` |
 | Bounded LM and TRF | `with_absolute_scaled_gradient_tolerance` | `1e-8` in `f32` |
 | Bounded L-BFGS | `with_absolute_projected_gradient_tolerance` | `1e-9` in `f64`, `1e-10` in `f32` |
 | TNC | `with_absolute_projected_gradient_tolerance` | `1e-6` in `f64` |

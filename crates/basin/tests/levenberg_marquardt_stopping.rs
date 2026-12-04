@@ -57,8 +57,8 @@ impl Residual for Affine {
                             Affine { scale: [1., 1.], target: [3., 0.] },
                             ($solver)
                                 .with_damping(damping)
-                                .with_absolute_gradient_tolerance(None)
-                                .with_relative_step_tolerance(1.)
+                                .with_absolute_gradient_infinity_tolerance(None)
+                                .with_relative_trial_step_tolerance(1.)
                                 .with_absolute_progress_gradient_tolerance(guard)
                                 .with_trial_diagnostics(true),
                             ($vector_new)(&[1., 0.]),
@@ -122,8 +122,8 @@ impl Residual for InvalidJacobian {
                     InvalidJacobian,
                     ($solver)
                         .with_damping(LmDamping::TrustRegion)
-                        .with_absolute_gradient_tolerance(None)
-                        .with_relative_step_tolerance(10.)
+                        .with_absolute_gradient_infinity_tolerance(None)
+                        .with_relative_trial_step_tolerance(10.)
                         .with_absolute_progress_gradient_tolerance(1.),
                     ($vector_new)(&[0., 0.]),
                 ).max_iter(10).run().unwrap();
@@ -140,9 +140,9 @@ impl Residual for InvalidJacobian {
                     Affine { scale: [1., 1.], target: [2., 0.] },
                     ($solver)
                         .with_damping(LmDamping::Nielsen)
-                        .with_absolute_gradient_tolerance(None)
+                        .with_absolute_gradient_infinity_tolerance(None)
                         .with_tau(1e30)
-                        .with_relative_step_tolerance(1.)
+                        .with_relative_trial_step_tolerance(1.)
                         .with_absolute_progress_gradient_tolerance(0.)
                         .with_trial_diagnostics(true),
                     ($vector_new)(&[1., 0.]),
@@ -163,9 +163,9 @@ impl Residual for InvalidJacobian {
                 let result = Executor::from_start(
                     Affine { scale: [1., 1.], target: [1., 0.] },
                     ($solver)
-                        .with_absolute_gradient_tolerance(0.)
+                        .with_absolute_gradient_infinity_tolerance(0.)
                         .with_gradient_orthogonality_tolerance(0.)
-                        .with_relative_step_tolerance(1.),
+                        .with_relative_trial_step_tolerance(1.),
                     ($vector_new)(&[1., 0.]),
                 ).run_with_solver().unwrap();
                 assert_eq!(result.native_convergence_tests(),
@@ -177,9 +177,9 @@ impl Residual for InvalidJacobian {
                     Affine { scale: [1., 1.], target: [3., 0.] },
                     ($solver)
                         .with_damping(LmDamping::TrustRegion)
-                        .with_absolute_gradient_tolerance(None)
+                        .with_absolute_gradient_infinity_tolerance(None)
                         .with_relative_model_reduction_tolerance(2.)
-                        .with_relative_step_tolerance(1.)
+                        .with_relative_trial_step_tolerance(1.)
                         .with_relative_trust_radius_tolerance(2.),
                     ($vector_new)(&[1., 0.]),
                 ).max_iter(1).run_with_solver().unwrap();
@@ -213,7 +213,7 @@ impl Residual for InvalidJacobian {
                         Affine { scale: [1., 1.], target: [3., 0.] },
                         ($solver)
                             .with_damping(LmDamping::TrustRegion)
-                            .with_absolute_gradient_tolerance(None)
+                            .with_absolute_gradient_infinity_tolerance(None)
                             .with_relative_trust_radius_tolerance(tolerance),
                         ($vector_new)(&[1., 0.]),
                     )
@@ -264,7 +264,7 @@ impl Residual for Quadratic {
                         Quadratic,
                         ($solver)
                             .with_damping(LmDamping::TrustRegion)
-                            .with_absolute_gradient_tolerance(None)
+                            .with_absolute_gradient_infinity_tolerance(None)
                             .with_relative_trust_radius_tolerance(tolerance),
                         ($vector_new)(&[0.1, 0.]),
                     )
@@ -318,7 +318,7 @@ impl Residual for Quadratic {
                         Quadratic,
                         ($solver)
                             .with_damping(LmDamping::TrustRegion)
-                            .with_absolute_gradient_tolerance(None)
+                            .with_absolute_gradient_infinity_tolerance(None)
                             .with_relative_trust_radius_tolerance(tolerance),
                         ($vector_new)(&[1., 0.]),
                     ).max_iter(evaluations - 1).run().unwrap();
@@ -339,7 +339,7 @@ impl Residual for Quadratic {
                             ($solver)
                                 .with_damping(LmDamping::TrustRegion)
                                 .with_initial_step_bound(0.1)
-                                .with_absolute_gradient_tolerance(None)
+                                .with_absolute_gradient_infinity_tolerance(None)
                                 .with_relative_trust_radius_tolerance(tolerance),
                             ($vector_new)(&[0., scale]),
                         )
@@ -367,7 +367,7 @@ impl Residual for Quadratic {
                                 .with_relative_trust_radius_tolerance(10.)
                                 .with_damping(damping)
                                 .with_relative_trust_radius_tolerance(tolerance)
-                                .with_absolute_gradient_tolerance(None),
+                                .with_absolute_gradient_infinity_tolerance(None),
                             ($vector_new)(&[1., 0.]),
                         )
                         .max_iter(1)
@@ -392,7 +392,7 @@ impl Residual for Quadratic {
                             ($solver)
                                 .with_damping(LmDamping::TrustRegion)
                                 .with_no_progress_check(safeguard)
-                                .with_absolute_gradient_tolerance(None)
+                                .with_absolute_gradient_infinity_tolerance(None)
                                 .with_relative_trust_radius_tolerance(tolerance),
                             ($vector_new)(&[1., 0.]),
                         )
@@ -422,7 +422,7 @@ impl Residual for Quadratic {
                                 ($solver)
                                     .with_damping(damping)
                                     .with_initial_step_bound(10. / tiny)
-                                    .with_absolute_gradient_tolerance(0.)
+                                    .with_absolute_gradient_infinity_tolerance(0.)
                                     .with_gradient_orthogonality_tolerance(tolerance),
                                 ($vector_new)(&[0., 0.]),
                             )
@@ -457,8 +457,8 @@ impl Residual for Quadratic {
                                 ($solver)
                                     .with_damping(damping)
                                     .with_initial_step_bound(10. / tiny)
-                                    .with_absolute_gradient_tolerance(None)
-                                    .with_relative_step_tolerance(tolerance),
+                                    .with_absolute_gradient_infinity_tolerance(None)
+                                    .with_relative_trial_step_tolerance(tolerance),
                                 ($vector_new)(&[0., 0.]),
                             )
                             .max_iter(1)
@@ -486,8 +486,8 @@ impl Residual for Quadratic {
                     let result = Executor::from_start(
                         Affine { scale: [1., 1.], target: [1., large] },
                         ($solver)
-                            .with_absolute_gradient_tolerance(None)
-                            .with_relative_step_tolerance(tolerance),
+                            .with_absolute_gradient_infinity_tolerance(None)
+                            .with_relative_trial_step_tolerance(tolerance),
                         ($vector_new)(&[0., large]),
                     )
                     .max_iter(1)
@@ -510,12 +510,12 @@ impl Residual for Quadratic {
                         for tolerance in [None, Some(0.)] {
                             let mut solver = ($solver)
                                 .with_no_progress_check(false)
-                                .with_absolute_gradient_tolerance(None);
+                                .with_absolute_gradient_infinity_tolerance(None);
                             solver = match check {
-                                0 => solver.with_absolute_gradient_tolerance(tolerance),
+                                0 => solver.with_absolute_gradient_infinity_tolerance(tolerance),
                                 1 => solver.with_gradient_orthogonality_tolerance(tolerance),
                                 2 => solver.with_relative_model_reduction_tolerance(tolerance),
-                                _ => solver.with_relative_step_tolerance(tolerance),
+                                _ => solver.with_relative_trial_step_tolerance(tolerance),
                             };
                             let result = Executor::from_start(
                                 Affine { scale: [1., 1.], target: [coordinate, coordinate] },
@@ -541,7 +541,7 @@ impl Residual for Quadratic {
                     for enabled in [true, false] {
                         let mut solver = ($solver)
                             .with_damping(damping)
-                            .with_absolute_gradient_tolerance(None);
+                            .with_absolute_gradient_infinity_tolerance(None);
                         if !enabled {
                             solver = solver.with_no_progress_check(false);
                         }
@@ -577,10 +577,10 @@ impl Residual for Quadratic {
                             .with_damping(damping)
                             .with_tau(1e20)
                             .with_initial_step_bound(1e-20)
-                            .with_absolute_gradient_tolerance(0.)
+                            .with_absolute_gradient_infinity_tolerance(0.)
                             .with_gradient_orthogonality_tolerance(0.)
                             .with_relative_model_reduction_tolerance(0.)
-                            .with_relative_step_tolerance(0.),
+                            .with_relative_trial_step_tolerance(0.),
                         ($vector_new)(&[1., 2.]),
                     )
                     .max_iter(5)
@@ -632,7 +632,7 @@ impl Residual for Quadratic {
                         Quadratic,
                         ($solver)
                             .with_damping(damping)
-                            .with_absolute_gradient_tolerance(0.)
+                            .with_absolute_gradient_infinity_tolerance(0.)
                             .with_gradient_orthogonality_tolerance(0.),
                         ($vector_new)(&[root, root]),
                     )
@@ -654,7 +654,7 @@ impl Residual for Quadratic {
                 for damping in [LmDamping::Nielsen, LmDamping::TrustRegion] {
                     let mut solver = ($solver)
                         .with_damping(damping)
-                        .with_absolute_gradient_tolerance(None);
+                        .with_absolute_gradient_infinity_tolerance(None);
                     let mut problem = Problem::new(Quadratic);
                     for _ in 0..2 {
                         let mut initial = PointState::new(($vector_new)(&[0.1, 0.1]));
@@ -682,12 +682,12 @@ impl Residual for Quadratic {
                     for check in 0..4 {
                         let mut solver = ($solver)
                             .with_damping(damping)
-                            .with_absolute_gradient_tolerance(None);
+                            .with_absolute_gradient_infinity_tolerance(None);
                         solver = match check {
-                            0 => solver.with_absolute_gradient_tolerance(0.),
+                            0 => solver.with_absolute_gradient_infinity_tolerance(0.),
                             1 => solver.with_gradient_orthogonality_tolerance(0.),
                             2 => solver.with_relative_model_reduction_tolerance(0.),
-                            _ => solver.with_relative_step_tolerance(0.),
+                            _ => solver.with_relative_trial_step_tolerance(0.),
                         };
                         let result = Executor::from_start(
                             Affine { scale: [1., 1.], target: [1., 2.] },

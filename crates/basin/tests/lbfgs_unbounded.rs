@@ -57,7 +57,7 @@ fn rosenbrock_vec() {
     let result = Executor::new(
         Rosen,
         (Lbfgs::new().with_m_capacity(5))
-            .with_absolute_gradient_tolerance(1e-8),
+            .with_absolute_gradient_l2_tolerance(1e-8),
         state,
     )
     .max_iter(200)
@@ -120,7 +120,7 @@ fn rosenbrock_nalgebra() {
     let result = Executor::new(
         Rosen,
         (Lbfgs::new().with_m_capacity(5))
-            .with_absolute_gradient_tolerance(1e-8),
+            .with_absolute_gradient_l2_tolerance(1e-8),
         state,
     )
     .max_iter(200)
@@ -181,7 +181,7 @@ fn rosenbrock_faer() {
     let result = Executor::new(
         Rosen,
         (Lbfgs::new().with_m_capacity(5))
-            .with_absolute_gradient_tolerance(1e-8),
+            .with_absolute_gradient_l2_tolerance(1e-8),
         state,
     )
     .max_iter(200)
@@ -244,7 +244,7 @@ fn rosenbrock_ndarray() {
     let result = Executor::new(
         Rosen,
         (Lbfgs::new().with_m_capacity(5))
-            .with_absolute_gradient_tolerance(1e-8),
+            .with_absolute_gradient_l2_tolerance(1e-8),
         state,
     )
     .max_iter(200)

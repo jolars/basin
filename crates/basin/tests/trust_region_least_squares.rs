@@ -120,7 +120,7 @@ where
         let result = Executor::from_start(
             Linear { vector },
             solver
-                .with_absolute_gradient_tolerance(tolerance)
+                .with_absolute_gradient_l2_tolerance(tolerance)
                 .with_radius(num(radius)),
             vector(&[F::zero(), F::zero()]),
         )
@@ -245,7 +245,7 @@ impl Jacobian for LinearWithConstant {
 fn accepts_reduction_below_the_precision_of_the_cost() {
     let solver = || {
         TrustRegion::least_squares_with(Dogleg)
-            .with_absolute_gradient_tolerance(0.0)
+            .with_absolute_gradient_l2_tolerance(0.0)
     };
     let plain =
         Executor::from_start(LinearWithConstant(1.0), solver(), vec![1e-4])
@@ -296,7 +296,7 @@ impl Jacobian for SymmetricLinear {
 fn squared_loss_preserves_small_reductions_in_a_linear_fit() {
     let solver = || {
         TrustRegion::least_squares_with(Dogleg)
-            .with_absolute_gradient_tolerance(0.0)
+            .with_absolute_gradient_l2_tolerance(0.0)
     };
     let start = 1.0 / 16384.0;
     let plain = Executor::from_start(SymmetricLinear, solver(), vec![start])
@@ -424,7 +424,7 @@ fn keeps_cost_finite_when_the_squared_norm_overflows() {
     let result = Executor::from_start(
         LinearWithConstant(2e19),
         TrustRegion::least_squares_with(Dogleg)
-            .with_absolute_gradient_tolerance(0.0),
+            .with_absolute_gradient_l2_tolerance(0.0),
         vec![1.0],
     )
     .max_iter(4)
@@ -472,7 +472,7 @@ fn publishes_the_exact_root_even_when_its_gram_matrix_overflows() {
             let result = Executor::from_start(
                 GramOverflowAtRoot,
                 TrustRegion::least_squares_with(Dogleg)
-                    .with_absolute_gradient_tolerance(tolerance),
+                    .with_absolute_gradient_l2_tolerance(tolerance),
                 vec![start],
             )
             .require_evaluated_state()
@@ -811,7 +811,7 @@ fn invalid_initial_model_stops_at_the_boundary() {
         let result = Executor::from_start(
             issue,
             TrustRegion::least_squares_with(Dogleg)
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
             vec![1.0],
         )
         .require_evaluated_state()

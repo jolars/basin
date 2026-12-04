@@ -58,7 +58,7 @@ where
     let result = Executor::from_start(
         Plain::<V, F>(PhantomData),
         GradientDescent::new(F::from_f64(0.5).unwrap())
-            .with_absolute_gradient_tolerance(F::zero()),
+            .with_absolute_gradient_l2_tolerance(F::zero()),
         make(&[F::zero(), F::one()]),
     )
     .max_iter(10)

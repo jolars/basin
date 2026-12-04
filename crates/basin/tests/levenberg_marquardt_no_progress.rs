@@ -93,7 +93,7 @@ fn unchanged_trial_preserves_errors_nonfinite_rejections_and_acceptance() {
                     .with_damping(damping)
                     .with_tau(1e20)
                     .with_initial_step_bound(1e-20)
-                    .with_absolute_gradient_tolerance(None)
+                    .with_absolute_gradient_infinity_tolerance(None)
             };
             check_callback_routing(solver(), response);
             check_callback_routing(solver().with_pivoted_qr(), response);
@@ -136,7 +136,7 @@ fn observed_step_tolerance_uses_acceptance_even_at_identical_coordinates() {
                     .with_damping(damping)
                     .with_tau(1e20)
                     .with_initial_step_bound(1e-20)
-                    .with_absolute_gradient_tolerance(None)
+                    .with_absolute_gradient_infinity_tolerance(None)
             };
             check(solver().with_absolute_step_tolerance(0.), response);
             check(
@@ -159,7 +159,7 @@ fn trust_radius_preserves_callback_errors_and_nonfinite_rejections() {
             LevenbergMarquardt::new()
                 .with_damping(LmDamping::TrustRegion)
                 .with_initial_step_bound(1e-20)
-                .with_absolute_gradient_tolerance(None)
+                .with_absolute_gradient_infinity_tolerance(None)
                 .with_relative_trust_radius_tolerance(1.)
         };
         check_callback_routing(solver(), response);
@@ -194,7 +194,7 @@ fn radius_tolerance_survives_qr_conversion_and_convergence_builder_order() {
         LevenbergMarquardt::new()
             .with_damping(LmDamping::TrustRegion)
             .with_initial_step_bound(1e-20)
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
     };
     check_radius_configuration(
         solver()
@@ -252,7 +252,7 @@ fn trust_radius_does_not_bypass_model_solve_failure() {
             .with_damping(LmDamping::TrustRegion)
             .with_initial_step_bound(1e-20)
             .with_max_inner_attempts(1)
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
             .with_relative_trust_radius_tolerance(1.)
     };
     fn check<S>(solver: S)
@@ -303,7 +303,7 @@ fn opt_out_survives_qr_conversion_and_convergence_builder_order() {
         LevenbergMarquardt::new()
             .with_damping(LmDamping::Nielsen)
             .with_tau(1e20)
-            .with_absolute_gradient_tolerance(None)
+            .with_absolute_gradient_infinity_tolerance(None)
     };
     check_disabled(solver().with_no_progress_check(false).with_pivoted_qr());
     check_disabled(solver().with_pivoted_qr().with_no_progress_check(false));
@@ -344,7 +344,8 @@ fn execution_budget_precedes_a_trial_and_its_numerical_stop() {
             calls: calls.clone(),
             response: Err(CallbackError),
         },
-        LevenbergMarquardt::new().with_absolute_gradient_tolerance(None),
+        LevenbergMarquardt::new()
+            .with_absolute_gradient_infinity_tolerance(None),
         vec![1.],
     )
     .max_evaluations(basin::EvaluationKind::Residual, 1)
@@ -365,7 +366,7 @@ fn rejected_zero_steps_stop_only_on_the_numerical_safeguard_or_budget() {
             LevenbergMarquardt::new()
                 .with_damping(LmDamping::Nielsen)
                 .with_tau(1e20)
-                .with_absolute_gradient_tolerance(None)
+                .with_absolute_gradient_infinity_tolerance(None)
                 .with_absolute_step_tolerance(0.)
                 .with_no_progress_check(enabled),
             vec![1.],

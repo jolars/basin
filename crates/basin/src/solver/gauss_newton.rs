@@ -59,7 +59,7 @@ use crate::{VectorIndex, VectorLen};
 /// # Convergence
 ///
 /// The native first-order test is `‖Jᵀr‖_∞ ≤ tolerance`, configured by
-/// [`with_absolute_gradient_tolerance`](Self::with_absolute_gradient_tolerance).
+/// [`with_absolute_gradient_infinity_tolerance`](Self::with_absolute_gradient_infinity_tolerance).
 /// It defaults to `1e-8` for `f64` and `1e-6` for `f32`. Use `None` to disable
 /// it or zero to test exact stationarity.
 /// It reports [`crate::TerminationCode::SolverConverged`] before computing a step.
@@ -194,7 +194,7 @@ impl<V, M, F: Scalar, R, G> GaussNewton<V, M, F, R, G> {
     /// Values must be finite and nonnegative. Enabled tests combine with OR;
     /// each model-based test retains its internal conjunction and observation stage.
     /// Repeated calls replace this setting. Existing solver defaults are retained.
-    pub fn with_absolute_gradient_tolerance(
+    pub fn with_absolute_gradient_infinity_tolerance(
         mut self,
         value: impl Into<Option<F>>,
     ) -> Self {

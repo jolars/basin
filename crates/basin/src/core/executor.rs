@@ -384,7 +384,7 @@ type SolverStops<S, So, H> = Vec<Box<<H as HookMode>::SolverStop<S, So>>>;
 /// # Example
 ///
 /// ```ignore
-/// let solver = solver.with_absolute_gradient_tolerance(1e-6);
+/// let solver = solver.with_absolute_gradient_l2_tolerance(1e-6);
 /// let mut stepper = Executor::new(problem, solver, state)
 ///     .max_iter(100)
 ///     .into_stepper()?;
@@ -1014,7 +1014,7 @@ where
 ///
 /// let result = Executor::new(
 ///     Sphere,
-///     (GradientDescent::new(0.1)).with_absolute_gradient_tolerance(1e-9),
+///     (GradientDescent::new(0.1)).with_absolute_gradient_l2_tolerance(1e-9),
 ///     FirstOrderState::new(vec![3.0, -4.0]),
 /// )
 /// .max_iter(1_000)

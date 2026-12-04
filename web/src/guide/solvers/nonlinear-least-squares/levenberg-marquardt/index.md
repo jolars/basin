@@ -69,13 +69,13 @@ Nielsen damping, select `with_damping(LmDamping::Nielsen)` and tune `with_tau`
 
 ### Interpret the stopping test
 
-Only `with_absolute_gradient_tolerance` is enabled by default, testing
+Only `with_absolute_gradient_infinity_tolerance` is enabled by default. It tests
 `‖Jᵀr‖∞` against `1e-8` for `f64` or `1e-6` for `f32`. Choose its threshold
-for residual and parameter units. Optional
-orthogonality, model-reduction, trial-step, and scaled-radius tests combine with
-OR. The radius test applies only to trust-region damping. Small steps or model
-reductions can occur under heavy damping while the gradient remains large,
-including with robust losses.
+for residual and parameter units. Optional orthogonality, model-reduction,
+trial-step, and scaled-radius tests combine with OR. Configure the attempted
+step check with `with_relative_trial_step_tolerance`. The radius test applies
+only to trust-region damping. Small steps or model reductions can occur under
+heavy damping while the gradient remains large, including with robust losses.
 
 Use gradient tests alone when stationarity is required, or guard native relative
 progress tests with `with_absolute_progress_gradient_tolerance`. This guard does

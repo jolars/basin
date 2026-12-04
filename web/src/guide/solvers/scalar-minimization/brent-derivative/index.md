@@ -91,7 +91,7 @@ The native interval test matches Brent's:
 Both must be finite and strictly positive; invalid settings panic. They also
 set the minimum trial displacement.
 
-`with_absolute_gradient_tolerance` optionally tests `abs(f'(x))` at the
+`with_absolute_gradient_l2_tolerance` optionally tests `abs(f'(x))` at the
 current published point. It is disabled by default and combines with the
 native test using OR. `None` disables this optional check, and zero requests
 an exact-zero derivative. A small derivative can also occur at a maximum or

@@ -38,7 +38,7 @@ use crate::SolverStep;
 ///
 /// ```compile_fail
 /// use basin::NelderMead;
-/// let solver = NelderMead::new().with_absolute_gradient_tolerance(1e-8);
+/// let solver = NelderMead::new().with_absolute_gradient_l2_tolerance(1e-8);
 /// ```
 ///
 /// ```compile_fail
@@ -1033,7 +1033,7 @@ where
 }
 
 impl<So, G, X, C, T> ConfiguredSolver<So, G, X, C, T> {
-    fn set_absolute_gradient_tolerance<F: Scalar>(
+    fn set_absolute_gradient_l2_tolerance<F: Scalar>(
         self,
         value: impl Into<Option<F>>,
     ) -> ConfiguredSolver<So, GradientChecks<F>, X, C, T>
@@ -1099,7 +1099,7 @@ impl<So, G, X, C, T> ConfiguredSolver<So, G, X, C, T> {
 }
 
 impl<So, G, X, C, T> ConfiguredSolver<So, G, X, C, T> {
-    fn set_relative_step_tolerance<V, F: Scalar>(
+    fn set_relative_iterate_change_tolerance<V, F: Scalar>(
         self,
         value: impl Into<Option<F>>,
     ) -> ConfiguredSolver<So, G, StepChecks<V, F>, C, T>

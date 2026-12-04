@@ -102,7 +102,7 @@ fn lm() -> Lm {
     let tol = 30.0 * f64::EPSILON;
     Lm::new()
         .with_damping(LmDamping::TrustRegion)
-        .with_absolute_gradient_tolerance(None)
+        .with_absolute_gradient_infinity_tolerance(None)
         .with_gradient_orthogonality_tolerance(tol)
         .with_relative_model_reduction_tolerance(tol)
         .with_relative_trust_radius_tolerance(tol)
@@ -117,7 +117,7 @@ fn polish() -> Polish {
         .stpmax(f64::INFINITY);
     Lbfgs::with_line_search(search)
         .with_m_capacity(10)
-        .with_absolute_gradient_tolerance(f64::EPSILON.sqrt())
+        .with_absolute_gradient_l2_tolerance(f64::EPSILON.sqrt())
         .with_absolute_cost_change_tolerance(f64::EPSILON)
 }
 

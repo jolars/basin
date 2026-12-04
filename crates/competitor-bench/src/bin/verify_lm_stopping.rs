@@ -444,17 +444,17 @@ fn compare(case: &Case, route: &str, profile: &str) {
     let mut solver = LevenbergMarquardt::new()
         .with_damping(LmDamping::Nielsen)
         .with_no_progress_check(numerical_no_progress)
-        .with_absolute_gradient_tolerance(0.)
+        .with_absolute_gradient_infinity_tolerance(0.)
         .with_gradient_orthogonality_tolerance(1e-12)
         .with_relative_model_reduction_tolerance(1e-12)
-        .with_relative_step_tolerance(1e-12);
+        .with_relative_trial_step_tolerance(1e-12);
     if route.starts_with("trust-") {
         solver = solver.with_damping(LmDamping::TrustRegion);
     }
     if profile == "gradient-only" {
         solver = solver
             .with_relative_model_reduction_tolerance(None)
-            .with_relative_step_tolerance(None);
+            .with_relative_trial_step_tolerance(None);
     }
     if route.ends_with("qr") {
         run(case, route, profile, solver.with_pivoted_qr());

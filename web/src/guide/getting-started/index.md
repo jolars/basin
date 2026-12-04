@@ -63,7 +63,7 @@ impl Gradient for Rosenbrock {
 }
 
 fn main() {
-    let solver = GradientDescent::new(1e-3).with_absolute_gradient_tolerance(1e-6);
+    let solver = GradientDescent::new(1e-3).with_absolute_gradient_l2_tolerance(1e-6);
     let state = FirstOrderState::new(vec![-1.2, 1.0]);
 
     let result = Executor::new(Rosenbrock, solver, state)
@@ -88,7 +88,7 @@ you, so you never name the concrete state type:
 use basin::{Executor, GradientDescent};
 
 let solver =
-    GradientDescent::new(1e-3).with_absolute_gradient_tolerance(1e-6);
+    GradientDescent::new(1e-3).with_absolute_gradient_l2_tolerance(1e-6);
 let result = Executor::from_start(Rosenbrock, solver, vec![-1.2, 1.0])
     .max_iter(50_000)
     .run()
@@ -112,7 +112,7 @@ application conditions:
 use basin::{EvaluationKind, Executor, GradientDescent};
 
 let solver = GradientDescent::new(1e-3)
-    .with_absolute_gradient_tolerance(1e-6)
+    .with_absolute_gradient_l2_tolerance(1e-6)
     .with_relative_cost_change_tolerance(None);
 let result = Executor::from_start(problem, solver, x0)
     .max_iter(50_000)

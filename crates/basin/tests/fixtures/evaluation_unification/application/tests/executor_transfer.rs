@@ -392,7 +392,7 @@ fn local_memetic_solvers_keep_cost_and_step_builders() {
             let _ = $solver
                 .into_local()
                 .with_absolute_cost_change_tolerance(0.0_f64)
-                .with_relative_step_tolerance::<Vec<f64>, f64>(0.0);
+                .with_relative_iterate_change_tolerance::<Vec<f64>, f64>(0.0);
             let _ = $solver
                 .into_local()
                 .with_absolute_step_tolerance::<Vec<f64>, f64>(0.0)

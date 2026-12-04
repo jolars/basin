@@ -77,7 +77,7 @@ fn dogleg_uses_the_robust_model_and_reports_the_robust_objective() {
             problem.clone(),
             basin::TrustRegion::least_squares_with(basin::Dogleg)
                 .with_radius(0.25)
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
             vec![0.0],
         )
     };
@@ -130,7 +130,7 @@ location_solver!(gauss_newton, GaussNewton::new());
 location_solver!(
     relative_gradient,
     LevenbergMarquardt::new()
-        .with_absolute_gradient_tolerance(None)
+        .with_absolute_gradient_infinity_tolerance(None)
         .with_gradient_orthogonality_tolerance(1e-8)
 );
 

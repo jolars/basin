@@ -76,7 +76,7 @@ fn bfgs_gradient_settings_override_the_default() {
 
     let result = Executor::from_start(
         Sphere,
-        Bfgs::new().with_absolute_gradient_tolerance(1e-8),
+        Bfgs::new().with_absolute_gradient_l2_tolerance(1e-8),
         start,
     )
     .max_iter(3)
@@ -478,7 +478,8 @@ fn assert_single_bfgs_evaluation_per_point(
     let problem = UnitQuadratic::default();
     let result = Executor::from_start(
         &problem,
-        Bfgs::with_line_search(search).with_absolute_gradient_tolerance(1e-12),
+        Bfgs::with_line_search(search)
+            .with_absolute_gradient_l2_tolerance(1e-12),
         vec![1.0],
     )
     .max_iter(2)

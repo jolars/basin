@@ -211,7 +211,7 @@ fn compare<P: Fixture>(fixture: P) {
                     .with_damping(LmDamping::Nielsen);
                 if relative {
                     solver
-                        .with_absolute_gradient_tolerance(None)
+                        .with_absolute_gradient_infinity_tolerance(None)
                         .with_gradient_orthogonality_tolerance(1e-8)
                         .with_relative_model_reduction_tolerance(1e-8)
                 } else {
@@ -255,7 +255,7 @@ fn compare<P: Fixture>(fixture: P) {
                     boxed(),
                     bounded_lm
                         .with_relative_cost_change_tolerance(1e-8)
-                        .with_relative_step_tolerance(1e-8),
+                        .with_relative_iterate_change_tolerance(1e-8),
                     "bounded-lm",
                     bounded_policy,
                     start,
@@ -265,7 +265,7 @@ fn compare<P: Fixture>(fixture: P) {
                     &fixture,
                     boxed(),
                     trf.with_relative_cost_change_tolerance(1e-8)
-                        .with_relative_step_tolerance(1e-8),
+                        .with_relative_iterate_change_tolerance(1e-8),
                     "trf",
                     bounded_policy,
                     start,

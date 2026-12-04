@@ -66,8 +66,8 @@ macro_rules! step_setters {
             /// Evaluated at initialized iteration boundaries; repeated calls replace
             /// this setting. Change tests need two observed iterates. Trust-region
             /// solvers skip rejected iterations and compare accepted iterates.
-            pub fn with_relative_step_tolerance<Param, Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, (), StepChecks<Param,Q>, (), ()>
-             { ConfiguredSolver::new(self).set_relative_step_tolerance(value) }
+            pub fn with_relative_iterate_change_tolerance<Param, Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, (), StepChecks<Param,Q>, (), ()>
+             { ConfiguredSolver::new(self).set_relative_iterate_change_tolerance(value) }
         }
         impl<CG, CX, CC, CT, $($generic)*> ConfiguredSolver<$solver, CG, CX, CC, CT> where $($bound)* {
             /// Stop when the Euclidean distance between consecutive observed iterates is at most the tolerance.
@@ -86,8 +86,8 @@ macro_rules! step_setters {
             /// Evaluated at initialized iteration boundaries; repeated calls replace
             /// this setting. Change tests need two observed iterates. Trust-region
             /// solvers skip rejected iterations and compare accepted iterates.
-            pub fn with_relative_step_tolerance<Param, Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, CG, StepChecks<Param,Q>, CC, CT>
-            where CX: Into<StepChecks<Param,Q>> { self.set_relative_step_tolerance(value) }
+            pub fn with_relative_iterate_change_tolerance<Param, Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, CG, StepChecks<Param,Q>, CC, CT>
+            where CX: Into<StepChecks<Param,Q>> { self.set_relative_iterate_change_tolerance(value) }
         }
     };
 }
@@ -99,8 +99,8 @@ macro_rules! gradient_setters {
             /// `None` disables this check. Zero requests an exact-zero
             /// threshold. Values must be finite and nonnegative. Distinct enabled tests combine with OR.
             /// Evaluated at initialized iteration boundaries. Repeated calls replace this setting.
-            pub fn with_absolute_gradient_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, GradientChecks<Q>, (), (), ()>
-             { ConfiguredSolver::new(self).set_absolute_gradient_tolerance(value) }
+            pub fn with_absolute_gradient_l2_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, GradientChecks<Q>, (), (), ()>
+             { ConfiguredSolver::new(self).set_absolute_gradient_l2_tolerance(value) }
             /// Stop when the Euclidean gradient norm is at most the tolerance times its initial norm.
             ///
             /// `None` disables this check. Zero requests an exact-zero
@@ -115,8 +115,8 @@ macro_rules! gradient_setters {
             /// `None` disables this check. Zero requests an exact-zero
             /// threshold. Values must be finite and nonnegative. Distinct enabled tests combine with OR.
             /// Evaluated at initialized iteration boundaries. Repeated calls replace this setting.
-            pub fn with_absolute_gradient_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, GradientChecks<Q>, CX, CC, CT>
-            where CG: Into<GradientChecks<Q>> { self.set_absolute_gradient_tolerance(value) }
+            pub fn with_absolute_gradient_l2_tolerance<Q: Scalar>(self, value: impl Into<Option<Q>>) -> ConfiguredSolver<$solver, GradientChecks<Q>, CX, CC, CT>
+            where CG: Into<GradientChecks<Q>> { self.set_absolute_gradient_l2_tolerance(value) }
             /// Stop when the Euclidean gradient norm is at most the tolerance times its initial norm.
             ///
             /// `None` disables this check. Zero requests an exact-zero

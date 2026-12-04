@@ -210,7 +210,7 @@ fn inner_executor_polishes_starts_to_booth_optimum() {
 
     let inner = InnerExecutor::new(
         GradientDescent::with_line_search(Backtracking::new())
-            .with_absolute_gradient_tolerance(1e-8),
+            .with_absolute_gradient_l2_tolerance(1e-8),
     )
     .max_iter(50);
     let outer = PerVertexRefine::new(inner);
@@ -246,7 +246,7 @@ fn inner_executor_aggregates_cost_evals_into_outer() {
 
     let inner = InnerExecutor::new(
         GradientDescent::with_line_search(Backtracking::new())
-            .with_absolute_gradient_tolerance(1e-8),
+            .with_absolute_gradient_l2_tolerance(1e-8),
     )
     .max_iter(50);
     let outer = PerVertexRefine::new(inner);
@@ -280,7 +280,7 @@ fn inner_executor_creates_stop_history_once_per_run() {
     let resets = Rc::new(RefCell::new(0u32));
     let inner = InnerExecutor::new(
         GradientDescent::with_line_search(Backtracking::new())
-            .with_absolute_gradient_tolerance(1e-8),
+            .with_absolute_gradient_l2_tolerance(1e-8),
     )
     .max_iter(50)
     .into_local()

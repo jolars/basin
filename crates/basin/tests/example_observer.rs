@@ -160,7 +160,7 @@ fn example_observer_on_quadratic() {
     // -----------------------------------------------------------------
     let result = Executor::new(
         Quadratic,
-        (GradientDescent::new(0.5)).with_absolute_gradient_tolerance(1e-8),
+        (GradientDescent::new(0.5)).with_absolute_gradient_l2_tolerance(1e-8),
         FirstOrderState::new(vec![3.0, -4.0, 5.0]),
     )
     .max_iter(200)

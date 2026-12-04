@@ -24,7 +24,7 @@ impl Jacobian for Fit {
 fn main() {
     let solver = LevenbergMarquardt::new()
         .with_pivoted_qr()
-        .with_absolute_gradient_tolerance(1e-8);
+        .with_absolute_gradient_infinity_tolerance(1e-8);
     let result = Executor::from_start(Fit, solver, vec![0.0, 0.0])
         .max_iter(100)
         .run()

@@ -132,7 +132,7 @@ fn rejections_and_damping_retries_reuse_factorization() {
         let mut solver = LevenbergMarquardt::new()
             .with_damping(damping)
             .with_pivoted_qr()
-            .with_absolute_gradient_tolerance(0.);
+            .with_absolute_gradient_infinity_tolerance(0.);
         let mut state = PointState::new(vec![0.1]);
         assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
         let (_, reason) = solver
@@ -317,9 +317,10 @@ impl Jacobian for Linear {
 fn builder_and_direct_constructor_agree() {
     for solver in [
         LevenbergMarquardt::new()
-            .with_absolute_gradient_tolerance(1e-12)
+            .with_absolute_gradient_infinity_tolerance(1e-12)
             .with_pivoted_qr(),
-        LevenbergMarquardtQr::new().with_absolute_gradient_tolerance(1e-12),
+        LevenbergMarquardtQr::new()
+            .with_absolute_gradient_infinity_tolerance(1e-12),
     ] {
         let result =
             Executor::new(Linear, solver, PointState::new(vec![0., 0.]))
@@ -524,7 +525,7 @@ macro_rules! backend_solve {
             }
             let tol = <$scalar>::EPSILON.sqrt();
             let solver = LevenbergMarquardtQr::<_, _, $scalar>::new()
-                .with_absolute_gradient_tolerance(tol);
+                .with_absolute_gradient_infinity_tolerance(tol);
             let out =
                 Executor::from_start(Fit, solver, ($make_vector)(&[0., 0.]))
                     .max_iter(50)

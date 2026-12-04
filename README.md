@@ -78,7 +78,7 @@ fn main() {
 
     let result = Executor::new(
         Rosenbrock,
-        (GradientDescent::new(1e-3)).with_absolute_gradient_tolerance(1e-6),
+        (GradientDescent::new(1e-3)).with_absolute_gradient_l2_tolerance(1e-6),
         FirstOrderState::new(vec![-1.2, 1.0]),
     )
     .max_iter(50_000)

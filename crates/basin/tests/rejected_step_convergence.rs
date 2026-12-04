@@ -1,10 +1,10 @@
 //! Rejected trials must not look like converged cost or parameter changes.
 
 use basin::{
-    BoundedLevenbergMarquardt, Checkpoint, CostFunction, DenseMatrix, Executor,
-    FirstOrderState, Gradient, Hessian, HessianProduct, Jacobian,
-    LevenbergMarquardt, LmDamping, PointState, Problem, Residual,
-    RobustLeastSquares, RunControl, Solver, SquaredLoss, State,
+    BoundedLevenbergMarquardt, Checkpoint, ConvergenceTest, CostFunction,
+    DenseMatrix, Executor, FirstOrderState, Gradient, Hessian, HessianProduct,
+    Jacobian, LevenbergMarquardt, LmDamping, PointState, Problem, Residual,
+    RobustLeastSquares, RunControl, Solver, SquaredLoss, State, Termination,
     TerminationCode, TrustRegion, run_loop_with_control,
 };
 use std::convert::Infallible;
@@ -187,7 +187,7 @@ macro_rules! all_change_checks {
             with_absolute_cost_change_tolerance => CostTolerance,
             with_relative_cost_change_tolerance => RelativeCostTolerance,
             with_absolute_step_tolerance => ParamTolerance,
-            with_relative_step_tolerance => RelativeParamTolerance,
+            with_relative_iterate_change_tolerance => RelativeParamTolerance,
         ]);
     };
 }
@@ -258,8 +258,49 @@ RobustLeastSquares::new(bounded_square(), SquaredLoss), PointState, BoundedLeven
     with_absolute_cost_change_tolerance => CostTolerance,
     with_relative_cost_change_tolerance => RelativeCostTolerance,
     with_absolute_step_tolerance => ParamTolerance,
-    with_relative_step_tolerance => RelativeParamTolerance,
+    with_relative_iterate_change_tolerance => RelativeParamTolerance,
 ]);
+
+#[test]
+fn rejected_lm_trial_can_satisfy_relative_trial_step_tolerance() {
+    let base = || {
+        LevenbergMarquardt::new()
+            .with_damping(LmDamping::TrustRegion)
+            .with_absolute_gradient_infinity_tolerance(None)
+    };
+    let lm = base()
+        .with_absolute_cost_change_tolerance(0.)
+        .with_relative_trial_step_tolerance(60.);
+    let qr = base()
+        .with_relative_trial_step_tolerance(60.)
+        .with_absolute_cost_change_tolerance(0.)
+        .with_pivoted_qr();
+    let start = vec![0.1];
+
+    for result in [
+        Executor::from_start(SquareResidual::new(), lm, start.clone())
+            .max_iter(1)
+            .run()
+            .unwrap(),
+        Executor::from_start(SquareResidual::new(), qr, start.clone())
+            .max_iter(1)
+            .run()
+            .unwrap(),
+    ] {
+        assert_eq!(result.param(), &start);
+        assert_eq!(result.counts.residual_evals, 2);
+        assert_eq!(result.report.code(), TerminationCode::SolverConverged);
+        let Termination::Converged(convergence) = result.report.termination
+        else {
+            panic!("expected trial-step convergence");
+        };
+        assert_eq!(convergence.criteria().len(), 1);
+        assert_eq!(
+            convergence.criteria()[0].test,
+            ConvergenceTest::RelativeTrialStep
+        );
+    }
+}
 
 #[test]
 fn rejection_after_accepted_steps_does_not_establish_convergence() {
@@ -303,7 +344,7 @@ fn rejection_after_accepted_steps_does_not_establish_convergence() {
         TrustRegion::new()
             .with_radius(0.01)
             .with_max_inner_attempts(1)
-            .with_absolute_gradient_tolerance(1e-8)
+            .with_absolute_gradient_l2_tolerance(1e-8)
             .with_absolute_cost_change_tolerance(0.)
             .with_absolute_step_tolerance(0.),
     );
@@ -311,7 +352,7 @@ fn rejection_after_accepted_steps_does_not_establish_convergence() {
         TrustRegion::matrix_free()
             .with_radius(0.01)
             .with_max_inner_attempts(1)
-            .with_absolute_gradient_tolerance(1e-8)
+            .with_absolute_gradient_l2_tolerance(1e-8)
             .with_absolute_cost_change_tolerance(0.)
             .with_absolute_step_tolerance(0.),
     );

@@ -682,7 +682,7 @@ impl Quadratic  {
                     basin::GradientDescent::with_line_search(
                         basin::Backtracking::<F>::new(),
                     )
-                    .with_absolute_gradient_tolerance(1e-5 as F),
+                    .with_absolute_gradient_l2_tolerance(1e-5 as F),
                 ),
                 start,
             )
@@ -1130,7 +1130,7 @@ macro_rules! fixed_rectangular_fits {
             solve!(
                 Fit,
                 LevenbergMarquardt::<Param, Matrix, F, Rows, Gram>::new_with_gram()
-                    .with_absolute_gradient_tolerance(1e-10)
+                    .with_absolute_gradient_infinity_tolerance(1e-10)
                     .with_pivoted_qr()
             );
             for method in [Method::Forward, Method::Central] {

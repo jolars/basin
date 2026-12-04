@@ -451,7 +451,7 @@ fn exact_continuation_and_fresh_reuse() {
 #[test]
 fn settings_compose_in_both_orders() {
     let solver = TrustRegionReflective::new()
-        .with_relative_step_tolerance(1e-12)
+        .with_relative_iterate_change_tolerance(1e-12)
         .with_initial_radius(0.5)
         .with_rank_tolerance(None)
         .with_max_inner_attempts(30)
@@ -467,7 +467,7 @@ fn settings_compose_in_both_orders() {
     let _ = TrustRegionReflective::<f64>::new::<Vec<f64>, DenseMatrix>()
         .with_initial_radius(None)
         .with_absolute_scaled_gradient_tolerance(None)
-        .with_relative_step_tolerance::<Vec<f64>, f64>(1e-12);
+        .with_relative_iterate_change_tolerance::<Vec<f64>, f64>(1e-12);
 }
 
 #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
@@ -489,8 +489,8 @@ fn parallel_svd_is_opt_in() {
         &vec![f64::INFINITY; n],
     );
     let solve = |setting| {
-        let solver =
-            TrustRegionReflective::new().with_relative_step_tolerance(1e-12);
+        let solver = TrustRegionReflective::new()
+            .with_relative_iterate_change_tolerance(1e-12);
         let solver = match setting {
             Some(enabled) => solver.with_parallel(enabled),
             None => solver,
@@ -542,7 +542,7 @@ fn check_cost_floor<P>(
         TrustRegionReflective::new()
             .with_absolute_scaled_gradient_tolerance(gradient_tolerance)
             .with_relative_cost_change_tolerance(change_tolerance)
-            .with_relative_step_tolerance(change_tolerance),
+            .with_relative_iterate_change_tolerance(change_tolerance),
         vec![0.0, 1.0],
     )
     .max_iter(200)

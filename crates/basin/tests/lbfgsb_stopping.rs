@@ -131,7 +131,7 @@ macro_rules! stopping_backend {
 
                 let result = Executor::from_start(
                     Quadratic::new(),
-                    Lbfgs::new().with_absolute_gradient_tolerance(None),
+                    Lbfgs::new().with_absolute_gradient_l2_tolerance(None),
                     start,
                 )
                 .max_iter(2)
@@ -158,7 +158,7 @@ macro_rules! stopping_backend {
                 problem.cost = Some(Float::NAN);
                 let result = Executor::from_start(
                     problem,
-                    Lbfgs::new().with_absolute_gradient_tolerance(0.0),
+                    Lbfgs::new().with_absolute_gradient_l2_tolerance(0.0),
                     ($make)(vec![0.]),
                 )
                 .run()
@@ -506,7 +506,7 @@ fn zero_disabling_and_configured_setter_order_preserve_the_native_setting() {
         Executor::new(
             RoundedLinear::new(1e20, 1.),
             Lbfgsb::with_line_search(Constant::new(0.1))
-                .with_relative_step_tolerance::<Vec<f64>, f64>(None)
+                .with_relative_iterate_change_tolerance::<Vec<f64>, f64>(None)
                 .with_absolute_projected_gradient_tolerance(None)
                 .with_relative_cost_reduction_tolerance(0.)
                 .unbounded()

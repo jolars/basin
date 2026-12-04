@@ -18,7 +18,7 @@ use crate::core::termination::Termination;
 /// faster and enables a natural stopping test. It runs on
 /// [`FirstOrderState`], which carries the scalar `f'(x)` and *does* impl
 /// [`GradientState`](crate::core::state::GradientState), so
-/// [`with_absolute_gradient_tolerance`](crate::BrentDerivative::with_absolute_gradient_tolerance) ("stop
+/// [`with_absolute_gradient_l2_tolerance`](crate::BrentDerivative::with_absolute_gradient_l2_tolerance) ("stop
 /// when `|f'(x)| ≤ tol`") works here, unlike on the derivative-free
 /// [`Brent`](crate::solver::Brent)/[`GoldenSection`](crate::solver::GoldenSection).
 ///
@@ -516,7 +516,7 @@ mod tests {
         // gradient criterion is what fires.
         let r = Executor::new(
             Cubic { lo: 0.0, hi: 2.0 },
-            (BrentDerivative::new()).with_absolute_gradient_tolerance(1e-4),
+            (BrentDerivative::new()).with_absolute_gradient_l2_tolerance(1e-4),
             FirstOrderState::new(0.5),
         )
         .max_iter(200)

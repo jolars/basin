@@ -33,7 +33,7 @@ fn main() {
         ));
     let problem = Constrained::new(Quadratic, constraints);
     let inner = GradientDescent::with_line_search(Backtracking::new())
-        .with_absolute_gradient_tolerance(1e-8);
+        .with_absolute_gradient_l2_tolerance(1e-8);
     let solver = AugmentedLagrangianMethod::with_inner_solver(inner);
     let result = Executor::from_start(problem, solver, vec![0.0, 0.0])
         .max_iter(50)

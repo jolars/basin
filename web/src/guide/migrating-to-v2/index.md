@@ -9,6 +9,9 @@ The [API reference](https://docs.rs/basin/latest/basin/) documents full signatur
 and settings. If you have saved runs, read [checkpoint files](#checkpoint-files)
 before upgrading.
 
+For the names used in Basin 4.0, see the
+[tolerance setter migration](../migrating-to-v4/#tolerance-setter-names).
+
 <h2 id="backend-features">Update your dependency features</h2>
 
 <span id="test-problems"></span>

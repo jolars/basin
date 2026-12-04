@@ -28,7 +28,7 @@ fn active_constraint_converges_to_projection() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -60,7 +60,7 @@ fn inactive_constraint_recovers_unconstrained_minimum() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -87,7 +87,7 @@ fn infeasible_start_runs_phase_one_then_converges() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -113,7 +113,7 @@ fn eval_counts_are_recorded() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -146,7 +146,7 @@ fn two_constraints_both_active() {
         problem,
         BarrierMethod::with_inner_solver(
             GradientDescent::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )
@@ -177,7 +177,7 @@ fn bfgs_inner_converges_to_projection() {
         problem,
         BarrierMethod::with_inner_solver(
             Bfgs::with_line_search(Backtracking::new())
-                .with_absolute_gradient_tolerance(1e-8),
+                .with_absolute_gradient_l2_tolerance(1e-8),
         ),
         PointState::new(initial),
     )

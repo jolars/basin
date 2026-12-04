@@ -128,7 +128,7 @@ fn exact_search_produces_conjugate_directions_and_n_step_convergence() {
         .with_update(update);
         let result = Executor::from_start(
             quadratic(),
-            solver.with_absolute_gradient_tolerance(1e-12),
+            solver.with_absolute_gradient_l2_tolerance(1e-12),
             vec![2.0, -1.0],
         )
         .max_iter(10)
@@ -157,7 +157,7 @@ fn recorded_steps(
         failures,
         update: CgUpdate::HagerZhang,
     })
-    .with_absolute_gradient_tolerance(None::<f64>)
+    .with_absolute_gradient_l2_tolerance(None::<f64>)
     .with_eta(0.01)
     .with_restart_interval(interval);
     let result = Executor::from_start(quadratic(), solver, vec![2.0, -1.0])
@@ -240,7 +240,7 @@ fn pr_steps(
         failures,
         update: CgUpdate::PolakRibierePlus,
     })
-    .with_absolute_gradient_tolerance(None::<f64>)
+    .with_absolute_gradient_l2_tolerance(None::<f64>)
     .with_update(CgUpdate::PolakRibierePlus)
     .with_restart_interval(interval);
     let result = Executor::from_start(quadratic(), solver, vec![2.0, -1.0])
@@ -626,7 +626,7 @@ fn solutions_agree_with_cg_descent_c_1_2() {
         assert!(reference_gradient < 1e-8);
         let result = Executor::from_start(
             objective(),
-            NonlinearCg::new().with_absolute_gradient_tolerance(1e-7),
+            NonlinearCg::new().with_absolute_gradient_l2_tolerance(1e-7),
             start,
         )
         .max_iter(10_000)

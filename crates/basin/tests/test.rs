@@ -83,7 +83,7 @@ fn barrier_method_tour() {
     // 3. Wrap it in the barrier method. The builder calls below are all
     //    defaults, shown explicitly for the tour.
     let solver = BarrierMethod::with_inner_solver(
-        inner.with_absolute_gradient_tolerance(1e-8),
+        inner.with_absolute_gradient_l2_tolerance(1e-8),
     )
     .mu0(1.0) // initial barrier weight μ
     .with_reduction(10.0) // μ ← μ / 10 each outer iteration

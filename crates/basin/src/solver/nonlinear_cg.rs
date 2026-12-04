@@ -160,7 +160,7 @@ pub enum CgUpdate {
 /// }
 /// let result = Executor::from_start(
 ///     Sphere,
-///     NonlinearCg::new().with_absolute_gradient_tolerance(1e-8),
+///     NonlinearCg::new().with_absolute_gradient_l2_tolerance(1e-8),
 ///     vec![2.0, -1.0],
 /// ).max_iter(100).run().unwrap();
 /// assert!(result.current_record().unwrap().cost.unwrap() < 1e-12);
@@ -218,7 +218,7 @@ impl<L, V, F: Scalar> NonlinearCg<L, V, F> {
     /// use basin::{CgUpdate, NonlinearCg};
     /// let solver = NonlinearCg::<_, Vec<f64>>::new()
     ///     .with_update(CgUpdate::PolakRibierePlus)
-    ///     .with_absolute_gradient_tolerance(1e-8);
+    ///     .with_absolute_gradient_l2_tolerance(1e-8);
     /// ```
     pub fn with_update(mut self, update: CgUpdate) -> Self {
         if self.update != update {

@@ -140,7 +140,7 @@ where
             kind: Kind::Quadratic,
         },
         NonlinearCg::with_line_search(Constant(num(0.1)))
-            .with_absolute_gradient_tolerance(default_tolerance),
+            .with_absolute_gradient_l2_tolerance(default_tolerance),
         start,
     )
     .max_iter(1)
@@ -162,7 +162,7 @@ where
                 Objective { make, kind },
                 NonlinearCg::new()
                     .with_update(update)
-                    .with_absolute_gradient_tolerance(tolerance),
+                    .with_absolute_gradient_l2_tolerance(tolerance),
                 FirstOrderState::new(make(&start)),
             )
             .require_evaluated_state()

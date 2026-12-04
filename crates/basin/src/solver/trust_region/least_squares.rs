@@ -85,7 +85,7 @@ impl<Sub, F: Scalar, R, M>
     /// }
     ///
     /// let solver = TrustRegion::least_squares_with(Dogleg)
-    ///     .with_absolute_gradient_tolerance(1e-8);
+    ///     .with_absolute_gradient_l2_tolerance(1e-8);
     /// let result = Executor::from_start(Fit, solver, vec![0.0])
     ///     .max_iter(20)
     ///     .run()

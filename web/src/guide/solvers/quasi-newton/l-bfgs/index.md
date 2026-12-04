@@ -78,7 +78,7 @@ L-BFGS checks the gradient infinity norm before each line search, including at
 the starting point. The default threshold is `1e-8` for `f64` and `1e-6` for
 `f32`. Use `with_absolute_gradient_infinity_tolerance` to change the threshold
 or pass `None` to disable the check. The example above uses
-`with_absolute_gradient_tolerance` to select an explicit Euclidean tolerance.
+`with_absolute_gradient_l2_tolerance` to select an explicit Euclidean tolerance.
 
 The cutoff is absolute. Choose a tolerance that suits the scale of the
 objective and parameters, the floating-point precision, and the accuracy of

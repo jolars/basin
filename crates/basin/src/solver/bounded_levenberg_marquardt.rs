@@ -129,7 +129,7 @@ use super::least_squares_diagnostics::{
 /// Distance-to-bound scaling does not make this absolute threshold invariant
 /// to residual or parameter units. Tune it for the problem's scale, and use
 /// [`with_relative_cost_change_tolerance`](Self::with_relative_cost_change_tolerance)
-/// or [`with_relative_step_tolerance`](Self::with_relative_step_tolerance)
+/// or [`with_relative_iterate_change_tolerance`](Self::with_relative_iterate_change_tolerance)
 /// when additional observed checks are appropriate. These checks do not
 /// replace the gradient test or establish stationarity when progress stalls.
 /// Non-finite damping or trial-model predictions stop with a numerical failure

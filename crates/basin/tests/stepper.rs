@@ -116,7 +116,7 @@ fn stepper_honors_gradient_tolerance() {
     let problem = Rosenbrock::<Vec<f64>>::default();
     let stepper = Executor::new(
         problem,
-        (GradientDescent::new(0.001)).with_absolute_gradient_tolerance(1e-6),
+        (GradientDescent::new(0.001)).with_absolute_gradient_l2_tolerance(1e-6),
         FirstOrderState::new(vec![1.0, 1.0]), // already at the optimum
     )
     .max_iter(100)

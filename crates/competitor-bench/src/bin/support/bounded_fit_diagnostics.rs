@@ -35,7 +35,7 @@ impl Fit<'_> {
             Library::Lm => {
                 let solver = LevenbergMarquardt::new()
                     .with_initial_step_bound(STEP_FACTOR)
-                    .with_absolute_gradient_tolerance(None)
+                    .with_absolute_gradient_infinity_tolerance(None)
                     .with_gradient_orthogonality_tolerance(TOL)
                     .with_relative_model_reduction_tolerance(TOL)
                     .with_relative_trust_radius_tolerance(TOL)
@@ -48,7 +48,7 @@ impl Fit<'_> {
                     .with_absolute_scaled_gradient_tolerance(TOL)
                     .with_trial_diagnostics(true)
                     .with_relative_cost_change_tolerance(TOL)
-                    .with_relative_step_tolerance(TOL);
+                    .with_relative_iterate_change_tolerance(TOL);
                 let run = self.basin(
                     solver,
                     &calls,
@@ -62,7 +62,7 @@ impl Fit<'_> {
                     .with_absolute_scaled_gradient_tolerance(TOL)
                     .with_trial_diagnostics(true)
                     .with_relative_cost_change_tolerance(TOL)
-                    .with_relative_step_tolerance(TOL);
+                    .with_relative_iterate_change_tolerance(TOL);
                 let run = self.basin(solver, &calls, iterations, false);
                 Outcome::basin(&run, run.solver.solver(), &calls)
             }

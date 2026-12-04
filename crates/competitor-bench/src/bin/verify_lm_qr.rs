@@ -182,31 +182,32 @@ fn compare(
                     let mut solver = LevenbergMarquardt::new()
                         .with_damping(LmDamping::Nielsen)
                         .with_no_progress_check(numerical_no_progress)
-                        .with_absolute_gradient_tolerance(0.)
+                        .with_absolute_gradient_infinity_tolerance(0.)
                         .with_gradient_orthogonality_tolerance(1e-12)
                         .with_relative_model_reduction_tolerance(1e-12)
-                        .with_relative_step_tolerance(1e-12);
+                        .with_relative_trial_step_tolerance(1e-12);
                     if kind.starts_with("trust-") {
                         solver = solver.with_damping(LmDamping::TrustRegion);
                     }
                     if profile == "gradient-only" {
                         solver = solver
                             .with_relative_model_reduction_tolerance(None)
-                            .with_relative_step_tolerance(None);
+                            .with_relative_trial_step_tolerance(None);
                     } else if profile == "radius-only" {
                         solver = solver
                             .with_relative_model_reduction_tolerance(None)
-                            .with_relative_step_tolerance(None)
+                            .with_relative_trial_step_tolerance(None)
                             .with_relative_trust_radius_tolerance(1e-12);
                     } else if profile == "model-only" {
-                        solver = solver.with_relative_step_tolerance(None);
+                        solver =
+                            solver.with_relative_trial_step_tolerance(None);
                     } else if profile == "step-only" {
                         solver = solver
                             .with_relative_model_reduction_tolerance(None);
                     } else if profile == "exact-progress" {
                         solver = solver
                             .with_relative_model_reduction_tolerance(0.)
-                            .with_relative_step_tolerance(0.);
+                            .with_relative_trial_step_tolerance(0.);
                     }
                     let state = PointState::new(
                         BasinVector::from_column_slice(x.as_slice()),
