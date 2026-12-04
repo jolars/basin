@@ -8,12 +8,51 @@
 
 use super::{Scalar, norm_l2};
 
+mod qr;
+
 pub(crate) fn norm<F: Scalar>(values: &[F]) -> F {
     values.iter().fold(F::zero(), |s, &x| s.hypot(x))
 }
 
 // Backends receive a finite, globally scaled matrix in row-major order.
 pub type ThinSvdKernel<F> = fn(usize, usize, &[F]) -> Option<DenseSvd<F>>;
+
+fn pack_columns<F: Scalar>(a: &[F], cols: usize) -> Vec<F> {
+    let mut columns = Vec::with_capacity(a.len());
+    for j in 0..cols {
+        columns.extend(a.chunks_exact(cols).map(|row| row[j]));
+    }
+    columns
+}
+
+fn scaled_column_norm<F: Scalar>(column: &[F]) -> F {
+    // The matrix is globally scaled. Fall back to a safe norm when squaring
+    // the entries could cause undue underflow or the sum overflowed.
+    let squared: F = column.iter().map(|&x| x * x).sum();
+    if squared >= F::min_positive_value() / F::epsilon() && squared.is_finite()
+    {
+        squared.sqrt()
+    } else {
+        norm_l2(column.iter().copied())
+    }
+}
+
+fn scale_matrix<F: Scalar>(a: &mut [F]) -> Option<F> {
+    if a.iter().any(|x| !x.is_finite()) {
+        return None;
+    }
+    let scale = a.iter().fold(F::zero(), |s, x| s.max(x.abs()));
+    if scale > F::zero() {
+        for x in a {
+            *x = *x / scale;
+        }
+    }
+    Some(scale)
+}
+
+fn default_rank_cutoff<F: Scalar>(rows: usize) -> F {
+    F::epsilon() * F::from_usize(rows).unwrap()
+}
 
 fn column_pair<F>(
     columns: &mut [F],
@@ -41,60 +80,94 @@ pub struct DenseSvd<F> {
     rows: usize,
 }
 
-impl<F: Scalar> DenseSvd<F> {
-    /// Input and factors use row-major storage.
+pub(crate) struct TrustRegionSubproblem<F> {
+    svd: DenseSvd<F>,
+    rhs: Vec<F>,
+    rank_cutoff: F,
+}
+
+impl<F: Scalar> TrustRegionSubproblem<F> {
+    /// Factor the row-major model, keeping the right-hand side in the same
+    /// basis as the left singular vectors.
     pub(crate) fn factor(
-        rows: usize,
-        cols: usize,
         mut a: Vec<F>,
+        cols: usize,
+        rhs: Vec<F>,
         native: Option<ThinSvdKernel<F>>,
+        rank_tolerance: Option<F>,
     ) -> Option<Self> {
+        let rows = rhs.len();
         assert!(rows >= cols && cols > 0);
         assert_eq!(a.len(), rows * cols);
-        if a.iter().any(|x| !x.is_finite()) {
-            return None;
-        }
-        let scale = a.iter().fold(F::zero(), |s, x| s.max(x.abs()));
-        let factored = if scale > F::zero() {
-            for x in &mut a {
-                *x = *x / scale;
-            }
+        let rank_cutoff =
+            rank_tolerance.unwrap_or_else(|| default_rank_cutoff(rows));
+        let scale = scale_matrix(&mut a)?;
+        let native_svd = if scale > F::zero() {
             native.and_then(|factor| factor(rows, cols, &a))
         } else {
             None
         };
-        let mut svd = factored.or_else(|| Self::jacobi(rows, cols, a))?;
-        for value in &mut svd.singular {
+        if native_svd.is_none()
+            && scale > F::zero()
+            && qr::should_compress(rows, cols)
+        {
+            let guard = F::epsilon().sqrt().max(rank_cutoff);
+            if let Some((svd, rhs)) = qr::factor(&a, cols, &rhs, scale, guard) {
+                return Some(Self {
+                    svd,
+                    rhs,
+                    rank_cutoff,
+                });
+            }
+        }
+        let svd = native_svd
+            .or_else(|| DenseSvd::jacobi(rows, cols, a, rows))?
+            .rescale(scale)?;
+        Some(Self {
+            svd,
+            rhs,
+            rank_cutoff,
+        })
+    }
+
+    pub(crate) fn trust_step(
+        &self,
+        radius: F,
+        max_iter: usize,
+    ) -> Option<Vec<F>> {
+        self.svd
+            .trust_step(&self.rhs, radius, Some(self.rank_cutoff), max_iter)
+    }
+}
+
+impl<F: Scalar> DenseSvd<F> {
+    fn rescale(mut self, scale: F) -> Option<Self> {
+        for value in &mut self.singular {
             *value = *value * scale;
             if !value.is_finite() {
                 return None;
             }
         }
-        Some(svd)
+        Some(self)
     }
 
-    fn jacobi(rows: usize, cols: usize, mut a: Vec<F>) -> Option<Self> {
+    fn jacobi(
+        rows: usize,
+        cols: usize,
+        mut a: Vec<F>,
+        tolerance_rows: usize,
+    ) -> Option<Self> {
         // A sweep accesses two whole columns at a time. Pack the workspace
         // by column and reuse the input buffer for the row-major left factor.
-        let mut columns = Vec::with_capacity(a.len());
-        for j in 0..cols {
-            columns.extend(a.chunks_exact(cols).map(|row| row[j]));
-        }
+        let mut columns = pack_columns(&a, cols);
         // Preserve the arithmetic on tiny models, where rounding can change
         // the TRF stopping decision near a fit at single precision.
         let small_model = cols <= 3;
-        let min_squared_norm = F::min_positive_value() / F::epsilon();
         let column_norm = |column: &[F]| {
             if small_model {
-                return norm(column);
-            }
-            // The input is globally scaled. Accumulate squares directly
-            // unless underflow could affect the norm or the sum overflowed.
-            let squared: F = column.iter().map(|&x| x * x).sum();
-            if squared >= min_squared_norm && squared.is_finite() {
-                squared.sqrt()
+                norm(column)
             } else {
-                norm_l2(column.iter().copied())
+                scaled_column_norm(column)
             }
         };
         let mut column_norms: Vec<F> =
@@ -103,7 +176,7 @@ impl<F: Scalar> DenseSvd<F> {
         for i in 0..cols {
             v[i * cols + i] = F::one();
         }
-        let tol = F::epsilon() * F::from_usize(rows).unwrap().sqrt();
+        let tol = F::epsilon() * F::from_usize(tolerance_rows).unwrap().sqrt();
         let mut converged = false;
         for _ in 0..100 {
             let mut changed = false;
@@ -231,7 +304,7 @@ impl<F: Scalar> DenseSvd<F> {
             return Some(vec![F::zero(); n]);
         }
         let cutoff = rank_tolerance
-            .unwrap_or(F::epsilon() * F::from_usize(self.rows.max(n)).unwrap());
+            .unwrap_or_else(|| default_rank_cutoff(self.rows.max(n)));
         let mut s = vec![F::zero(); n];
         let mut coeff = vec![F::zero(); n];
         let mut z = vec![F::zero(); n];
@@ -330,8 +403,13 @@ impl<F: Scalar> DenseSvd<F> {
 mod tests {
     use super::*;
 
-    fn factor(rows: usize, cols: usize, a: Vec<f64>) -> Option<DenseSvd<f64>> {
-        DenseSvd::factor(rows, cols, a, None)
+    pub(super) fn factor<F: Scalar>(
+        rows: usize,
+        cols: usize,
+        mut a: Vec<F>,
+    ) -> Option<DenseSvd<F>> {
+        let scale = scale_matrix(&mut a)?;
+        DenseSvd::jacobi(rows, cols, a, rows)?.rescale(scale)
     }
 
     #[test]
@@ -417,7 +495,7 @@ mod tests {
             matrix[5] = tiny;
             matrix[6] = tiny;
             matrix[10] = tiny;
-            let svd = DenseSvd::factor(4, 4, matrix, None).unwrap();
+            let svd = factor(4, 4, matrix).unwrap();
             let mut singular = svd.singular;
             singular.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
@@ -445,8 +523,7 @@ mod tests {
             matrix[0] = one;
             matrix[5] = tiny;
             matrix[6] = tiny;
-            let mut singular =
-                DenseSvd::factor(4, 4, matrix, None).unwrap().singular;
+            let mut singular = factor(4, 4, matrix).unwrap().singular;
             singular.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
             assert_eq!(singular[0], zero);
@@ -465,13 +542,13 @@ mod tests {
 
     #[test]
     fn rank_deficient_minimum_norm_and_boundary_kkt() {
-        let svd = factor(2, 2, vec![1.0, 1.0, 2.0, 2.0]).unwrap();
+        let svd = factor(2, 2, vec![1.0_f64, 1.0, 2.0, 2.0]).unwrap();
         let p = svd.trust_step(&[-1.0, -2.0], 10.0, None, 50).unwrap();
         assert!((p[0] - 0.5).abs() < 1e-14 && (p[1] - 0.5).abs() < 1e-14);
         let p = svd.trust_step(&[-1.0, -2.0], 0.1, None, 50).unwrap();
         assert!((norm(&p) - 0.1).abs() < 1e-14);
         assert!((p[0] - p[1]).abs() < 1e-14);
-        let svd = factor(2, 2, vec![1.0, 0.0, 0.0, 3.0]).unwrap();
+        let svd = factor(2, 2, vec![1.0_f64, 0.0, 0.0, 3.0]).unwrap();
         let p = svd.trust_step(&[1.0, 1.0], 0.2, None, 50).unwrap();
         let alpha = (-1.0 - p[0]) / p[0];
         assert!(alpha > 0.0);
@@ -507,7 +584,7 @@ mod tests {
 
     #[test]
     fn large_secular_roots_reach_the_boundary() {
-        let svd = factor(1, 1, vec![1.0]).unwrap();
+        let svd = factor(1, 1, vec![1.0_f64]).unwrap();
         for (rhs, radius) in [(-1e100, 1.0), (-1.0, 1e-100)] {
             let p = svd.trust_step(&[rhs], radius, None, 50).unwrap();
             assert!((p[0] / radius - 1.0).abs() < 1e-14);

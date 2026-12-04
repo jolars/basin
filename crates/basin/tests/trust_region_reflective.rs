@@ -301,6 +301,51 @@ fn rank_deficient_and_underdetermined() {
 }
 
 #[test]
+fn tall_bounded_model_handles_active_and_fixed_coordinates() {
+    let (rows, cols) = (128, 13);
+    let basis = |i: usize, j: usize| {
+        if (i & j).count_ones().is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        }
+    };
+    let a: Vec<_> = (0..rows * cols)
+        .map(|k| {
+            let (i, j) = (k / cols, k % cols);
+            basis(i, j) + if j >= 2 { 0.125 * basis(i, j - 1) } else { 0.0 }
+        })
+        .collect();
+    let truth: Vec<_> = (0..cols).map(|j| 2.0 - j as f64 / 4.0).collect();
+    let b: Vec<_> = a
+        .chunks_exact(cols)
+        .map(|row| row.iter().zip(&truth).map(|(x, y)| x * y).sum())
+        .collect();
+    let mut lower = vec![f64::NEG_INFINITY; cols];
+    let mut upper = vec![f64::INFINITY; cols];
+    upper[0] = 1.0;
+    lower[cols - 1] = truth[cols - 1];
+    upper[cols - 1] = truth[cols - 1];
+    let model = Model::linear(&a, &b, &lower, &upper);
+    let fit = Executor::from_start(
+        &model,
+        TrustRegionReflective::new(),
+        vec![-0.5; cols],
+    )
+    .max_iter(100)
+    .run()
+    .unwrap();
+    assert_eq!(fit.report.code(), TerminationCode::SolverConverged);
+    assert!((fit.param()[0] - 1.0).abs() < 1e-8);
+    for (&x, &want) in fit.param()[1..].iter().zip(&truth[1..]) {
+        assert!((x - want).abs() < 1e-8, "{x} != {want}");
+    }
+    let residual = model.residual(fit.param()).unwrap();
+    let rss = residual.iter().map(|r| r * r).sum::<f64>();
+    assert!((rss - rows as f64).abs() < 1e-7);
+}
+
+#[test]
 fn bounded_rosenbrock() {
     let result = Executor::from_start(
         Model::rosenbrock(),

@@ -34,11 +34,12 @@ not ensure a global minimum.
 ## How it works
 
 The solver scales free coordinates by their distance to the relevant bound and
-adds a nonnegative curvature correction to the linear residual model. It
-factors the augmented model directly with a thin SVD and omits singular
-directions below the rank cutoff. The minimum-norm Gauss–Newton step is used
-when it fits inside the radius. Otherwise, a safeguarded secular solve limits
-its length.
+adds a nonnegative curvature correction to the linear residual model. It uses
+a thin SVD and omits singular directions below the rank cutoff. The portable
+path first tries QR to reduce tall models to a smaller SVD, with direct SVD
+as a fallback. The solver takes the minimum-norm Gauss–Newton step when it
+fits inside the radius. Otherwise, a safeguarded secular solve limits its
+length.
 
 When a proposed step meets a bound, the solver compares a truncated step, a
 first-boundary reflection, and a scaled-gradient step. It accepts finite
@@ -111,10 +112,10 @@ Native arrays use `[F; N]` parameters and `[F; M]` residuals with an analytic
 `[[F; N]; M]` Jacobian or one built by `FiniteDiff::with_array_jacobian::<M>()`.
 Both `f32` and `f64` work without optional backend features.
 
-All backends share the internal dense SVD kernel through entry access. Sparse
-Jacobians are unsupported. Use `Executor::run_with_solver` to retain the solver
-and inspect native convergence diagnostics, including whether an all-fixed
-problem caused termination.
+The solver uses a backend's thin SVD where available and a portable
+factorization otherwise. Sparse Jacobians are unsupported. Use
+`Executor::run_with_solver` to retain the solver and inspect native convergence
+diagnostics, including whether an all-fixed problem caused termination.
 
 Reference comparisons use [SciPy 1.16.2's dense
 TRF](https://github.com/scipy/scipy/blob/v1.16.2/scipy/optimize/_lsq/trf.py).

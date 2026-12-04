@@ -574,22 +574,21 @@ epsilon:
     used by `ndarray` and `ndarray-blas`.
   - [x] **faer.** Benchmarked `Mat::thin_svd` and enabled it for augmented
     models with at least four free coordinates.
-- [ ] **Benchmark QR compression for tall dense TRF models.** Apply Householder
-  QR to the augmented Jacobian and apply the reflectors to the right-hand
-  side. Run the portable Jacobi SVD on the square factor `R` and compute the
-  rank cutoff from the original augmented dimensions. Compare full-solve
-  times, fit quality, and evaluation counts against direct Jacobi on
-  `512 × 32`, `1024 × 64`, and nearly square cases. Include rank-deficient
-  fits in `f32` and `f64`.
+- [x] **Benchmark QR compression for tall dense TRF models.** The portable
+  path tries Householder QR when the augmented matrix has at least 12
+  columns and four rows per column. It applies the reflectors to the
+  residual, factors the triangular matrix with Jacobi SVD, and bases the
+  rank cutoff on the original dimensions. Full-solve comparisons covered
+  tall, nearly square, and rank-deficient fits in both scalar precisions.
 - [ ] **Benchmark parallel Jacobi sweeps for dense TRF.** After evaluating QR
   compression, test round-robin sweeps that rotate disjoint column pairs
   concurrently under the existing native `parallel` feature. Check
   convergence and fit quality against the optimized serial path. Use
   full-solve timings to find the matrix sizes where threading pays off.
-- [ ] **Evaluate MossA's reflective least-squares optimizations.** Benchmark QR
-  compression for tall Jacobians and the other vendored optimizations
-  against stock Basin. Use the measured mixture and velocity calibration
-  fixtures to check runtime, fit quality, and the direct SVD fallback.
+- [x] **Evaluate MossA's reflective least-squares optimizations.** The measured
+  mixtures favored QR compression. The velocity-calibration and mixed
+  ordinary/distribution fits informed the cutoff for the direct path.
+  Reusing the gradient buffer changed fit times by at most about 0.5%.
 - [x] **Expand Moré–Thuente trials that round to the starting point.** The line
   search grows the initial step within both step bounds and skips callbacks
   for trials that leave the parameter unchanged. BFGS now reaches the `1e-8`

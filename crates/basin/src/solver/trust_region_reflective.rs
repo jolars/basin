@@ -15,7 +15,7 @@ use crate::core::convergence::{
 };
 use crate::core::inner::InitialState;
 use crate::core::least_squares::evaluation::{BoundedEvaluation, NllsStep};
-use crate::core::math::dense_svd::{DenseSvd, norm};
+use crate::core::math::dense_svd::{TrustRegionSubproblem, norm};
 use crate::core::math::{MatrixIndex, Scalar, VectorIndex, VectorLen};
 use crate::core::problem::{Jacobian, Problem, Residual};
 use crate::core::solver::Solver;
@@ -45,15 +45,19 @@ use step::{Model, interior, number, update_radius};
 /// `min_h g_hᵀh + ½‖J diag(d) h‖² + ½∑ c[i] h[i]²`, `‖h‖ ≤ radius`,
 /// where `g_h = d ⊙ g` and the original step is `d ⊙ h`.
 ///
-/// A thin SVD factors `[J diag(d); diag(sqrt(c))]` directly. Faer matrices
-/// with at least four free coordinates use faer's thin SVD. Nalgebra matrices
-/// with at least six free coordinates use nalgebra's pure-Rust thin SVD.
+/// A thin SVD solves the augmented model `[J diag(d); diag(sqrt(c))]`.
+/// Faer matrices with at least four free coordinates use faer's thin SVD.
+/// Nalgebra matrices with at least six free coordinates use nalgebra's
+/// pure-Rust thin SVD.
 /// With the corresponding `nalgebra_v0_XX-lapack` feature, Basin first tries
 /// LAPACK's economy-size SVD when the augmented matrix has at least 32
 /// columns and at least five rows per column.
-/// The portable one-sided Jacobi SVD handles other models and retries failed
-/// factorizations, with a limit of 100 sweeps. Singular directions below the
-/// relative rank cutoff are omitted.
+/// On the portable path, augmented matrices with at least twelve free columns
+/// and four rows per column first try Householder QR. The reflectors transform
+/// the augmented residual, and a one-sided Jacobi SVD factors the triangular
+/// matrix. Smaller models and failed or nearly rank-deficient reductions use
+/// Jacobi SVD directly, with a limit of 100 sweeps. The default rank cutoff
+/// uses the original augmented dimensions.
 /// The minimum-norm Gauss–Newton step is used when it fits; otherwise a
 /// safeguarded secular solve places the step on the trust-region boundary
 /// (relative radius accuracy `0.01`). The factorization is reused on rejection.
@@ -141,7 +145,7 @@ use step::{Model, interior, number, update_radius};
 /// `Array1<F>`/`Array2<F>`, and faer `Col<F>`/`Mat<F>`, for `f32` and `f64`.
 /// All use [`MatrixIndex`] to read the Jacobian. Faer's thin SVD is available
 /// under each supported faer version feature. The default `Vec` path uses
-/// the portable Jacobi SVD without optional features.
+/// the portable factorization without optional features.
 /// Sparse Jacobians are not supported. Custom dense types can implement
 /// `MatrixIndex`, `VectorIndex`, and `VectorLen`.
 /// Robust objectives additionally require [`ScaleRowsInPlace`] on custom
@@ -786,9 +790,15 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         for i in 0..n {
             augmented[(m + i) * n + i] = model.c[i].sqrt();
         }
-        let Some(svd) =
-            DenseSvd::factor(m + n, n, augmented, M::thin_svd_kernel())
-        else {
+        let mut rhs = work.residual.clone();
+        rhs.resize(m + n, F::zero());
+        let Some(subproblem) = TrustRegionSubproblem::factor(
+            augmented,
+            n,
+            rhs,
+            M::thin_svd_kernel(),
+            self.rank_tolerance,
+        ) else {
             if let Some(trace) = &mut self.trace {
                 let index = trace.event(
                     state.current_record().unwrap().cost.unwrap(),
@@ -808,8 +818,6 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                 crate::SolverStep::new(termination.is_none(), termination)
             });
         };
-        let mut rhs = work.residual.clone();
-        rhs.resize(m + n, F::zero());
         let x: Vec<F> = work
             .free
             .iter()
@@ -818,12 +826,8 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         let theta = number::<F>(0.995).max(F::one() - work.optimality);
         let old_cost = state.current_record().unwrap().cost.unwrap();
         for _ in 0..self.max_inner_attempts {
-            let result = svd.trust_step(
-                &rhs,
-                work.radius,
-                self.rank_tolerance,
-                self.max_subproblem_iterations,
-            );
+            let result = subproblem
+                .trust_step(work.radius, self.max_subproblem_iterations);
             self.trace.as_mut().map(|trace| {
                 let mut row = LeastSquaresObservation::model(old_cost);
                 row.event = "subproblem";
