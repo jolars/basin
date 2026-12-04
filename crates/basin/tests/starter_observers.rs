@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use basin::{
     CostFunction, Executor, FirstOrderState, Gradient, GradientDescent,
-    History, Observe, ObserverMode, Report, State,
+    History, ObservationEvent, Observe, ObserverMode, Report, State,
 };
 
 /// f(x) = ½ ‖x‖²: strictly convex, so GD decreases the cost every step.
@@ -57,7 +57,9 @@ impl<S: State<Float = f64>> Observe<S> for SharedHistory {
 
 #[test]
 fn history_records_full_trajectory_with_monotone_best() {
-    let history = SharedHistory::default();
+    let mut history = History::new();
+    let mut final_iteration = None;
+    let mut checked_iterations = Vec::new();
 
     Executor::new(
         Quadratic,
@@ -65,13 +67,26 @@ fn history_records_full_trajectory_with_monotone_best() {
         FirstOrderState::new(vec![1.0, -2.0, 3.0]),
     )
     .max_iter(6)
-    .into_local()
-    .observe_with(history.clone(), ObserverMode::Always)
+    .into_scoped()
+    .stop_when_solver(|state, _| {
+        checked_iterations.push(state.iter());
+        None
+    })
+    .observe_borrowed(&mut history, ObserverMode::Always)
+    .observe_solver(
+        |state, _, event| {
+            if matches!(event, ObservationEvent::Final(_)) {
+                final_iteration = Some(state.iter());
+            }
+        },
+        ObserverMode::Never,
+    )
     .run()
     .unwrap();
 
-    let history = history.0.borrow();
     let records = history.records();
+    assert_eq!(final_iteration, Some(6));
+    assert_eq!(checked_iterations, [0, 1, 2, 3, 4, 5]);
 
     // init snapshot at iter 0, then one per iteration.
     assert_eq!(records.len(), 1 + 6);

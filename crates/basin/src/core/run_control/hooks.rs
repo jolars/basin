@@ -1,4 +1,5 @@
 use crate::{ApplicationStop, CheckpointSink, ObserveSolver, State};
+use std::marker::PhantomData;
 
 /// Hook storage that permits ownership transfer when the rest of the run is `Send`.
 pub struct SendHooks;
@@ -6,10 +7,16 @@ pub struct SendHooks;
 /// Hook storage that accepts thread-local captures such as `Rc`.
 pub struct LocalHooks;
 
+/// Hook storage for callbacks that borrow data for the lifetime of a run.
+///
+/// Use [`Executor::into_scoped`](crate::Executor::into_scoped) or
+/// [`RunControl::into_scoped`](crate::RunControl::into_scoped) to select it.
+pub struct ScopedHooks<'scope>(PhantomData<&'scope ()>);
+
 /// Selects the callback storage used by an executor and its run controls.
 ///
 /// Use this bound on the hook mode parameter of wrappers that support
-/// both [`SendHooks`] and [`LocalHooks`]. To require thread transfer, bound
+/// [`SendHooks`], [`LocalHooks`], and [`ScopedHooks`]. To require thread transfer, bound
 /// the complete wrapped type by [`Send`].
 pub trait HookMode: sealed::Sealed {
     #[doc(hidden)]
@@ -27,6 +34,7 @@ mod sealed {
     pub trait Sealed {}
     impl Sealed for super::SendHooks {}
     impl Sealed for super::LocalHooks {}
+    impl Sealed for super::ScopedHooks<'_> {}
 }
 
 #[doc(hidden)]
@@ -50,38 +58,40 @@ pub trait StoreSink<S: State, So, T>: HookMode {
 }
 
 macro_rules! storage {
-    ($mode:ty $(, $send:ident)?) => {
-        impl HookMode for $mode {
-            type Stop<S: State> = dyn StopHook<S> $(+ $send)?;
-            type SolverStop<S: State, So> = dyn FnMut(&S, &So) -> Option<ApplicationStop> $(+ $send)?;
-            type Observer<S: State, So> = dyn ObserveSolver<S, So> $(+ $send)?;
-            type Sink<S: State, So> = dyn CheckpointSink<So, S> $(+ $send)?;
+    ($mode:ident $(<$scope:lifetime>)?, $lifetime:lifetime $(, $send:ident)?) => {
+        impl $(<$scope>)? HookMode for $mode $(<$scope>)? {
+            type Stop<S: State> = dyn StopHook<S> + $lifetime $(+ $send)?;
+            type SolverStop<S: State, So> = dyn FnMut(&S, &So) -> Option<ApplicationStop> + $lifetime $(+ $send)?;
+            type Observer<S: State, So> = dyn ObserveSolver<S, So> + $lifetime $(+ $send)?;
+            type Sink<S: State, So> = dyn CheckpointSink<So, S> + $lifetime $(+ $send)?;
         }
 
-        impl<S: State, T: StopHook<S> + 'static $(+ $send)?> StoreStop<S, T> for $mode {
+        impl<$($scope,)? S: State, T: StopHook<S> + $lifetime $(+ $send)?>
+            StoreStop<S, T> for $mode $(<$scope>)?
+        {
             fn store_stop(hook: T) -> Box<Self::Stop<S>> {
                 Box::new(hook)
             }
         }
 
-        impl<S: State, So, T: FnMut(&S, &So) -> Option<ApplicationStop> + 'static $(+ $send)?>
-            StoreSolverStop<S, So, T> for $mode
+        impl<$($scope,)? S: State, So, T: FnMut(&S, &So) -> Option<ApplicationStop> + $lifetime $(+ $send)?>
+            StoreSolverStop<S, So, T> for $mode $(<$scope>)?
         {
             fn store_solver_stop(hook: T) -> Box<Self::SolverStop<S, So>> {
                 Box::new(hook)
             }
         }
 
-        impl<S: State, So, T: ObserveSolver<S, So> + 'static $(+ $send)?>
-            StoreObserver<S, So, T> for $mode
+        impl<$($scope,)? S: State, So, T: ObserveSolver<S, So> + $lifetime $(+ $send)?>
+            StoreObserver<S, So, T> for $mode $(<$scope>)?
         {
             fn store_observer(hook: T) -> Box<Self::Observer<S, So>> {
                 Box::new(hook)
             }
         }
 
-        impl<S: State, So, T: CheckpointSink<So, S> + 'static $(+ $send)?>
-            StoreSink<S, So, T> for $mode
+        impl<$($scope,)? S: State, So, T: CheckpointSink<So, S> + $lifetime $(+ $send)?>
+            StoreSink<S, So, T> for $mode $(<$scope>)?
         {
             fn store_sink(hook: T) -> Box<Self::Sink<S, So>> {
                 Box::new(hook)
@@ -90,8 +100,9 @@ macro_rules! storage {
     };
 }
 
-storage!(SendHooks, Send);
-storage!(LocalHooks);
+storage!(SendHooks, 'static, Send);
+storage!(LocalHooks, 'static);
+storage!(ScopedHooks<'scope>, 'scope);
 
 #[doc(hidden)]
 pub trait StopHook<S> {

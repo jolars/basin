@@ -21,8 +21,9 @@
 //!    2. Execution controls check iteration, evaluation budgets, elapsed time,
 //!       target cost, improvement stall, and acceptance stall, followed by
 //!       state-based application hooks in registration order. See [`RunControl`].
-//!    3. Hooks registered with [`Executor::stop_when_solver`] check the published
-//!       state and solver in registration order.
+//!    3. Solver-aware application hooks check the published state and solver.
+//!       Register them with [`Executor::stop_when_solver`] or pass one to
+//!       [`run_loop_with_solver_stop`].
 //!    4. [`Solver::check_convergence`] evaluates solver-owned convergence.
 //!       The first stop ends the run.
 //! 3. If nothing fired, [`Solver::next_iter`] returns a [`SolverStep`]. The
@@ -56,8 +57,8 @@ use crate::core::observer::{
 };
 use crate::core::problem::{EvalCounts, Problem};
 use crate::core::run_control::{
-    HookMode, LocalHooks, RunControl, SendHooks, StopCallback, StoreObserver,
-    StoreSink, StoreSolverStop, StoreStop,
+    HookMode, LocalHooks, RunControl, ScopedHooks, SendHooks, StopCallback,
+    StoreObserver, StoreSink, StoreSolverStop, StoreStop,
 };
 use crate::core::solver::{Solver, SolverInit};
 use crate::core::state::{CountsMirror, State};
@@ -853,6 +854,28 @@ where
     run_segment_with_control(problem, state, solver, control, false)
 }
 
+/// Run a borrowed solver with a read-only application stop that sees the
+/// published state and solver.
+///
+/// The callback can borrow local data. It runs after [`RunControl`] checks and
+/// before solver convergence, starting at the boundary after initialization.
+/// Returning an [`ApplicationStop`] ends the run at that boundary. Read solver
+/// diagnostics through getters and keep comparison history in the callback.
+/// See [`run_loop_with_control`] for counting and initialization semantics.
+pub fn run_loop_with_solver_stop<P, S, So>(
+    problem: &mut Problem<P>,
+    state: S,
+    solver: &mut So,
+    control: &mut RunControl<S, impl HookMode>,
+    stop: impl FnMut(&S, &So) -> Option<ApplicationStop>,
+) -> Result<OptimizationResult<S>, So::Error>
+where
+    S: State + CountsMirror,
+    So: Solver<P, S>,
+{
+    run_segment(problem, state, solver, control, false, stop, |_| ())
+}
+
 /// Run a borrowed solver with opt-in recognition of callback stop errors.
 ///
 /// See [`Executor::run_with_callback_stop`] for how to reserve work, classify
@@ -873,9 +896,15 @@ where
 {
     let baseline = *problem.counts();
     let mut snapshot = None;
-    match run_segment(problem, state, solver, control, false, |state| {
-        snapshot = Some((state.iter(), capture(state)));
-    }) {
+    match run_segment(
+        problem,
+        state,
+        solver,
+        control,
+        false,
+        |_, _| None,
+        |state| snapshot = Some((state.iter(), capture(state))),
+    ) {
         Ok(result) => Ok(CallbackStopOutcome::Finished(result)),
         Err(error) => classify_callback_stop(
             error,
@@ -899,7 +928,15 @@ where
     S: State + CountsMirror,
     So: Solver<P, S>,
 {
-    run_segment(problem, state, solver, control, initialized, |_| ())
+    run_segment(
+        problem,
+        state,
+        solver,
+        control,
+        initialized,
+        |_, _| None,
+        |_| (),
+    )
 }
 
 fn run_segment<P, S, So>(
@@ -908,6 +945,7 @@ fn run_segment<P, S, So>(
     solver: &mut So,
     control: &mut RunControl<S, impl HookMode>,
     initialized: bool,
+    mut solver_stop: impl FnMut(&S, &So) -> Option<ApplicationStop>,
     mut before_step: impl FnMut(&S),
 ) -> Result<OptimizationResult<S>, So::Error>
 where
@@ -943,7 +981,7 @@ where
                 &state,
                 solver,
                 control,
-                |_, _| None,
+                &mut solver_stop,
             ) {
                 break report;
             }
@@ -1107,6 +1145,42 @@ where
     ///
     /// Preserves settings and hooks already registered.
     pub fn into_local(self) -> Executor<P, S, So, LocalHooks> {
+        self.map_hooks(
+            RunControl::into_local,
+            |hook| hook,
+            |hook| hook,
+            |hook| hook,
+        )
+    }
+
+    /// Allow hooks that borrow local data for this run.
+    ///
+    /// Preserves settings and hooks already registered. Borrowed hooks remain
+    /// registered until the executor or its [`Stepper`] is consumed or dropped.
+    pub fn into_scoped<'scope>(
+        self,
+    ) -> Executor<P, S, So, ScopedHooks<'scope>> {
+        self.map_hooks(
+            RunControl::into_scoped,
+            |hook| hook,
+            |hook| hook,
+            |hook| hook,
+        )
+    }
+
+    fn map_hooks<H: HookMode>(
+        self,
+        convert_control: impl FnOnce(RunControl<S>) -> RunControl<S, H>,
+        convert_stop: impl FnMut(
+            Box<<SendHooks as HookMode>::SolverStop<S, So>>,
+        ) -> Box<H::SolverStop<S, So>>,
+        mut convert_observer: impl FnMut(
+            Box<<SendHooks as HookMode>::Observer<S, So>>,
+        ) -> Box<H::Observer<S, So>>,
+        mut convert_sink: impl FnMut(
+            Box<<SendHooks as HookMode>::Sink<S, So>>,
+        ) -> Box<H::Sink<S, So>>,
+    ) -> Executor<P, S, So, H> {
         let Self {
             problem,
             state,
@@ -1122,30 +1196,49 @@ where
             problem,
             state,
             solver,
-            control: control.into_local(),
-            solver_stops: solver_stops
-                .into_iter()
-                .map(|hook| {
-                    hook as Box<<LocalHooks as HookMode>::SolverStop<S, So>>
-                })
-                .collect(),
+            control: convert_control(control),
+            solver_stops: solver_stops.into_iter().map(convert_stop).collect(),
             observers: observers
                 .into_iter()
-                .map(|(hook, mode)| {
-                    let hook: Box<dyn ObserveSolver<S, So>> = hook;
-                    (hook, mode)
-                })
+                .map(|(hook, mode)| (convert_observer(hook), mode))
                 .collect(),
             checkpoints: checkpoints
                 .into_iter()
-                .map(|(hook, mode)| {
-                    let hook: Box<dyn CheckpointSink<So, S>> = hook;
-                    (hook, mode)
-                })
+                .map(|(hook, mode)| (convert_sink(hook), mode))
                 .collect(),
             cancellation_token,
             resume_counts,
         }
+    }
+}
+
+impl<'scope, P, S, So> Executor<P, S, So, ScopedHooks<'scope>>
+where
+    S: State + CountsMirror,
+    So: Solver<P, S>,
+{
+    /// Register a mutable reference to a state observer, such as a
+    /// [`History`](crate::History) that the caller reads after the run.
+    ///
+    /// Uses the lifecycle and ordering of [`observe_with`](Self::observe_with).
+    pub fn observe_borrowed(
+        self,
+        observer: &'scope mut (impl Observe<S> + ?Sized),
+        mode: ObserverMode,
+    ) -> Self {
+        self.observe_solver(
+            move |state, _, event| match event {
+                ObservationEvent::Init => observer.observe_init(state),
+                ObservationEvent::Iter => observer.observe_iter(state),
+                ObservationEvent::SelectionChanged(change) => {
+                    observer.observe_selection(state, change);
+                }
+                ObservationEvent::Final(report) => {
+                    observer.observe_final(state, report);
+                }
+            },
+            mode,
+        )
     }
 }
 
@@ -1166,7 +1259,7 @@ where
     /// The closure sees an initialized state, including iteration zero.
     pub fn stop_when<C>(mut self, check: C) -> Self
     where
-        C: FnMut(&S) -> Option<ApplicationStop> + 'static,
+        C: FnMut(&S) -> Option<ApplicationStop>,
         H: StoreStop<S, StopCallback<C>>,
     {
         self.control = self.control.stop_when(check);
@@ -1184,11 +1277,12 @@ where
     /// Read diagnostics through the solver's getters and keep any comparison
     /// history in the closure. Callbacks must not evaluate the problem or mutate
     /// solver machinery through interior mutability. Register callbacks again
-    /// when resuming from a checkpoint. Call [`into_local`](Self::into_local)
-    /// before registering thread-local captures.
+    /// when resuming from a checkpoint. Use [`Executor::into_scoped`] for
+    /// borrowed captures or [`Executor::into_local`] for owned thread-local
+    /// captures.
     pub fn stop_when_solver<C>(mut self, check: C) -> Self
     where
-        C: FnMut(&S, &So) -> Option<ApplicationStop> + 'static,
+        C: FnMut(&S, &So) -> Option<ApplicationStop>,
         H: StoreSolverStop<S, So, C>,
     {
         self.solver_stops.push(H::store_solver_stop(check));
@@ -1264,7 +1358,7 @@ where
     /// user-requested stop.
     pub fn observe_with<O>(mut self, observer: O, mode: ObserverMode) -> Self
     where
-        O: Observe<S> + 'static,
+        O: Observe<S>,
         H: StoreObserver<S, So, StateObserver<O>>,
     {
         self.observers
@@ -1280,16 +1374,16 @@ where
     /// No solver or workspace cloning is required. See [`ObserveSolver`] for
     /// diagnostic semantics and the read-only contract.
     ///
-    /// The observer is owned and must have `'static` captures; the solver and
-    /// state may borrow data. Use [`observe_solver`](Self::observe_solver) for
-    /// a closure with inferred state and solver types.
+    /// Use [`Executor::into_scoped`] for observers that borrow local data and
+    /// [`observe_solver`](Self::observe_solver) for a closure with inferred
+    /// state and solver types.
     pub fn observe_solver_with<O>(
         mut self,
         observer: O,
         mode: ObserverMode,
     ) -> Self
     where
-        O: ObserveSolver<S, So> + 'static,
+        O: ObserveSolver<S, So>,
         H: StoreObserver<S, So, O>,
     {
         self.observers.push((H::store_observer(observer), mode));
@@ -1338,7 +1432,7 @@ where
     /// ```
     pub fn observe_solver<C>(self, callback: C, mode: ObserverMode) -> Self
     where
-        C: FnMut(&S, &So, ObservationEvent<'_, S::Float>) + 'static,
+        C: FnMut(&S, &So, ObservationEvent<'_, S::Float>),
         H: StoreObserver<S, So, SolverCallback<C>>,
     {
         self.observe_solver_with(SolverCallback(callback), mode)
@@ -1361,7 +1455,7 @@ where
         mode: ObserverMode,
     ) -> Self
     where
-        C: CheckpointSink<So, S> + 'static,
+        C: CheckpointSink<So, S>,
         H: StoreSink<S, So, C>,
     {
         self.checkpoints.push((H::store_sink(checkpoint), mode));

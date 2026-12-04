@@ -5,9 +5,11 @@
 //! the same kind. No user-defined convergence policy is required.
 
 pub mod native;
+mod with_check;
 use crate::core::constraint::evaluation::BoxProblem;
 pub use native::{NativeConvergenceDiagnostics, NativeConvergenceTest};
 use std::ops::Index;
+pub use with_check::WithConvergenceCheck;
 
 use super::inner::{InitialState, WarmStart};
 use super::math::{

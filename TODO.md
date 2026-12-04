@@ -263,16 +263,13 @@ whether to adopt the conditional changes below.
   constraints. See the [migration
   guide](web/src/guide/migrating-to-v4/index.md#borrowing-a-problem) for
   overlapping downstream implementations.
-- [ ] **Support scoped hooks and solver-aware borrowed stops.** Even
-  `LocalHooks` requires `'static`, so collecting a built-in history after a
-  solve uses a shared wrapper. Support borrowing a local history or closure
-  for the run's lifetime. Consider a scoped API if changing the existing
-  hook mode types would widen the migration. The owned `stop_when_solver`
-  gives access to COBYLA's radius. EGObox still uses a solver wrapper in the
-  borrowed driver to stop on typed convergence at radius changes. Use that
-  wrapper and a borrowed history as integration fixtures. See the [history
-  test](crates/basin/tests/starter_observers.rs) and [EGObox stopping
-  adapter](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L499-L568).
+- [x] **Support scoped hooks and solver-aware borrowed stops.** Use
+  `into_scoped` to borrow local data and `observe_borrowed` to collect a
+  [local history](crates/basin/tests/starter_observers.rs).
+  `run_loop_with_solver_stop` exposes the solver to application stops.
+  `WithConvergenceCheck` composes a typed numerical check with native
+  convergence. The [COBYLA regression](crates/basin/tests/cobyla_progress.rs)
+  matches the radius-stage adapter's stop report, state, and evaluation counts.
 - [x] **Unify root-finding errors.** `BrentRoot::solve` returns `RootError`
   and preserves typed callback errors and invalid bracket details. See the
   [migration guide](web/src/guide/migrating-to-v4/index.md#root-finding-errors).

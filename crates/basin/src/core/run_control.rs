@@ -20,8 +20,8 @@ mod tests;
 
 mod hooks;
 pub use hooks::{
-    HookMode, LocalHooks, SendHooks, StopCallback, StopFactory, StopHook,
-    StoreObserver, StoreSink, StoreSolverStop, StoreStop,
+    HookMode, LocalHooks, ScopedHooks, SendHooks, StopCallback, StopFactory,
+    StopHook, StoreObserver, StoreSink, StoreSolverStop, StoreStop,
 };
 
 type NumericCheck<S, T> =
@@ -130,6 +130,21 @@ impl<S: State> RunControl<S> {
 
     /// Allow thread-local callbacks, preserving configured checks and history.
     pub fn into_local(self) -> RunControl<S, LocalHooks> {
+        self.map_hooks::<LocalHooks>(|hook| hook)
+    }
+
+    /// Allow callbacks that borrow local data, preserving configured checks and
+    /// history. The controls hold those borrows until dropped.
+    pub fn into_scoped<'scope>(self) -> RunControl<S, ScopedHooks<'scope>> {
+        self.map_hooks::<ScopedHooks<'scope>>(|hook| hook)
+    }
+
+    fn map_hooks<H: HookMode>(
+        self,
+        convert: impl FnMut(
+            Box<<SendHooks as HookMode>::Stop<S>>,
+        ) -> Box<H::Stop<S>>,
+    ) -> RunControl<S, H> {
         let Self {
             max_iter,
             limits,
@@ -148,10 +163,7 @@ impl<S: State> RunControl<S> {
             target,
             improvement,
             acceptance,
-            entries: entries
-                .into_iter()
-                .map(|hook| -> Box<dyn StopHook<S>> { hook })
-                .collect(),
+            entries: entries.into_iter().map(convert).collect(),
         }
     }
 }
@@ -330,7 +342,7 @@ impl<S: State, H: HookMode> RunControl<S, H> {
     /// for history that must start fresh on each borrowed run.
     pub fn stop_when<C>(mut self, check: C) -> Self
     where
-        C: FnMut(&S) -> Option<ApplicationStop> + 'static,
+        C: FnMut(&S) -> Option<ApplicationStop>,
         H: StoreStop<S, StopCallback<C>>,
     {
         self.entries.push(H::store_stop(StopCallback(check)));
@@ -340,8 +352,8 @@ impl<S: State, H: HookMode> RunControl<S, H> {
     /// Append a factory that creates fresh closure history for each run.
     pub fn stop_when_factory<M, C>(mut self, make: M) -> Self
     where
-        M: FnMut() -> C + 'static,
-        C: FnMut(&S) -> Option<ApplicationStop> + 'static,
+        M: FnMut() -> C,
+        C: FnMut(&S) -> Option<ApplicationStop>,
         H: StoreStop<S, StopFactory<M, C>>,
     {
         self.entries.push(H::store_stop(StopFactory::new(make)));
@@ -518,8 +530,8 @@ macro_rules! control_methods {
         /// Append a factory creating fresh application-stop history for each run.
         pub fn stop_when_factory<M, C>(mut self, make: M) -> Self
         where
-            M: FnMut() -> C + 'static,
-            C: FnMut(&S) -> Option<crate::ApplicationStop> + 'static,
+            M: FnMut() -> C,
+            C: FnMut(&S) -> Option<crate::ApplicationStop>,
             H: crate::core::run_control::StoreStop<
                     S,
                     crate::core::run_control::StopFactory<M, C>,

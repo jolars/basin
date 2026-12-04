@@ -344,11 +344,13 @@ pub use crate::core::constraint::{
 };
 pub use crate::core::convergence::{
     ConfiguredSolver, NativeConvergenceDiagnostics, NativeConvergenceTest,
+    WithConvergenceCheck,
 };
 pub use crate::core::executor::{
     CallbackStop, CallbackStopOutcome, CancellationToken, Executor,
     OptimizationResult, OptimizationResultWithSolver, StepOutcome, Stepper,
     run_loop_with_callback_stop, run_loop_with_control,
+    run_loop_with_solver_stop,
 };
 pub use crate::core::inner::{
     InitialState, InnerExecutor, ResumableInner, WarmStart,
@@ -395,7 +397,7 @@ pub use crate::core::problem::{
     Problem, Residual, TransposeJacobianProduct,
 };
 pub use crate::core::run_control::{
-    HookMode, LocalHooks, RunControl, SendHooks,
+    HookMode, LocalHooks, RunControl, ScopedHooks, SendHooks,
 };
 pub use crate::core::solver::{Solver, SolverInit, SolverStep};
 pub use crate::core::state::{

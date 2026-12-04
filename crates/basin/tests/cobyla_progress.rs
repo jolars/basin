@@ -2,9 +2,12 @@
 
 use basin::CountsMirror as _;
 use basin::{
-    ApplicationStop, CancellationToken, Cobyla, CostFunction, EvaluationKind,
-    Executor, Problem, SelectedState, Solver, State, StepOutcome, Termination,
-    TerminationCode, TerminationStage,
+    ApplicationStop, CancellationToken, Cobyla, Convergence,
+    ConvergenceCriterion, ConvergenceTest, CostFunction, EvaluationKind,
+    Executor, Problem, RunControl, SelectedState, Solver, SolverInit,
+    SolverStep, State, StepOutcome, Termination, TerminationCode,
+    TerminationStage, WithConvergenceCheck, run_loop_with_control,
+    run_loop_with_solver_stop,
 };
 use std::cell::RefCell;
 use std::convert::Infallible;
@@ -315,6 +318,194 @@ fn solver_stops_run_in_order_after_controls_and_before_solver_convergence() {
     assert_eq!(result.report.stage, TerminationStage::Boundary);
     assert_eq!(result.iter(), 0);
     assert_eq!(result.counts.cost_evals, 3);
+}
+
+#[test]
+fn borrowed_solver_stop_matches_owned_stop_at_radius_reduction() {
+    let make = || Cobyla::new().with_initial_radius(0.1);
+    let seed = || SelectedState::new(vec![0.0, 0.37]);
+    let stop = |solver: &Cobyla<Vec<f64>>| {
+        (solver.rho()? < 0.1).then(|| ApplicationStop::new("radius changed"))
+    };
+    let expected = Executor::new(LowerBound, make(), seed())
+        .stop_when_solver(move |_, solver| stop(solver))
+        .run()
+        .unwrap();
+    assert_eq!(
+        expected.report.termination.code(),
+        TerminationCode::UserRequested
+    );
+
+    let mut last_checked = None;
+    let mut problem = Problem::new(LowerBound);
+    let mut solver = make();
+    let mut control = RunControl::new();
+    let actual = run_loop_with_solver_stop(
+        &mut problem,
+        seed(),
+        &mut solver,
+        &mut control,
+        |state, solver| {
+            last_checked = Some(state.iter());
+            stop(solver)
+        },
+    )
+    .unwrap();
+    assert_eq!(actual.report, expected.report);
+    assert_eq!(actual.counts, expected.counts);
+    assert_eq!(actual.state, expected.state);
+    assert_eq!(last_checked, Some(expected.iter()));
+
+    let mut state_check = None;
+    let mut control = control.into_scoped().stop_when(|state| {
+        state_check = Some(state.iter());
+        Some(ApplicationStop::new("state first"))
+    });
+    let stopped = run_loop_with_solver_stop(
+        &mut problem,
+        seed(),
+        &mut solver,
+        &mut control,
+        |_, _| panic!("the state check already stopped the run"),
+    )
+    .unwrap();
+    assert_eq!(
+        stopped.report.termination,
+        Termination::Application(ApplicationStop::new("state first"))
+    );
+    drop(control);
+    assert_eq!(state_check, Some(0));
+}
+
+// EGObox compares feasible objective values at successive radius reductions
+// and requires strict improvement before applying its objective tolerance.
+#[derive(Default)]
+struct RadiusStageCheck {
+    radius: Option<f64>,
+    cost: Option<f64>,
+}
+
+impl RadiusStageCheck {
+    fn check(
+        &mut self,
+        solver: &Cobyla<Vec<f64>>,
+        state: &SelectedState<Vec<f64>>,
+        tolerance: f64,
+    ) -> Option<Convergence<f64>> {
+        let rho = solver.rho()?;
+        if self
+            .radius
+            .replace(rho)
+            .is_none_or(|previous| rho >= previous)
+        {
+            return None;
+        }
+        let (_, current, violation) = state.current()?;
+        if !current.is_finite() || violation.value > 0.0 {
+            return None;
+        }
+        let previous = self.cost.replace(current)?;
+        let change = previous - current;
+        let scale = (previous.abs() + current.abs()) / 2.0;
+        let bound = tolerance * scale;
+        (change > 0.0 && change < bound).then(|| {
+            Convergence::new(ConvergenceCriterion::upper_bound(
+                ConvergenceTest::RelativeCostChange,
+                change,
+                bound,
+                tolerance,
+                Some(scale),
+            ))
+        })
+    }
+}
+
+struct CobylaWithTolerance<'a> {
+    solver: &'a mut Cobyla<Vec<f64>>,
+    history: RadiusStageCheck,
+    tolerance: f64,
+}
+
+impl Solver<LowerBound, SelectedState<Vec<f64>>> for CobylaWithTolerance<'_> {
+    type Error = basin::ConstraintSolveError<Infallible>;
+
+    fn init(
+        &mut self,
+        problem: &mut Problem<LowerBound>,
+        state: &mut SelectedState<Vec<f64>>,
+    ) -> Result<SolverInit, Self::Error> {
+        self.solver.init(problem, state)
+    }
+
+    fn next_iter(
+        &mut self,
+        problem: &mut Problem<LowerBound>,
+        state: &mut SelectedState<Vec<f64>>,
+    ) -> Result<SolverStep, Self::Error> {
+        self.solver.next_iter(problem, state)
+    }
+
+    fn check_convergence(
+        &mut self,
+        problem: &Problem<LowerBound>,
+        state: &SelectedState<Vec<f64>>,
+    ) -> Option<Termination> {
+        self.solver.check_convergence(problem, state).or_else(|| {
+            self.history
+                .check(self.solver, state, self.tolerance)
+                .map(Termination::Converged)
+        })
+    }
+}
+
+#[test]
+fn convergence_extension_matches_egobox_radius_stage_adapter() {
+    let tolerance = 0.01;
+    let make = || Cobyla::new().with_initial_radius(0.1);
+    let seed = || SelectedState::new(vec![0.0, 0.37]);
+    let mut reference = make();
+    let expected = run_loop_with_control(
+        &mut Problem::new(LowerBound),
+        seed(),
+        &mut CobylaWithTolerance {
+            solver: &mut reference,
+            history: RadiusStageCheck::default(),
+            tolerance,
+        },
+        &mut RunControl::new(),
+    )
+    .unwrap();
+    let Termination::Converged(evidence) = &expected.report.termination else {
+        panic!("expected convergence, got {:?}", expected.report);
+    };
+    assert_eq!(
+        evidence.criteria()[0].test,
+        ConvergenceTest::RelativeCostChange
+    );
+    assert_eq!(expected.report.stage, TerminationStage::Boundary);
+
+    let tolerance = &tolerance;
+    let mut solver = WithConvergenceCheck::new(make(), || {
+        let mut history = RadiusStageCheck::default();
+        move |solver: &Cobyla<Vec<f64>>, state: &SelectedState<Vec<f64>>| {
+            history.check(solver, state, *tolerance)
+        }
+    });
+    let mut problem = Problem::new(LowerBound);
+    let mut control = RunControl::new();
+    for _ in 0..2 {
+        let actual = run_loop_with_control(
+            &mut problem,
+            seed(),
+            &mut solver,
+            &mut control,
+        )
+        .unwrap();
+        assert_eq!(actual.report, expected.report);
+        assert_eq!(actual.counts, expected.counts);
+        assert_eq!(actual.state, expected.state);
+        assert_eq!(solver.solver().rho(), reference.rho());
+    }
 }
 
 #[test]

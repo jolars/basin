@@ -15,15 +15,12 @@ use crate::core::state::State;
 /// [`ObserverMode`](super::ObserverMode); `Always` captures every iteration,
 /// `Every(n)` thins it.
 ///
-/// Because the [`Executor`](crate::core::executor::Executor) takes ownership of
-/// registered observers, wrap `History` in `Rc<RefCell<_>>` (or read it off the
-/// stepper) if you need to reach the records after `run()`:
+/// Use [`Executor::into_scoped`](crate::Executor::into_scoped) to borrow the
+/// history for the run and then read the records directly.
 ///
 /// ```
 /// # use basin::{FirstOrderState, CostFunction, Executor, Gradient, GradientDescent};
-/// use std::cell::RefCell;
-/// use std::rc::Rc;
-/// use basin::{History, Observe, ObserverMode, State};
+/// use basin::{History, ObserverMode};
 /// # struct Quadratic;
 /// impl CostFunction for Quadratic {
 /// #     type Param = Vec<f64>;
@@ -37,22 +34,14 @@ use crate::core::state::State;
 /// #     type Gradient = Vec<f64>;
 /// #     fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Self::Error> { Ok(x.clone()) }
 /// # }
-/// // A thin shared-handle wrapper so the records outlive the executor.
-/// #[derive(Clone, Default)]
-/// struct Shared(Rc<RefCell<History>>);
-/// impl<S: State<Float = f64>> Observe<S> for Shared {
-///     fn observe_init(&mut self, s: &S) { self.0.borrow_mut().observe_init(s); }
-///     fn observe_iter(&mut self, s: &S) { self.0.borrow_mut().observe_iter(s); }
-/// }
-///
-/// let history = Shared::default();
+/// let mut history = History::new();
 /// Executor::new(Quadratic, GradientDescent::new(0.1), FirstOrderState::new(vec![1.0, 1.0]))
 ///     .max_iter(5)
-///     .into_local()
-///     .observe_with(history.clone(), ObserverMode::Always)
+///     .into_scoped()
+///     .observe_borrowed(&mut history, ObserverMode::Always)
 ///     .run()
 ///     .unwrap();
-/// assert_eq!(history.0.borrow().records().len(), 1 + 5); // init + 5 iters
+/// assert_eq!(history.records().len(), 1 + 5); // init + 5 iters
 /// ```
 #[derive(Clone, Debug)]
 pub struct History<F: crate::Scalar = f64> {
