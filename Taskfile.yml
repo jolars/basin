@@ -201,19 +201,30 @@ tasks:
     cmds:
       - |
         set -eu
+        trf_threads="${TRF_BENCH_THREADS:-$(nproc)}"
+        if ! [ "$trf_threads" -gt 0 ]; then
+          echo "TRF_BENCH_THREADS must be a positive integer." >&2
+          exit 1
+        fi
+        export RAYON_NUM_THREADS="$trf_threads"
+        export OMP_NUM_THREADS="$trf_threads"
+        export OPENBLAS_NUM_THREADS="$trf_threads"
+        echo "TRF thread budget: $trf_threads"
         mkdir -p target
         CRITERION_HOME="$(mktemp -d "$PWD/target/trf-criterion.XXXXXXXX")"
         export CRITERION_HOME
         echo "Criterion results: $CRITERION_HOME"
-        trf_features="nalgebra_v0_35,ndarray_v0_17,faer_v0_24"
+        trf_features="nalgebra_v0_35,ndarray_v0_17,faer_v0_24,parallel"
         cargo bench --locked -p basin --bench trf_backends --features "$trf_features"
         trf_openblas_lib="${OPENBLAS_LP64_LIB:-}"
         trf_link_flags="-l openblas"
+        trf_library_path="${LD_LIBRARY_PATH:-}"
+        trf_rustflags="${RUSTFLAGS:-}"
         if [ -n "$trf_openblas_lib" ]; then
           trf_link_flags="-L $trf_openblas_lib $trf_link_flags"
-          export LD_LIBRARY_PATH="$trf_openblas_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LD_LIBRARY_PATH="$trf_openblas_lib${trf_library_path:+:$trf_library_path}"
         fi
-        RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$trf_link_flags" \
+        RUSTFLAGS="${trf_rustflags:+$trf_rustflags }$trf_link_flags" \
           cargo bench --locked -p basin --bench trf_backends \
           --features "$trf_features,nalgebra-lapack,ndarray-blas" -- '/(nalgebra-lapack|ndarray-blas)$'
         pnpm --dir web collect:benchmarks --trf "$CRITERION_HOME"

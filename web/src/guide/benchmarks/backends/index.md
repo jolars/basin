@@ -110,14 +110,17 @@ the cost of evaluating or enforcing constraints.
 TRF solves a dense linear least-squares problem in `f64`, with 16 residuals
 per parameter, an analytic Jacobian, and a known solution. Each run starts
 at zero and must meet the same accuracy targets for the parameters and
-residuals. Basin's solver runs serially. The two LAPACK configurations
-delegate the factorization to OpenBLAS when the model meets the backend's
-size threshold. Both use their small-model fallback at two parameters.
+residuals. TRF enables Rayon for the faer SVD and for the portable SVD used
+by Vec and ndarray. The 192-parameter fit is large enough for the portable
+SVD to use multiple threads after QR compression. Pure-Rust nalgebra's SVD
+runs serially. The two LAPACK configurations delegate the factorization to
+OpenBLAS once the model meets their size thresholds.
 
 <BackendFigure solver="trf" problem="denselsq" />
 
-Measured on {{ trf.generatedAt }} using an {{ trf.env.cpu }}. OpenBLAS
-thread settings for this run were <code>{{ trf.env.openBlasThreadSettings }}</code>.
+Measured on {{ trf.generatedAt }} using an {{ trf.env.cpu }}. Rayon was
+configured for {{ trf.env.rayonThreads }} threads. OpenBLAS thread settings for
+this run were <code>{{ trf.env.openBlasThreadSettings }}</code>.
 
 ## Sparse least squares
 

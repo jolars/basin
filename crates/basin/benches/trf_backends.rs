@@ -22,7 +22,8 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use rand_distr::{Distribution, StandardNormal};
 
-const DIMS: [usize; 4] = [2, 8, 32, 64];
+// At 192 columns the QR-compressed model can use the parallel Jacobi SVD.
+const DIMS: [usize; 5] = [2, 8, 32, 64, 192];
 const MAX_ITERS: u64 = 200;
 const ACCURACY: f64 = 2e-8;
 
@@ -129,15 +130,14 @@ fn bench_backend<V>(
     };
     let start = make_vector(vec![0.0; n]);
     let solve = |x| -> OptimizationResult<PointState<V>> {
-        Executor::from_start(
-            &fit,
-            TrustRegionReflective::new()
-                .with_absolute_scaled_gradient_tolerance(1e-8),
-            x,
-        )
-        .max_iter(MAX_ITERS)
-        .run()
-        .unwrap()
+        let solver = TrustRegionReflective::new()
+            .with_absolute_scaled_gradient_tolerance(1e-8);
+        #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+        let solver = solver.with_parallel(true);
+        Executor::from_start(&fit, solver, x)
+            .max_iter(MAX_ITERS)
+            .run()
+            .unwrap()
     };
 
     let preflight = Once::new();

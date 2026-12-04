@@ -55,7 +55,7 @@ export interface BackendBenchmarks {
 
 export const BACKEND_BENCHMARKS = rawData as BackendBenchmarks;
 export const TRF_BACKEND_BENCHMARKS = trfData as BackendBenchmarks & {
-    env: { openBlasThreadSettings: string };
+    env: { rayonThreads: string; openBlasThreadSettings: string };
 };
 
 export function backendBenchmarksFor(solver: Solver): BackendBenchmarks {

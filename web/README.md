@@ -111,6 +111,6 @@ task bench:trf
 ```
 
 The task measures the pure-Rust and LP64 OpenBLAS configurations in one session
-and saves the TRF results with their own date, machine, and OpenBLAS thread
-settings. For individual runs, see the
+and gives Rayon and OpenBLAS the same thread budget. The snapshot records
+the date, machine, and thread settings. For individual runs, see the
 [TRF benchmark commands](../crates/basin/benches/benchmarking.md#dense-trf-backends).

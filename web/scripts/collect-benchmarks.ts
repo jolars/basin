@@ -65,7 +65,7 @@ const BACKEND_ORDER = [
     "nalgebra-lapack",
     "ndarray-blas",
 ] as const;
-const TRF_DIMS = [2, 8, 32, 64];
+const TRF_DIMS = [2, 8, 32, 64, 192];
 
 type Solver = (typeof SOLVER_ORDER)[number];
 type Backend = (typeof BACKEND_ORDER)[number];
@@ -232,7 +232,10 @@ const data = {
         os: process.platform,
         arch: process.arch,
         cpu: cpus()[0]?.model.trim() ?? "unknown",
-        ...(trf && { openBlasThreadSettings: threadSettings || "default" }),
+        ...(trf && {
+            rayonThreads: process.env.RAYON_NUM_THREADS || "default",
+            openBlasThreadSettings: threadSettings || "default",
+        }),
     },
     iterations: ITERATIONS,
     results,

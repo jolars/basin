@@ -80,11 +80,12 @@ not expose private internals as new public API solely for a probe.
 ## Dense TRF backends
 
 From the repository root in the development shell, run the pure-Rust comparison
-with the locked backend versions:
+with the locked backend versions. The `parallel` feature enables Rayon for
+TRF's portable and faer SVDs where their size thresholds permit:
 
 ```sh
 cargo bench --locked -p basin --bench trf_backends \
-  --features nalgebra_v0_35,ndarray_v0_17,faer_v0_24
+  --features nalgebra_v0_35,ndarray_v0_17,faer_v0_24,parallel
 ```
 
 For the LAPACK comparison, link the LP64 OpenBLAS provided by the development
@@ -94,7 +95,7 @@ shell and enable both optional features:
 RUSTFLAGS="-L $OPENBLAS_LP64_LIB -l openblas" \
 LD_LIBRARY_PATH="$OPENBLAS_LP64_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 cargo bench --locked -p basin --bench trf_backends \
-  --features nalgebra_v0_35,ndarray_v0_17,faer_v0_24,nalgebra-lapack,ndarray-blas \
+  --features nalgebra_v0_35,ndarray_v0_17,faer_v0_24,parallel,nalgebra-lapack,ndarray-blas \
   -- '/(nalgebra-lapack|ndarray-blas)$'
 ```
 
@@ -105,10 +106,11 @@ Timing includes solver construction and all evaluations. It excludes preparation
 of the input data and start vectors.
 
 `task bench:trf` runs both builds and refreshes the website's TRF data. The
-task uses the environment's OpenBLAS thread settings. Set
-`OMP_NUM_THREADS=1` for a single-thread comparison with the development
-shell's OpenMP build of OpenBLAS. Basin's solver runs serially in either
-configuration.
+task gives Rayon and OpenBLAS the same thread budget, defaulting to the number
+of logical CPUs reported by `nproc`. Set `TRF_BENCH_THREADS=1` for serial
+timings or use a larger value to test a specific thread budget. Pure-Rust
+nalgebra's SVD runs serially. The 192-parameter fit is large enough for the
+portable SVD to parallelize its Jacobi sweeps after QR compression.
 
 ## BFGS stationarity
 
