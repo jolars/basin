@@ -10,15 +10,14 @@ use basin::{
     solver::least_squares_diagnostics::LeastSquaresDiagnostics,
 };
 use competitor_bench::{
+    bounded_fit::{
+        ActiveBoundFit, STEP_FACTOR, TOL, mp_config, mp_error, mp_parameters,
+        mp_success,
+    },
     lm_defaults::{MAX_EVALUATIONS, MAX_ITERATIONS, Model, Quality},
     nist::{Nist, datasets},
 };
-use rmpfit::{
-    MPConfig, MPError, MPFitter, MPMaxFev, MPPar, MPResult, MPSide, MPSuccess,
-};
-
-const TOL: f64 = 1e-10;
-const STEP_FACTOR: f64 = 100.0;
+use rmpfit::{MPConfig, MPError, MPFitter, MPPar, MPResult};
 
 struct Fit<'a> {
     model: &'a dyn Model<f64>,
@@ -120,36 +119,11 @@ impl Fit<'_> {
     }
 
     fn rmpfit(&self, calls: &Calls, iterations: u64) -> Outcome {
-        let config = MPConfig {
-            ftol: TOL,
-            xtol: TOL,
-            gtol: TOL,
-            step_factor: STEP_FACTOR,
-            // MPFIT numbers the seed as iteration one and counts acceptances.
-            max_iter: iterations as usize + 1,
-            // In 2.0.0 n_fev starts at one before the first callback.
-            max_fev: MPMaxFev::Limited(MAX_EVALUATIONS as usize + 1),
-            ..MPConfig::default()
-        };
-        let parameters = self
-            .lower
-            .iter()
-            .zip(&self.upper)
-            .map(|(&lo, &hi)| MPPar {
-                fixed: lo == hi,
-                limited_low: lo.is_finite(),
-                limited_up: hi.is_finite(),
-                limit_low: lo,
-                limit_up: hi,
-                side: MPSide::User,
-                ..MPPar::default()
-            })
-            .collect();
         let mut fitter = MpFit {
             fit: self,
             calls,
-            config,
-            parameters,
+            config: mp_config(iterations),
+            parameters: mp_parameters(&self.lower, &self.upper),
         };
         let mut point = self.start.clone();
         match fitter.mpfit(&mut point) {
@@ -327,33 +301,6 @@ impl MPFitter for MpFit<'_> {
     }
 }
 
-fn mp_success(status: MPSuccess) -> &'static str {
-    match status {
-        MPSuccess::Chi => "Chi",
-        MPSuccess::Par => "Par",
-        MPSuccess::Both => "Both",
-        MPSuccess::Dir => "Dir",
-        MPSuccess::MaxIter => "MaxIter",
-        MPSuccess::Ftol => "Ftol",
-        MPSuccess::Xtol => "Xtol",
-        MPSuccess::Gtol => "Gtol",
-        MPSuccess::NotDone => "NotDone",
-    }
-}
-
-fn mp_error(error: MPError) -> &'static str {
-    match error {
-        MPError::Input => "Input",
-        MPError::Nan => "Nan",
-        MPError::Empty => "Empty",
-        MPError::NoFree => "NoFree",
-        MPError::InitBounds => "InitBounds",
-        MPError::Bounds => "Bounds",
-        MPError::DoF => "DoF",
-        MPError::Eval => "Eval",
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Library {
     Lm,
@@ -517,22 +464,6 @@ impl Evidence {
     }
 }
 
-struct AnalyticFit;
-
-impl Model<f64> for AnalyticFit {
-    fn residuals(&self, x: &[f64]) -> Result<Vec<f64>, String> {
-        Ok(vec![x[0] * x[0] - 4.0, x[1] - x[0], x[2] - 3.0])
-    }
-
-    fn jacobian_rows(&self, x: &[f64]) -> Result<Vec<Vec<f64>>, String> {
-        Ok(vec![
-            vec![2.0 * x[0], 0.0, 0.0],
-            vec![-1.0, 1.0, 0.0],
-            vec![0.0, 0.0, 1.0],
-        ])
-    }
-}
-
 fn print(
     case: &str,
     library: Library,
@@ -574,7 +505,7 @@ fn print(
 
 fn check_analytic_cases() {
     let unbounded = Fit {
-        model: &AnalyticFit,
+        model: &ActiveBoundFit,
         observations: 3,
         lower: vec![f64::NEG_INFINITY; 3],
         upper: vec![f64::INFINITY; 3],
@@ -582,20 +513,18 @@ fn check_analytic_cases() {
     };
     audit_accepted_step(&unbounded, "unbounded", Library::Lm);
     for fixed in [false, true] {
+        let mut lower = ActiveBoundFit::LOWER;
+        let mut upper = ActiveBoundFit::UPPER;
+        if fixed {
+            lower[2] = 2.0;
+            upper[2] = 2.0;
+        }
         let fit = Fit {
-            model: &AnalyticFit,
+            model: &ActiveBoundFit,
             observations: 3,
-            lower: vec![
-                0.25,
-                f64::NEG_INFINITY,
-                if fixed { 2.0 } else { f64::NEG_INFINITY },
-            ],
-            upper: vec![
-                1.0,
-                f64::INFINITY,
-                if fixed { 2.0 } else { f64::INFINITY },
-            ],
-            start: vec![0.8, 0.3, 2.0],
+            lower: lower.to_vec(),
+            upper: upper.to_vec(),
+            start: ActiveBoundFit::START.to_vec(),
         };
         let case = if fixed { "active-fixed" } else { "active" };
         let mut libraries =
@@ -608,7 +537,7 @@ fn check_analytic_cases() {
             let x = outcome.point.as_ref().unwrap();
             let evidence =
                 Evidence::at(&fit, x, outcome.last_jacobian.as_ref()).unwrap();
-            let expected_rss = if fixed { 10.0 } else { 9.0 };
+            let expected_rss = ActiveBoundFit::RSS + f64::from(fixed);
             let recovered = (evidence.rss - expected_rss).abs() < 1e-8
                 && evidence.box_violation == 0.0
                 && evidence.stationarity <= 1e-6

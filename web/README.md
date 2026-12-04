@@ -17,10 +17,11 @@ numerical safeguards can still produce different paths. These are comparisons of
 solver effectiveness, including implementation costs, rather than measurements
 of identical numerical work.
 
-Each case warms up once. Each timestamp is the median at the corresponding
-sample across timing repetitions of the same deterministic run. The harness
-checks that numerical traces agree across repetitions before combining
-timestamps. Repetitions reduce timing noise by repeating the same starting point.
+For the convergence traces, each case warms up once. Each timestamp is the
+median at the corresponding sample across timing repetitions of the same
+deterministic run. The harness checks that numerical traces agree across
+repetitions before combining timestamps. Repetitions reduce timing noise by
+repeating the same starting point.
 
 Timings include initialization and trace instrumentation. Some driving loops
 construct their executor before starting the clock. LM, COBYLA, BFGS, nonlinear CG, CMA-ES, and
@@ -82,6 +83,31 @@ The [trace harness](../crates/competitor-bench/src/bin/trace.rs) and its shared
 fixtures define the problems and settings. The
 [collection script](scripts/collect-competitors.ts) validates the results and
 adds machine and version metadata before updating the committed data.
+
+### Trust-region reflective
+
+The native Rust comparison runs Basin TRF and `rmpfit` on a bounded exponential
+fit and a nonlinear fit with an active upper bound. Each solver uses the same
+residuals, analytic Jacobian, and starting point for a given fit. The verifier
+requires parameter error at most `1e-6`, absolute RSS error at most `1e-8`,
+bound violation at most `1e-12`, and projected gradient infinity norm at most
+`1e-6`. A fit has timing results when both solvers meet these targets.
+
+From the repository root in the development shell, build the release binary,
+verify the fits, and refresh the results. Choose an available CPU in place of
+7 for the timed run.
+
+```sh
+cargo build --locked -p competitor-bench --release --bin verify_trf
+target/release/verify_trf --verify-only
+taskset -c 7 target/release/verify_trf --out web/src/lib/data/trf-competitor-benchmarks.json
+```
+
+The harness warms up both solvers and alternates their order over 25 paired
+batches. Time per solve includes solver construction, callbacks, and teardown.
+Fixture setup and independent accuracy checks run outside the timer. The
+[committed results](src/lib/data/trf-competitor-benchmarks.json) include
+evaluation counts, stop reasons, fit quality, and run metadata.
 
 ## Backends
 

@@ -1,0 +1,113 @@
+{
+  "comparisons": [
+    {
+      "name": "Bounded exponential fit",
+      "results": [
+        {
+          "calls": {
+            "jacobian_calls": 9,
+            "residual_calls": 9
+          },
+          "meets_target": true,
+          "quality": {
+            "bound_violation": 0.0,
+            "parameter_error": 5.631606292411107e-13,
+            "projected_gradient": 3.261446668290091e-12,
+            "rss": 1.2114830494832361e-24,
+            "rss_error": 1.2114830494832361e-24
+          },
+          "solver": "Basin TRF",
+          "stop": "AbsoluteScaledGradient",
+          "timing": {
+            "median_us": 234.10827906976746,
+            "p25_us": 233.72016279069769,
+            "p75_us": 234.2706046511628
+          }
+        },
+        {
+          "calls": {
+            "jacobian_calls": 9,
+            "residual_calls": 20
+          },
+          "meets_target": true,
+          "quality": {
+            "bound_violation": 0.0,
+            "parameter_error": 0.0,
+            "projected_gradient": 0.0,
+            "rss": 0.0,
+            "rss_error": 0.0
+          },
+          "solver": "rmpfit",
+          "stop": "Par",
+          "timing": {
+            "median_us": 21.492908496732028,
+            "p25_us": 21.41057734204793,
+            "p75_us": 21.515326797385622
+          }
+        }
+      ]
+    },
+    {
+      "name": "Active-bound fit",
+      "results": [
+        {
+          "calls": {
+            "jacobian_calls": 4,
+            "residual_calls": 4
+          },
+          "meets_target": true,
+          "quality": {
+            "bound_violation": 0.0,
+            "parameter_error": 1.1657341758564144e-14,
+            "projected_gradient": 1.1657341758564144e-14,
+            "rss": 9.000000000000139,
+            "rss_error": 1.3855583347321954e-13
+          },
+          "solver": "Basin TRF",
+          "stop": "AbsoluteScaledGradient",
+          "timing": {
+            "median_us": 3.3602345595680054,
+            "p25_us": 3.350322645966926,
+            "p75_us": 3.369947688153898
+          }
+        },
+        {
+          "calls": {
+            "jacobian_calls": 3,
+            "residual_calls": 6
+          },
+          "meets_target": true,
+          "quality": {
+            "bound_violation": 0.0,
+            "parameter_error": 0.0,
+            "projected_gradient": 0.0,
+            "rss": 9.0,
+            "rss_error": 0.0
+          },
+          "solver": "rmpfit",
+          "stop": "Dir",
+          "timing": {
+            "median_us": 1.1286196201820429,
+            "p25_us": 1.119581526014159,
+            "p75_us": 1.1342080008989772
+          }
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "arch": "x86_64",
+    "compiler": "rustc 1.89.0 (29483883e 2025-08-04)",
+    "cpu": "AMD Ryzen 7 8700G w/ Radeon 780M Graphics",
+    "cpu_affinity": "7",
+    "dirty": true,
+    "os": "linux",
+    "revision": "298c6c2d89ec12eb9c1a6cd15409c15c5ee9cbb3",
+    "threads": 1
+  },
+  "samples": 25,
+  "versions": {
+    "basin": "3.6.0",
+    "rmpfit": "2.0.3"
+  }
+}

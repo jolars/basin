@@ -25,6 +25,8 @@ Consider TRF for small and medium dense bounded fits, especially when the
 Jacobian may be rank deficient or some parameters must be fixed. For sparse
 Jacobians, compare [bounded LM](../bounded-levenberg-marquardt/).
 
+[TRF benchmark against bounded Levenberg–Marquardt](../../../benchmarks/least-squares/#trust-region-reflective)
+
 The scaling follows [Branch, Coleman, and Li
 (1999)](#ref-branch-coleman-li-1999), with trust-region parameter selection
 related to [Moré (1978)](#ref-more-1978). Candidate selection and radius updates

@@ -402,6 +402,8 @@ dependencies = [
  "nlopt",
  "rayon",
  "rmpfit",
+ "serde",
+ "serde_json",
  "slsqp",
 ]
 

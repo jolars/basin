@@ -31,6 +31,7 @@
 //! comparable work before the timings are trusted.
 
 pub mod bfgs;
+pub mod bounded_fit;
 pub mod cmaes;
 pub mod cobyla;
 pub mod convergence;
