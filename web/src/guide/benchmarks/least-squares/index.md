@@ -60,7 +60,8 @@ and stopping rules.
 
 ## Trust-region reflective
 
-Basin {{ trf.versions.basin }} uses its dense `Vec<f64>` backend.
+Basin is built from the source checkout at package version
+{{ trf.versions.basin }} and uses its dense `Vec<f64>` backend.
 [`rmpfit`](https://docs.rs/rmpfit/2.0.3/rmpfit/) {{ trf.versions.rmpfit }}
 uses bounded Levenberg–Marquardt. Both solve the same problems in Rust with
 analytic Jacobians and identical starting points and bounds.

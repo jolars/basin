@@ -502,10 +502,14 @@ where
                 return None;
             }
             let current = state.param();
-            let last = self.last.replace(current.clone())?;
-            let mut difference = current.clone();
-            difference.scaled_add(-F::one(), &last);
-            let step = difference.norm_l2();
+            let Some(last) = &mut self.last else {
+                self.last = Some(current.clone());
+                return None;
+            };
+            // The norm is unchanged when the difference is reversed.
+            last.scaled_add(-F::one(), current);
+            let step = last.norm_l2();
+            last.clone_from(current);
             if !step.is_finite() {
                 return None;
             }

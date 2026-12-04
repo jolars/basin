@@ -6,7 +6,9 @@
 //! 1200–1222, <https://doi.org/10.1137/S1064827594265095>, and LAPACK's DGESVJ.
 //! This is a cyclic implementation, not DGESVJ's pivoted/blocked algorithm.
 
-use super::{Scalar, norm_l2};
+use std::any::TypeId;
+
+use super::{Scalar, dense_chol::cholesky_solve_spd_in_place, norm_l2};
 
 #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
 mod parallel;
@@ -16,7 +18,16 @@ const JACOBI_SWEEP_LIMIT: usize = 100;
 type JacobiSweeps<F> = fn(&mut [F], &mut [F], &mut [F], F) -> bool;
 
 pub(crate) fn norm<F: Scalar>(values: &[F]) -> F {
-    values.iter().fold(F::zero(), |s, &x| s.hypot(x))
+    norm_iter(values.iter().copied())
+}
+
+pub(crate) fn norm_iter<F: Scalar>(
+    values: impl Iterator<Item = F> + Clone,
+) -> F {
+    if TypeId::of::<F>() == TypeId::of::<f64>() {
+        return sum_of_squares_norm(values);
+    }
+    values.fold(F::zero(), |s, x| s.hypot(x))
 }
 
 // Backends receive a finite, globally scaled matrix in row-major order.
@@ -30,15 +41,17 @@ fn pack_columns<F: Scalar>(a: &[F], cols: usize) -> Vec<F> {
     columns
 }
 
-fn scaled_column_norm<F: Scalar>(column: &[F]) -> F {
-    // The matrix is globally scaled. Fall back to a safe norm when squaring
-    // the entries could cause undue underflow or the sum overflowed.
-    let squared: F = column.iter().map(|&x| x * x).sum();
+fn sum_of_squares_norm<F: Scalar>(
+    values: impl Iterator<Item = F> + Clone,
+) -> F {
+    // Scale before squaring when underflow could affect the norm or when
+    // the unscaled sum overflowed.
+    let squared: F = values.clone().map(|x| x * x).sum();
     if squared >= F::min_positive_value() / F::epsilon() && squared.is_finite()
     {
         squared.sqrt()
     } else {
-        norm_l2(column.iter().copied())
+        norm_l2(values)
     }
 }
 
@@ -83,13 +96,13 @@ fn jacobi_rotation<F: Scalar>(
     pn: F,
     qn: F,
     tol: F,
-    small_model: bool,
+    preserve_rounding: bool,
 ) -> Option<(F, F)> {
     if pn == F::zero() || qn == F::zero() {
         return None;
     }
     let entries = p.iter().zip(q);
-    let corr: F = if !small_model
+    let corr: F = if !preserve_rounding
         && pn >= F::min_positive_value()
         && qn >= F::min_positive_value()
     {
@@ -123,13 +136,17 @@ fn jacobi_rotation<F: Scalar>(
     (s != F::zero()).then_some((c, s))
 }
 
-fn jacobi_column_norm<F: Scalar>(column: &[F], small_model: bool) -> F {
+fn preserve_small_model_rounding<F: Scalar>(cols: usize) -> bool {
     // Preserve the arithmetic on tiny models, where rounding can change the
     // TRF stopping decision near a fit at single precision.
-    if small_model {
+    cols <= 3 && TypeId::of::<F>() != TypeId::of::<f64>()
+}
+
+fn jacobi_column_norm<F: Scalar>(column: &[F], preserve_rounding: bool) -> F {
+    if preserve_rounding {
         norm(column)
     } else {
-        scaled_column_norm(column)
+        sum_of_squares_norm(column.iter().copied())
     }
 }
 
@@ -141,7 +158,7 @@ fn cyclic_sweeps<F: Scalar>(
 ) -> bool {
     let cols = norms.len();
     let rows = columns.len() / cols;
-    let small_model = cols <= 3;
+    let preserve_rounding = preserve_small_model_rounding::<F>(cols);
     for _ in 0..JACOBI_SWEEP_LIMIT {
         let mut changed = false;
         for p in 0..cols {
@@ -153,15 +170,15 @@ fn cyclic_sweeps<F: Scalar>(
                     norms[p],
                     norms[q],
                     tol,
-                    small_model,
+                    preserve_rounding,
                 ) else {
                     continue;
                 };
                 rotate_columns(p_column, q_column, c, s);
                 // Remeasure after rotation to avoid cancellation in the
                 // norms of nearly dependent columns.
-                norms[p] = jacobi_column_norm(p_column, small_model);
-                norms[q] = jacobi_column_norm(q_column, small_model);
+                norms[p] = jacobi_column_norm(p_column, preserve_rounding);
+                norms[q] = jacobi_column_norm(q_column, preserve_rounding);
                 let (p_right, q_right) = column_pair(v, cols, p, q);
                 rotate_columns(p_right, q_right, c, s);
                 changed = true;
@@ -188,6 +205,101 @@ pub(crate) struct TrustRegionSubproblem<F> {
     rank_cutoff: F,
 }
 
+/// Solve the interior step for a small, well-conditioned model.
+pub(crate) fn small_interior_step<F: Scalar>(
+    jacobian: &[F],
+    curvature: &[F],
+    gradient: &[F],
+    radius: F,
+    rank_tolerance: Option<F>,
+) -> Option<[F; 4]> {
+    if TypeId::of::<F>() != TypeId::of::<f64>() {
+        return None;
+    }
+    match curvature.len() {
+        1 => solve_small_model::<F, 1>(
+            jacobian,
+            curvature,
+            gradient,
+            radius,
+            rank_tolerance,
+        ),
+        2 => solve_small_model::<F, 2>(
+            jacobian,
+            curvature,
+            gradient,
+            radius,
+            rank_tolerance,
+        ),
+        3 => solve_small_model::<F, 3>(
+            jacobian,
+            curvature,
+            gradient,
+            radius,
+            rank_tolerance,
+        ),
+        4 => solve_small_model::<F, 4>(
+            jacobian,
+            curvature,
+            gradient,
+            radius,
+            rank_tolerance,
+        ),
+        _ => None,
+    }
+}
+
+fn solve_small_model<F: Scalar, const N: usize>(
+    jacobian: &[F],
+    curvature: &[F],
+    gradient: &[F],
+    radius: F,
+    rank_tolerance: Option<F>,
+) -> Option<[F; 4]> {
+    let mut gram = [[F::zero(); N]; N];
+    for row in jacobian.chunks_exact(N) {
+        for (i, &x) in row.iter().enumerate() {
+            for (value, &y) in gram[i][..=i].iter_mut().zip(row) {
+                *value = *value + x * y;
+            }
+        }
+    }
+    let mut trace = F::zero();
+    for (i, &c) in curvature.iter().enumerate() {
+        let diagonal = &mut gram[i][i];
+        *diagonal = *diagonal + c;
+        trace = trace + *diagonal;
+    }
+    if !trace.is_finite() || trace < F::min_positive_value() / F::epsilon() {
+        return None;
+    }
+
+    let mut step = [F::zero(); 4];
+    for (x, &g) in step[..N].iter_mut().zip(gradient) {
+        *x = -g;
+    }
+    cholesky_solve_spd_in_place(gram.as_flattened_mut(), &mut step[..N])?;
+
+    // det(H) / trace(H)^n bounds lambda_min(H) / lambda_max(H) from
+    // below for H = J'J + diag(c). Use the Cholesky diagonal to compute
+    // that ratio without forming a determinant at the scale of the model.
+    let inverse_length = F::one() / trace.sqrt();
+    let relative_bound = (0..N)
+        .map(|i| (gram[i][i] * inverse_length).powi(2))
+        .fold(F::one(), |product, value| product * value);
+    let rows = jacobian.len() / N + N;
+    let cutoff = rank_tolerance.unwrap_or_else(|| default_rank_cutoff(rows));
+    // Leave room for error in the Gram sum and for the requested SVD cutoff.
+    let conditioning = F::from_f64(1.0 / 4096.0).unwrap();
+    let guard = conditioning
+        .max(F::from_usize(rows).unwrap() * F::epsilon().sqrt())
+        .max(F::from_f64(4.0).unwrap() * cutoff * cutoff);
+    if !relative_bound.is_finite() || relative_bound <= guard {
+        return None;
+    }
+    (norm(&step[..N]) <= radius).then_some(step)
+}
+
 impl<F: Scalar> TrustRegionSubproblem<F> {
     /// Factor the row-major model, keeping the right-hand side in the same
     /// basis as the left singular vectors.
@@ -212,7 +324,7 @@ impl<F: Scalar> TrustRegionSubproblem<F> {
         };
         if native_svd.is_none()
             && scale > F::zero()
-            && qr::should_compress(rows, cols)
+            && qr::should_compress::<F>(rows, cols)
         {
             let guard = F::epsilon().sqrt().max(rank_cutoff);
             if let Some((svd, rhs)) =
@@ -266,11 +378,12 @@ impl<F: Scalar> DenseSvd<F> {
         // A sweep accesses two whole columns at a time. Pack the workspace
         // by column and reuse the input buffer for the row-major left factor.
         let tol = F::epsilon() * F::from_usize(tolerance_rows).unwrap().sqrt();
+        let preserve_rounding = preserve_small_model_rounding::<F>(cols);
         let try_sweeps = |sweeps: JacobiSweeps<F>| {
             let mut columns = pack_columns(&a, cols);
             let mut norms: Vec<_> = columns
                 .chunks_exact(rows)
-                .map(|column| jacobi_column_norm(column, cols <= 3))
+                .map(|column| jacobi_column_norm(column, preserve_rounding))
                 .collect();
             let mut v = vec![F::zero(); cols * cols];
             for i in 0..cols {
@@ -455,6 +568,29 @@ impl<F: Scalar> DenseSvd<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_interior_step_checks_conditioning_rank_and_radius() {
+        let j = [3.0_f64, 0.0, 0.0, 4.0];
+        let c = [7.0, 9.0];
+        let g = [-32.0, 25.0];
+        let step = small_interior_step(&j, &c, &g, 3.0, None).unwrap();
+        assert_eq!(&step[..2], &[2.0, -1.0]);
+        assert!(small_interior_step(&j, &c, &g, 2.0, None).is_none());
+        assert!(small_interior_step(&j, &c, &g, 3.0, Some(0.9)).is_none());
+
+        for j in [
+            [1.0, 0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0, 1e-5],
+            [1e200, 0.0, 0.0, 1e200],
+            [1e-200, 0.0, 0.0, 1e-200],
+        ] {
+            assert!(
+                small_interior_step(&j, &[0.0; 2], &[1e-200; 2], 10.0, None)
+                    .is_none()
+            );
+        }
+    }
 
     pub(super) fn factor<F: Scalar>(
         rows: usize,

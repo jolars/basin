@@ -1,12 +1,17 @@
 //! Householder reduction for tall, full-rank least-squares models.
 
-use super::{DenseSvd, Scalar, pack_columns, scaled_column_norm};
+use std::any::TypeId;
 
-pub(super) fn should_compress(rows: usize, cols: usize) -> bool {
-    // At this shape the shorter Jacobi sweeps consistently repay the QR
-    // work on dense fits. The column floor keeps narrow fits whose stopping
-    // decisions are sensitive to rounding on the direct path.
-    cols >= 12 && rows / cols >= 4
+use super::{DenseSvd, Scalar, pack_columns, sum_of_squares_norm};
+
+pub(super) fn should_compress<F: Scalar>(rows: usize, cols: usize) -> bool {
+    let aspect = rows / cols;
+    // Narrow, very tall models also benefit from short Jacobi sweeps. Use
+    // the higher cutoff in single precision to preserve narrow-fit rounding.
+    (cols >= 12 && aspect >= 4)
+        || (cols >= 2
+            && aspect >= 8
+            && TypeId::of::<F>() == TypeId::of::<f64>())
 }
 
 fn apply_reflector<F: Scalar>(column: &mut [F], tail: &[F], tau: F) {
@@ -42,7 +47,7 @@ pub(super) fn factor<F: Scalar>(
     let mut smallest_diagonal = F::infinity();
     for k in 0..cols {
         let (column, trailing) = columns[k * rows..].split_at_mut(rows);
-        let length = scaled_column_norm(&column[k..]);
+        let length = sum_of_squares_norm(column[k..].iter().copied());
         if !length.is_finite() {
             return None;
         }
@@ -67,7 +72,6 @@ pub(super) fn factor<F: Scalar>(
         }
         apply_reflector(&mut rhs[k..], tail, tau);
     }
-
     let mut r = vec![F::zero(); cols * cols];
     for (j, column) in columns.chunks_exact(rows).enumerate() {
         for i in 0..=j {
@@ -107,15 +111,17 @@ mod tests {
 
     #[test]
     fn compression_requires_enough_columns_and_rows() {
-        assert!(!should_compress(256, 11));
-        assert!(!should_compress(47, 12));
-        assert!(should_compress(48, 12));
+        assert!(!should_compress::<f64>(256, 1));
+        assert!(!should_compress::<f64>(23, 3));
+        assert!(should_compress::<f64>(24, 3));
+        assert!(!should_compress::<f32>(256, 3));
+        assert!(!should_compress::<f32>(47, 12));
+        assert!(should_compress::<f32>(48, 12));
     }
 
     #[test]
     fn compressed_steps_match_direct_svd_across_scales() {
-        fn check<F: Scalar>() {
-            let (rows, cols) = (160, 12);
+        fn check<F: Scalar>(rows: usize, cols: usize) {
             for scale in [
                 F::min_positive_value().sqrt(),
                 F::one(),
@@ -153,8 +159,9 @@ mod tests {
                 }
             }
         }
-        check::<f32>();
-        check::<f64>();
+        check::<f32>(160, 12);
+        check::<f64>(160, 12);
+        check::<f64>(80, 3);
     }
 
     #[test]

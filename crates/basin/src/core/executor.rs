@@ -586,9 +586,13 @@ where
     /// [`OptimizationResult`].
     /// Use [`run_to_end_with_solver`](Self::run_to_end_with_solver) to retain
     /// the final solver as well.
-    pub fn run_to_end(self) -> Result<OptimizationResult<S>, So::Error> {
-        self.run_to_end_with_solver()
-            .map(OptimizationResultWithSolver::into_result)
+    pub fn run_to_end(mut self) -> Result<OptimizationResult<S>, So::Error> {
+        let reason = self.run_steps(|_| ())?;
+        Ok(OptimizationResult::new(
+            self.state.take().expect("state slot is Some on stop"),
+            *self.problem.counts(),
+            reason,
+        ))
     }
 
     /// Drive [`step`](Self::step) to completion, retaining the final solver,

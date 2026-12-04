@@ -37,11 +37,12 @@ not ensure a global minimum.
 
 The solver scales free coordinates by their distance to the relevant bound and
 adds a nonnegative curvature correction to the linear residual model. It uses
-a thin SVD and omits singular directions below the rank cutoff. The portable
-path first tries QR to reduce tall models to a smaller SVD, with direct SVD
-as a fallback. The solver takes the minimum-norm Gauss–Newton step when it
-fits inside the radius. Otherwise, a safeguarded secular solve limits its
-length.
+a thin SVD to omit singular directions below the rank cutoff. The portable
+path can use Cholesky for a well-conditioned step inside the radius when
+there are up to four free parameters in `f64`. It can also use QR to reduce
+tall models before computing the SVD. The solver takes the minimum-norm
+Gauss–Newton step when it fits inside the radius. Otherwise, a safeguarded
+secular solve limits its length.
 
 When a proposed step meets a bound, the solver compares a truncated step, a
 first-boundary reflection, and a scaled-gradient step. It accepts finite

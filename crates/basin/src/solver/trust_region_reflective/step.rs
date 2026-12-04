@@ -81,13 +81,26 @@ pub(super) fn interior<F: Scalar>(
     (x.is_finite() && x > lo && x < hi).then_some(x)
 }
 
-fn stride<F: Scalar>(x: &[F], p: &[F], lo: &[F], hi: &[F]) -> F {
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FreeCoordinate<F> {
+    pub index: usize,
+    pub lower: F,
+    pub upper: F,
+}
+
+fn stride<F: Scalar>(
+    x: &[F],
+    p: &[F],
+    d: &[F],
+    free: &[FreeCoordinate<F>],
+) -> F {
     (0..x.len())
         .map(|i| {
-            if p[i] > F::zero() {
-                (hi[i] - x[i]) / p[i]
-            } else if p[i] < F::zero() {
-                (lo[i] - x[i]) / p[i]
+            let displacement = p[i] * d[i];
+            if displacement > F::zero() {
+                (free[i].upper - x[i]) / displacement
+            } else if displacement < F::zero() {
+                (free[i].lower - x[i]) / displacement
             } else {
                 F::infinity()
             }
@@ -115,11 +128,12 @@ fn sphere_stride<F: Scalar>(base: &[F], direction: &[F], radius: F) -> F {
     t * (radius / length)
 }
 
+#[derive(Clone, Debug, Default)]
 pub(super) struct Model<F> {
     pub j: Vec<F>,
-    pub g: Vec<F>,
-    pub c: Vec<F>,
-    pub d: Vec<F>,
+    // Consecutive blocks for the scaled gradient, curvature, coordinate
+    // scale, and unscaled gradient.
+    pub coefficients: Vec<F>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -130,16 +144,32 @@ pub(super) enum Kind {
 }
 
 impl<F: Scalar> Model<F> {
-    fn product(&self, p: &[F]) -> Vec<F> {
-        self.j.chunks(p.len()).map(|row| dot(row, p)).collect()
+    pub fn coefficients(&self) -> (&[F], &[F], &[F]) {
+        let n = self.coefficients.len() / 4;
+        let (g, rest) = self.coefficients.split_at(n);
+        let (c, rest) = rest.split_at(n);
+        let (d, _) = rest.split_at(n);
+        (g, c, d)
+    }
+
+    pub fn raw_gradient(&self) -> &[F] {
+        &self.coefficients[3 * (self.coefficients.len() / 4)..]
     }
 
     pub fn value(&self, p: &[F]) -> F {
-        let jp = self.product(p);
-        dot(&self.g, p)
+        let quadratic: F = self
+            .j
+            .chunks_exact(p.len())
+            .map(|row| {
+                let value = dot(row, p);
+                value * value
+            })
+            .sum();
+        let (g, c, _) = self.coefficients();
+        dot(g, p)
             + number::<F>(0.5)
-                * (dot(&jp, &jp)
-                    + self.c.iter().zip(p).map(|(&c, &p)| c * p * p).sum::<F>())
+                * (quadratic
+                    + c.iter().zip(p).map(|(&c, &p)| c * p * p).sum::<F>())
     }
 
     fn minimize_line(
@@ -152,19 +182,19 @@ impl<F: Scalar> Model<F> {
         if !upper.is_finite() || lower > upper || lower < F::zero() {
             return None;
         }
-        let jd = self.product(direction);
-        let jb = self.product(base);
-        let a = dot(&jd, &jd)
-            + self
-                .c
-                .iter()
-                .zip(direction)
-                .map(|(&c, &d)| c * d * d)
-                .sum::<F>();
-        let b = dot(&self.g, direction)
-            + dot(&jb, &jd)
+        let (mut length_squared, mut cross) = (F::zero(), F::zero());
+        for row in self.j.chunks_exact(base.len()) {
+            let jd = dot(row, direction);
+            length_squared = length_squared + jd * jd;
+            cross = cross + dot(row, base) * jd;
+        }
+        let (g, c, _) = self.coefficients();
+        let a = length_squared
+            + c.iter().zip(direction).map(|(&c, &d)| c * d * d).sum::<F>();
+        let b = dot(g, direction)
+            + cross
             + (0..base.len())
-                .map(|i| self.c[i] * base[i] * direction[i])
+                .map(|i| c[i] * base[i] * direction[i])
                 .sum::<F>();
         if !a.is_finite() || !b.is_finite() {
             return None;
@@ -187,49 +217,43 @@ impl<F: Scalar> Model<F> {
     pub fn select(
         &self,
         x: &[F],
-        lo: &[F],
-        hi: &[F],
-        p: &[F],
+        free: &[FreeCoordinate<F>],
+        p: &mut [F],
         radius: F,
         theta: F,
-    ) -> (Vec<F>, Kind) {
-        let original: Vec<F> =
-            p.iter().zip(&self.d).map(|(&p, &d)| p * d).collect();
-        let to_bound = stride(x, &original, lo, hi);
+    ) -> Kind {
+        let (g, _, d) = self.coefficients();
+        let to_bound = stride(x, p, d, free);
         if to_bound >= F::one() {
-            return (p.to_vec(), Kind::TrustRegion);
+            return Kind::TrustRegion;
         }
         let on_sphere: Vec<F> = p.iter().map(|&p| p * to_bound).collect();
-        let mut on_bound: Vec<F> = (0..x.len())
-            .map(|i| x[i] + original[i] * to_bound)
-            .collect();
-        let mut reflected = p.to_vec();
+        let mut on_bound = Vec::with_capacity(x.len());
         for i in 0..x.len() {
-            let hit = if original[i] > F::zero() {
-                (hi[i] - x[i]) / original[i] == to_bound
-            } else if original[i] < F::zero() {
-                (lo[i] - x[i]) / original[i] == to_bound
+            let displacement = p[i] * d[i];
+            let FreeCoordinate { lower, upper, .. } = free[i];
+            let hit = if displacement > F::zero() {
+                (upper - x[i]) / displacement == to_bound
+            } else if displacement < F::zero() {
+                (lower - x[i]) / displacement == to_bound
             } else {
                 false
             };
             if hit {
-                reflected[i] = -reflected[i];
-                on_bound[i] = if original[i] > F::zero() {
-                    hi[i]
+                p[i] = -p[i];
+                on_bound.push(if displacement > F::zero() {
+                    upper
                 } else {
-                    lo[i]
-                };
+                    lower
+                });
             } else {
-                on_bound[i] = on_bound[i].max(lo[i]).min(hi[i]);
+                on_bound.push(
+                    (x[i] + displacement * to_bound).max(lower).min(upper),
+                );
             }
         }
-        let reflected_original: Vec<F> = reflected
-            .iter()
-            .zip(&self.d)
-            .map(|(&r, &d)| r * d)
-            .collect();
-        let r_bound = stride(&on_bound, &reflected_original, lo, hi);
-        let r_sphere = sphere_stride(&on_sphere, &reflected, radius);
+        let r_bound = stride(&on_bound, p, d, free);
+        let r_sphere = sphere_stride(&on_sphere, p, radius);
         let r_limit = r_bound.min(r_sphere);
         let mut best: Vec<F> = on_sphere.iter().map(|&p| theta * p).collect();
         let mut kind = Kind::TrustRegion;
@@ -242,7 +266,7 @@ impl<F: Scalar> Model<F> {
                 r_sphere
             };
             if let Some(candidate) =
-                self.minimize_line(&on_sphere, &reflected, lower, upper)
+                self.minimize_line(&on_sphere, p, lower, upper)
             {
                 let value = self.value(&candidate);
                 if value < best_value {
@@ -252,10 +276,8 @@ impl<F: Scalar> Model<F> {
                 }
             }
         }
-        let gradient: Vec<F> = self.g.iter().map(|&g| -g).collect();
-        let original: Vec<F> =
-            gradient.iter().zip(&self.d).map(|(&g, &d)| g * d).collect();
-        let g_bound = stride(x, &original, lo, hi);
+        let gradient: Vec<F> = g.iter().map(|&g| -g).collect();
+        let g_bound = stride(x, &gradient, d, free);
         let g_sphere = radius / norm(&gradient);
         let limit = if g_bound < g_sphere {
             theta * g_bound
@@ -273,7 +295,8 @@ impl<F: Scalar> Model<F> {
                 kind = Kind::Gradient;
             }
         }
-        (best, kind)
+        p.copy_from_slice(&best);
+        kind
     }
 }
 
@@ -305,18 +328,21 @@ mod tests {
             };
             let model = Model {
                 j: values(1),
-                g: values(2),
-                c: values(3),
-                d: vec![1.0; 2],
+                coefficients: [
+                    values(2),
+                    values(3),
+                    vec![1.0; 2],
+                    vec![0.0; 2],
+                ]
+                .concat(),
             };
-            let (step, kind) = model.select(
-                &[0.0; 2],
-                &[-0.25; 2],
-                &[0.25; 2],
-                &values(4),
-                2.0,
-                0.995,
-            );
+            let mut step = values(4);
+            let free: [_; 2] = std::array::from_fn(|index| FreeCoordinate {
+                index,
+                lower: -0.25,
+                upper: 0.25,
+            });
+            let kind = model.select(&[0.0; 2], &free, &mut step, 2.0, 0.995);
             assert_eq!(format!("{kind:?}"), fields[0]);
             for (got, want) in step.iter().zip(values(5)) {
                 assert!((got - want).abs() < 1e-12);
@@ -333,12 +359,15 @@ mod tests {
     fn simultaneous_bound_hits_stay_feasible() {
         let model = Model {
             j: vec![1.0, 0.0, 0.0, 1.0],
-            g: vec![-10.0, -10.0],
-            c: vec![1.0; 2],
-            d: vec![1.0; 2],
+            coefficients: vec![-10.0, -10.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0],
         };
-        let (p, _) = model
-            .select(&[0.0; 2], &[-1.0; 2], &[0.1; 2], &[1.0; 2], 2.0, 0.995);
+        let free: [_; 2] = std::array::from_fn(|index| FreeCoordinate {
+            index,
+            lower: -1.0,
+            upper: 0.1,
+        });
+        let mut p = [1.0; 2];
+        model.select(&[0.0; 2], &free, &mut p, 2.0, 0.995);
         assert!(p.iter().all(|&p| p > -1.0 && p < 0.1));
         assert!(model.value(&p) < 0.0);
     }

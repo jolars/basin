@@ -7,7 +7,7 @@ use rayon::prelude::*;
 
 use super::{
     JACOBI_SWEEP_LIMIT, JacobiSweeps, Scalar, jacobi_rotation, rotate_columns,
-    scaled_column_norm,
+    sum_of_squares_norm,
 };
 
 pub(super) fn kernel<F: Scalar>(
@@ -77,8 +77,8 @@ fn sweeps<F: Scalar + Send + Sync>(
                             return false;
                         };
                         rotate_columns(p.values, q.values, c, s);
-                        *p.norm = scaled_column_norm(p.values);
-                        *q.norm = scaled_column_norm(q.values);
+                        *p.norm = sum_of_squares_norm(p.values.iter().copied());
+                        *q.norm = sum_of_squares_norm(q.values.iter().copied());
                         rotate_columns(p.right, q.right, c, s);
                         true
                     })
@@ -133,8 +133,10 @@ mod tests {
                 })
                 .collect();
             let mut columns = pack_columns(&a, cols);
-            let mut norms: Vec<_> =
-                columns.chunks_exact(rows).map(scaled_column_norm).collect();
+            let mut norms: Vec<_> = columns
+                .chunks_exact(rows)
+                .map(|column| sum_of_squares_norm(column.iter().copied()))
+                .collect();
             let mut right = vec![F::zero(); cols * cols];
             for j in 0..cols {
                 right[j * cols + j] = F::one();

@@ -15,14 +15,16 @@ use crate::core::convergence::{
 };
 use crate::core::inner::InitialState;
 use crate::core::least_squares::evaluation::{BoundedEvaluation, NllsStep};
-use crate::core::math::dense_svd::{TrustRegionSubproblem, norm};
+use crate::core::math::dense_svd::{
+    TrustRegionSubproblem, norm, norm_iter, small_interior_step,
+};
 use crate::core::math::{MatrixIndex, Scalar, VectorIndex, VectorLen};
 use crate::core::problem::{Jacobian, Problem, Residual};
 use crate::core::solver::Solver;
 use crate::core::state::{PointState, State};
 use crate::core::termination::Termination;
 use crate::{LossFunction, RobustLeastSquares, ScaleRowsInPlace};
-use step::{Model, interior, number, update_radius};
+use step::{FreeCoordinate, Model, interior, number, update_radius};
 
 /// Trust-region-reflective minimization of `½‖r(x)‖²` with box bounds.
 ///
@@ -45,7 +47,10 @@ use step::{Model, interior, number, update_radius};
 /// `min_h g_hᵀh + ½‖J diag(d) h‖² + ½∑ c[i] h[i]²`, `‖h‖ ≤ radius`,
 /// where `g_h = d ⊙ g` and the original step is `d ⊙ h`.
 ///
-/// A thin SVD solves the augmented model `[J diag(d); diag(sqrt(c))]`.
+/// The subproblem uses the augmented model `[J diag(d); diag(sqrt(c))]`.
+/// On the portable path, models with up to four free coordinates in `f64`
+/// first try Cholesky for a well-conditioned step inside the trust region.
+/// A thin SVD handles the general case.
 /// Faer matrices with at least four free coordinates use faer's thin SVD.
 /// Nalgebra matrices with at least six free coordinates use nalgebra's
 /// pure-Rust thin SVD.
@@ -55,12 +60,14 @@ use step::{Model, interior, number, update_radius};
 /// With the corresponding `ndarray_v0_XX-blas` feature, Basin first tries
 /// LAPACK's economy-size SVD for augmented matrices with at least 16 columns,
 /// or at least eight columns and six rows per column.
-/// On the portable path, augmented matrices with at least twelve free columns
-/// and four rows per column first try Householder QR. The reflectors transform
-/// the augmented residual, and a one-sided Jacobi SVD factors the triangular
-/// matrix. Smaller models and failed or nearly rank-deficient reductions use
-/// Jacobi SVD directly, with a limit of 100 sweeps. The default rank cutoff
-/// uses the original augmented dimensions.
+/// Before the portable SVD, augmented matrices with at least twelve free
+/// columns and four rows per column try Householder QR. In `f64` this also
+/// applies to narrower matrices with at least two columns and eight rows
+/// per column. The reflectors transform the augmented residual, and a
+/// one-sided Jacobi SVD factors the triangular matrix. Other shapes and
+/// failed or nearly rank-deficient reductions use Jacobi SVD directly,
+/// with a limit of 100 sweeps. The default rank cutoff uses the original
+/// augmented dimensions.
 ///
 /// Portable and faer SVDs run serially by default. On native builds with
 /// the `parallel` feature, call `with_parallel(true)` to use the active
@@ -363,12 +370,9 @@ impl<V: Clone, F: Scalar, R, M> InitialState<V>
 
 #[derive(Clone, Debug)]
 struct Work<F> {
-    free: Vec<usize>,
-    lower: Vec<F>,
-    upper: Vec<F>,
+    free: Vec<FreeCoordinate<F>>,
     residual: Vec<F>,
-    jacobian: Vec<F>,
-    gradient: Vec<F>,
+    model: Model<F>,
     optimality: F,
     radius: F,
     equal_cost_rejection: bool,
@@ -379,12 +383,13 @@ fn vector<V: VectorIndex<F> + VectorLen, F: Scalar>(v: &V) -> Vec<F> {
     (0..v.vec_len()).map(|i| v.get_scalar(i)).collect()
 }
 
-fn jacobian<M: MatrixIndex<F>, F: Scalar>(
+fn copy_jacobian<M: MatrixIndex<F>, F: Scalar>(
     j: &M,
     rows: usize,
     cols: usize,
-    free: &[usize],
-) -> Option<Vec<F>> {
+    free: &[FreeCoordinate<F>],
+    out: &mut Vec<F>,
+) -> bool {
     assert_eq!(
         j.matrix_rows(),
         rows,
@@ -395,79 +400,93 @@ fn jacobian<M: MatrixIndex<F>, F: Scalar>(
         cols,
         "Jacobian column count must equal parameter count"
     );
-    if (0..rows).any(|i| (0..cols).any(|k| !j.matrix_entry(i, k).is_finite())) {
-        return None;
+    if free.len() == cols {
+        out.clear();
+        out.reserve(rows * cols);
+        for i in 0..rows {
+            out.extend((0..cols).map(|k| j.matrix_entry(i, k)));
+        }
+        return out.iter().all(|x| x.is_finite());
     }
-    Some(
-        (0..rows)
-            .flat_map(|i| free.iter().map(move |&k| j.matrix_entry(i, k)))
-            .collect(),
-    )
+    if (0..rows).any(|i| (0..cols).any(|k| !j.matrix_entry(i, k).is_finite())) {
+        return false;
+    }
+    out.clear();
+    out.reserve(rows * free.len());
+    for i in 0..rows {
+        out.extend(
+            free.iter()
+                .map(|coordinate| j.matrix_entry(i, coordinate.index)),
+        );
+    }
+    true
 }
 
-fn cost<F: Scalar>(r: &[F]) -> F {
-    let length = norm(r);
+fn cost<V: VectorIndex<F> + VectorLen, F: Scalar>(r: &V) -> F {
+    let length = norm_iter((0..r.vec_len()).map(|i| r.get_scalar(i)));
     number::<F>(0.5) * length * length
 }
 
 impl<F: Scalar> Work<F> {
-    fn model<V: VectorIndex<F>>(&mut self, x: &V) -> Option<Model<F>> {
-        let n = self.free.len();
-        let mut model = Model {
-            j: self.jacobian.clone(),
-            g: vec![F::zero(); n],
-            c: vec![F::zero(); n],
-            d: vec![F::one(); n],
-        };
-        self.optimality = F::zero();
-        for i in 0..n {
-            let g = self.gradient[i];
-            let x = x.get_scalar(self.free[i]);
-            let v = if g < F::zero() && self.upper[i].is_finite() {
-                self.upper[i] - x
-            } else if g > F::zero() && self.lower[i].is_finite() {
-                x - self.lower[i]
-            } else {
-                F::one()
-            };
-            model.c[i] = if (g < F::zero() && self.upper[i].is_finite())
-                || (g > F::zero() && self.lower[i].is_finite())
-            {
-                g.abs()
-            } else {
-                F::zero()
-            };
-            model.d[i] = v.sqrt();
-            model.g[i] = model.d[i] * g;
-            let optimality = v * g.abs();
-            if !v.is_finite() || v <= F::zero() || !optimality.is_finite() {
-                return None;
-            }
-            self.optimality = self.optimality.max(optimality);
-            for row in model.j.chunks_mut(n) {
-                row[i] = row[i] * model.d[i];
-            }
-        }
-        model
-            .j
+    fn free_indices(&self) -> Vec<usize> {
+        self.free
             .iter()
-            .chain(&model.g)
-            .all(|x| x.is_finite())
-            .then_some(model)
+            .map(|coordinate| coordinate.index)
+            .collect()
     }
 
-    fn update_gradient(&mut self) -> bool {
+    fn update_model<V: VectorIndex<F>>(&mut self, x: &V) -> bool {
         let n = self.free.len();
-        self.gradient = (0..n)
-            .map(|i| {
-                self.residual
-                    .iter()
-                    .enumerate()
-                    .map(|(row, &r)| self.jacobian[row * n + i] * r)
-                    .sum()
-            })
-            .collect();
-        self.gradient.iter().all(|x| x.is_finite())
+        let model = &mut self.model;
+        model.coefficients.resize(4 * n, F::zero());
+        let (gradient, rest) = model.coefficients.split_at_mut(n);
+        let (curvature, rest) = rest.split_at_mut(n);
+        let (scale, raw_gradient) = rest.split_at_mut(n);
+        for (i, g) in raw_gradient.iter_mut().enumerate() {
+            *g = self
+                .residual
+                .iter()
+                .enumerate()
+                .map(|(row, &r)| model.j[row * n + i] * r)
+                .sum::<F>();
+        }
+        if raw_gradient.iter().any(|g| !g.is_finite()) {
+            return false;
+        }
+        self.optimality = F::zero();
+        for (
+            i,
+            &FreeCoordinate {
+                index,
+                lower,
+                upper,
+            },
+        ) in self.free.iter().enumerate()
+        {
+            let g = raw_gradient[i];
+            let x = x.get_scalar(index);
+            let (v, c) = if g < F::zero() && upper.is_finite() {
+                (upper - x, -g)
+            } else if g > F::zero() && lower.is_finite() {
+                (x - lower, g)
+            } else {
+                (F::one(), F::zero())
+            };
+            curvature[i] = c;
+            scale[i] = v.sqrt();
+            gradient[i] = scale[i] * g;
+            let optimality = v * g.abs();
+            if !v.is_finite() || v <= F::zero() || !optimality.is_finite() {
+                return false;
+            }
+            self.optimality = self.optimality.max(optimality);
+        }
+        for row in model.j.chunks_exact_mut(n) {
+            for (value, &d) in row.iter_mut().zip(scale.iter()) {
+                *value = *value * d;
+            }
+        }
+        model.j.iter().chain(gradient.iter()).all(|x| x.is_finite())
     }
 }
 
@@ -653,11 +672,8 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         assert_eq!(hi.vec_len(), n, "upper bound shape mismatch");
         let mut work = Work {
             free: Vec::new(),
-            lower: Vec::new(),
-            upper: Vec::new(),
             residual: Vec::new(),
-            jacobian: Vec::new(),
-            gradient: Vec::new(),
+            model: Model::default(),
             optimality: F::infinity(),
             radius: F::one(),
             equal_cost_rejection: false,
@@ -681,9 +697,11 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                 work.failed = true;
             }
             if l < u {
-                work.free.push(i);
-                work.lower.push(l);
-                work.upper.push(u);
+                work.free.push(FreeCoordinate {
+                    index: i,
+                    lower: l,
+                    upper: u,
+                });
             }
         }
         let mut value = F::infinity();
@@ -696,7 +714,7 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                     residual_buffer.insert(problem.residual(&param)?)
                 };
                 work.residual = vector(r);
-                value = problem.cost(r, |_| cost(&work.residual));
+                value = problem.cost(r, cost);
                 work.optimality = F::zero();
             } else {
                 let (r, j) = problem.residual_and_jacobian_reusing(
@@ -705,18 +723,18 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                     jacobian_buffer.take(),
                 )?;
                 work.residual = vector(&r);
-                value = problem.cost(&r, |_| cost(&work.residual));
+                value = problem.cost(&r, cost);
                 if let Some((model_r, j)) = problem.model(&r, j) {
                     if let Some(model_r) = model_r {
                         work.residual = vector(&model_r);
                     }
-                    if let Some(values) =
-                        jacobian(&j, work.residual.len(), n, &work.free)
-                    {
-                        work.jacobian = values;
-                    } else {
-                        work.failed = true;
-                    }
+                    work.failed = !copy_jacobian(
+                        &j,
+                        work.residual.len(),
+                        n,
+                        &work.free,
+                        &mut work.model.j,
+                    );
                     *jacobian_buffer = Some(j);
                 } else {
                     work.failed = true;
@@ -732,23 +750,22 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
             work.failed |=
                 !f.is_finite() || work.residual.iter().any(|x| !x.is_finite());
             if !work.failed && !work.free.is_empty() {
-                work.failed = !work.update_gradient();
+                work.failed = !work.update_model(&param);
                 if !work.failed {
-                    if let Some(model) = work.model(&param) {
-                        let scaled: Vec<F> = work
-                            .free
-                            .iter()
-                            .zip(&model.d)
-                            .map(|(&i, &d)| param.get_scalar(i) / d)
-                            .collect();
-                        let auto = norm(&scaled);
-                        work.radius = self.initial_radius.unwrap_or(
-                            if auto > F::zero() { auto } else { F::one() },
+                    let scaled =
+                        work.free.iter().zip(work.model.coefficients().2).map(
+                            |(coordinate, &d)| {
+                                param.get_scalar(coordinate.index) / d
+                            },
                         );
-                        work.failed = !work.radius.is_finite();
-                    } else {
-                        work.failed = true;
-                    }
+                    let auto = norm_iter(scaled);
+                    work.radius =
+                        self.initial_radius.unwrap_or(if auto > F::zero() {
+                            auto
+                        } else {
+                            F::one()
+                        });
+                    work.failed = !work.radius.is_finite();
                 }
             }
         }
@@ -773,9 +790,9 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         self.native_convergence.clear();
         let work = self.work.as_mut().expect("TRF must be initialized");
         let failed = || {
-            Some(Termination::numerical_failure(
+            Termination::numerical_failure(
                 "TRF could not construct or solve a finite feasible trust-region model.",
-            ))
+            )
         };
         if work.failed {
             if let Some(trace) = &mut self.trace {
@@ -784,81 +801,99 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                     "construction",
                     "invalid_initial_model",
                 );
-                trace.observations[index].gradient = work.gradient.clone();
+                trace.observations[index].gradient =
+                    work.model.raw_gradient().to_vec();
                 trace.observations[index].radius_before = Some(work.radius);
             }
-            return Ok({
-                let termination = failed();
-                crate::SolverStep::new(termination.is_none(), termination)
-            });
+            return Ok(crate::SolverStep::stopped(failed()));
         }
-        let Some(model) = work.model(state.param()) else {
-            if let Some(trace) = &mut self.trace {
-                let index = trace.event(
-                    state.current_record().unwrap().cost.unwrap(),
-                    "construction",
-                    "invalid_scaling",
-                );
-                trace.observations[index].gradient = work.gradient.clone();
-                trace.observations[index].radius_before = Some(work.radius);
-            }
-            work.failed = true;
-            return Ok({
-                let termination = failed();
-                crate::SolverStep::new(termination.is_none(), termination)
-            });
-        };
+        let model = &work.model;
+        let (gradient, curvature, scale) = model.coefficients();
         let n = work.free.len();
         let m = work.residual.len();
-        let mut augmented = model.j.clone();
-        augmented.resize((m + n) * n, F::zero());
-        for i in 0..n {
-            augmented[(m + i) * n + i] = model.c[i].sqrt();
-        }
-        let mut rhs = work.residual.clone();
-        rhs.resize(m + n, F::zero());
         let native_svd = if self.parallel {
             M::parallel_thin_svd_kernel()
         } else {
             M::thin_svd_kernel()
         };
-        let Some(subproblem) = TrustRegionSubproblem::factor(
-            augmented,
-            n,
-            rhs,
-            native_svd,
-            self.rank_tolerance,
-            self.parallel,
-        ) else {
-            if let Some(trace) = &mut self.trace {
-                let index = trace.event(
-                    state.current_record().unwrap().cost.unwrap(),
-                    "construction",
-                    "factorization_failed",
-                );
-                let row = &mut trace.observations[index];
-                row.gradient = model.g.clone();
-                row.curvature = model.c.clone();
-                row.coordinate_scale = model.d.clone();
-                row.free = work.free.clone();
-                row.radius_before = Some(work.radius);
-            }
-            work.failed = true;
-            return Ok({
-                let termination = failed();
-                crate::SolverStep::new(termination.is_none(), termination)
-            });
+        let mut interior_step = if native_svd.is_none() {
+            small_interior_step(
+                &model.j,
+                curvature,
+                gradient,
+                work.radius,
+                self.rank_tolerance,
+            )
+        } else {
+            None
         };
-        let x: Vec<F> = work
+        let factor = || {
+            let mut augmented = Vec::with_capacity((m + n) * n);
+            augmented.extend_from_slice(&model.j);
+            augmented.resize((m + n) * n, F::zero());
+            for i in 0..n {
+                augmented[(m + i) * n + i] = curvature[i].sqrt();
+            }
+            let mut rhs = Vec::with_capacity(m + n);
+            rhs.extend_from_slice(&work.residual);
+            rhs.resize(m + n, F::zero());
+            TrustRegionSubproblem::factor(
+                augmented,
+                n,
+                rhs,
+                native_svd,
+                self.rank_tolerance,
+                self.parallel,
+            )
+        };
+        let mut subproblem = None;
+        let point = work
             .free
             .iter()
-            .map(|&i| state.param().get_scalar(i))
-            .collect();
+            .map(|coordinate| state.param().get_scalar(coordinate.index));
+        let mut inline_point = [F::zero(); 4];
+        let heap_point;
+        let x = if n <= inline_point.len() {
+            for (value, coordinate) in inline_point.iter_mut().zip(point) {
+                *value = coordinate;
+            }
+            &inline_point[..n]
+        } else {
+            heap_point = point.collect::<Vec<_>>();
+            &heap_point
+        };
         let theta = number::<F>(0.995).max(F::one() - work.optimality);
         let old_cost = state.current_record().unwrap().cost.unwrap();
         for _ in 0..self.max_inner_attempts {
-            let result = subproblem
-                .trust_step(work.radius, self.max_subproblem_iterations);
+            let (mut direct, mut fallback);
+            let result = if let Some(step) = interior_step.take() {
+                direct = step;
+                Some(&mut direct[..n])
+            } else {
+                if subproblem.is_none() {
+                    subproblem = factor();
+                }
+                let Some(subproblem) = &subproblem else {
+                    if let Some(trace) = &mut self.trace {
+                        let index = trace.event(
+                            old_cost,
+                            "construction",
+                            "factorization_failed",
+                        );
+                        let row = &mut trace.observations[index];
+                        row.gradient = gradient.to_vec();
+                        row.curvature = curvature.to_vec();
+                        row.coordinate_scale = scale.to_vec();
+                        row.free = work.free_indices();
+                        row.radius_before = Some(work.radius);
+                    }
+                    work.failed = true;
+                    return Ok(crate::SolverStep::stopped(failed()));
+                };
+                fallback = subproblem
+                    .trust_step(work.radius, self.max_subproblem_iterations);
+                fallback.as_deref_mut()
+            };
             self.trace.as_mut().map(|trace| {
                 let mut row = LeastSquaresObservation::model(old_cost);
                 row.event = "subproblem";
@@ -867,65 +902,74 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                 row.model_solves = 1;
                 row.radius_before = Some(work.radius);
                 row.radius_after = Some(work.radius);
-                row.gradient = model.g.clone();
-                row.curvature = model.c.clone();
-                row.coordinate_scale = model.d.clone();
-                row.free = work.free.clone();
+                row.gradient = gradient.to_vec();
+                row.curvature = curvature.to_vec();
+                row.coordinate_scale = scale.to_vec();
+                row.free = work.free_indices();
                 if let Some(p) = &result {
-                    row.step = p.clone();
+                    row.step = p.to_vec();
                     row.step_norm = Some(norm(p));
                 }
                 trace.push(row)
             });
-            let Some(p) = result else {
+            let Some(h) = result else {
                 break;
             };
-            let (mut h, _) = model.select(
-                &x,
-                &work.lower,
-                &work.upper,
-                &p,
-                work.radius,
-                theta,
-            );
+            let _ = model.select(x, &work.free, h, work.radius, theta);
             let mut trial = state.param().clone();
-            let mut feasible = true;
-            let mut roundoff = F::zero();
-            for i in 0..n {
-                if let Some(value) = interior(
-                    x[i] + model.d[i] * h[i],
-                    work.lower[i],
-                    work.upper[i],
-                    false,
-                ) {
-                    trial.set_scalar(work.free[i], value);
-                    h[i] = (value - x[i]) / model.d[i];
-                    // Reconstructing a small step loses accuracy at the
-                    // parameter scale, measured here in scaled coordinates.
-                    roundoff = roundoff.hypot(
-                        (F::epsilon() * x[i].abs().max(value.abs()))
-                            / model.d[i],
-                    );
+            let mut feasible_coordinates = n;
+            for (
+                i,
+                &FreeCoordinate {
+                    index,
+                    lower,
+                    upper,
+                },
+            ) in work.free.iter().enumerate()
+            {
+                if let Some(value) =
+                    interior(x[i] + scale[i] * h[i], lower, upper, false)
+                {
+                    trial.set_scalar(index, value);
+                    h[i] = (value - x[i]) / scale[i];
                 } else {
-                    feasible = false;
+                    feasible_coordinates = i;
                     break;
                 }
             }
-            let length = norm(&h);
-            let predicted = -model.value(&h);
+            let feasible = feasible_coordinates == n;
+            let length = norm(h);
+            let predicted = -model.value(h);
+            let radius_excess = length - work.radius;
+            let radius_tolerance =
+                number::<F>(64.0) * F::epsilon() * work.radius;
+            // Reconstructing a step loses accuracy at the parameter scale.
+            // Compute that allowance when needed by the radius check or trace.
+            let roundoff = if self.trace.is_some()
+                || radius_excess > radius_tolerance
+            {
+                (0..feasible_coordinates).fold(F::zero(), |roundoff, i| {
+                    let value = trial.get_scalar(work.free[i].index);
+                    roundoff.hypot(
+                        (F::epsilon() * x[i].abs().max(value.abs())) / scale[i],
+                    )
+                })
+            } else {
+                F::zero()
+            };
             let selection_record = self.trace.as_mut().map(|trace| {
                 let mut row = LeastSquaresObservation::model(old_cost);
                 row.event = "selection";
                 row.outcome = Some("selected");
                 row.radius_before = Some(work.radius);
                 row.radius_after = Some(work.radius);
-                row.step = h.clone();
+                row.step = h.to_vec();
                 row.step_norm = Some(length);
                 row.predicted_reduction = Some(predicted);
-                row.gradient = model.g.clone();
-                row.curvature = model.c.clone();
-                row.coordinate_scale = model.d.clone();
-                row.free = work.free.clone();
+                row.gradient = gradient.to_vec();
+                row.curvature = curvature.to_vec();
+                row.coordinate_scale = scale.to_vec();
+                row.free = work.free_indices();
                 row.arithmetic = vec![
                     ("coordinate_roundoff", roundoff),
                     ("feasible", if feasible { F::one() } else { F::zero() }),
@@ -937,11 +981,9 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
             // preserve the last accepted point as a numerical stop.
             if feasible
                 && work.equal_cost_rejection
-                && work
-                    .free
-                    .iter()
-                    .zip(&x)
-                    .all(|(&i, &x)| trial.get_scalar(i) == x)
+                && work.free.iter().zip(x).all(|(coordinate, &x)| {
+                    trial.get_scalar(coordinate.index) == x
+                })
             {
                 if let Some(index) = selection_record {
                     self.trace.as_mut().unwrap().observations[index].outcome =
@@ -965,10 +1007,7 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                 }
                 break;
             }
-            if length - work.radius
-                > number::<F>(64.0) * F::epsilon() * work.radius
-                    + number::<F>(4.0) * roundoff
-            {
+            if radius_excess > radius_tolerance + number::<F>(4.0) * roundoff {
                 if let Some(index) = selection_record {
                     self.trace.as_mut().unwrap().observations[index].outcome =
                         Some("outside_radius");
@@ -979,11 +1018,11 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                 let mut row = LeastSquaresObservation::model(old_cost);
                 row.event = "trial";
                 row.trial = true;
-                row.step = h.clone();
-                row.gradient = model.g.clone();
-                row.curvature = model.c.clone();
-                row.coordinate_scale = model.d.clone();
-                row.free = work.free.clone();
+                row.step = h.to_vec();
+                row.gradient = gradient.to_vec();
+                row.curvature = curvature.to_vec();
+                row.coordinate_scale = scale.to_vec();
+                row.free = work.free_indices();
                 row.radius_before = Some(work.radius);
                 row.predicted_reduction = Some(predicted);
                 row.step_norm = Some(length);
@@ -1003,14 +1042,19 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                 return Err(error);
             }
             let raw_r = residual_buffer.as_ref().unwrap();
-            let r = vector(raw_r);
-            assert_eq!(r.len(), m, "residual shape changed during solve");
-            let new_cost = problem.cost(raw_r, |_| cost(&r));
+            assert_eq!(
+                raw_r.vec_len(),
+                m,
+                "residual shape changed during solve"
+            );
+            let new_cost = problem.cost(raw_r, cost);
             if let Some(index) = trial_record {
                 self.trace.as_mut().unwrap().observations[index].trial_cost =
                     Some(new_cost);
             }
-            if !new_cost.is_finite() || r.iter().any(|x| !x.is_finite()) {
+            if !new_cost.is_finite()
+                || (0..m).any(|i| !raw_r.get_scalar(i).is_finite())
+            {
                 work.equal_cost_rejection = false;
                 work.radius = number::<F>(0.25) * length;
                 if let Some(index) = trial_record {
@@ -1062,10 +1106,15 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                     }
                     break;
                 };
-                let values =
-                    jacobian(&j, m, state.param().vec_len(), &work.free);
+                let valid = copy_jacobian(
+                    &j,
+                    m,
+                    state.param().vec_len(),
+                    &work.free,
+                    &mut work.model.j,
+                );
                 *jacobian_buffer = Some(j);
-                let Some(j) = values else {
+                if !valid {
                     if let Some(trace) = &mut self.trace {
                         trace.event(
                             old_cost,
@@ -1074,12 +1123,14 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                         );
                     }
                     break;
-                };
-                work.residual = model_r.map_or(r, |r| vector(&r));
-                work.jacobian = j;
+                }
+                let model_r = model_r.as_ref().unwrap_or(raw_r);
+                work.residual.clear();
+                work.residual.extend(
+                    (0..model_r.vec_len()).map(|i| model_r.get_scalar(i)),
+                );
                 state.replace(trial, new_cost);
-                work.failed = !work.update_gradient()
-                    || work.model(state.param()).is_none();
+                work.failed = !work.update_model(state.param());
                 if work.failed {
                     if let Some(trace) = &mut self.trace {
                         trace.event(
@@ -1090,8 +1141,11 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                     }
                 }
                 return Ok({
-                    let termination = if work.failed { failed() } else { None };
-                    crate::SolverStep::new(termination.is_none(), termination)
+                    if work.failed {
+                        crate::SolverStep::stopped(failed())
+                    } else {
+                        crate::SolverStep::completed()
+                    }
                 });
             }
         }
@@ -1101,10 +1155,7 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
             trace.observations[index].radius_after = Some(work.radius);
         }
         work.failed = true;
-        Ok({
-            let termination = failed();
-            crate::SolverStep::new(termination.is_none(), termination)
-        })
+        Ok(crate::SolverStep::stopped(failed()))
     }
 
     fn convergence_report(
@@ -1155,8 +1206,8 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
             trace.clear();
             if let Some(work) = &self.work {
                 let mut row = LeastSquaresObservation::model(base_cost);
-                row.gradient = work.gradient.clone();
-                row.free = work.free.clone();
+                row.gradient = work.model.raw_gradient().to_vec();
+                row.free = work.free_indices();
                 row.radius_before = Some(work.radius);
                 if work.free.is_empty() && !work.failed {
                     row.checks.push(LeastSquaresCheck {
