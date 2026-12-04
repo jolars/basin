@@ -1,0 +1,28 @@
+# Benchmarks
+
+Compare solver implementations on shared problems, or compare [linear-algebra backends](./backends/) for a fixed solver and problem.
+
+## Smooth unconstrained optimization
+
+- [Gradient descent](../solvers/first-order/gradient-descent/#benchmarks)
+- [Nonlinear conjugate gradient](../solvers/first-order/nonlinear-cg/#benchmarks)
+- [BFGS](../solvers/quasi-newton/bfgs/#benchmarks)
+- [L-BFGS](../solvers/quasi-newton/l-bfgs/#benchmarks)
+
+## Constrained optimization
+
+- [L-BFGS-B](../solvers/quasi-newton/l-bfgs-b/#benchmarks)
+- [SLSQP](../solvers/general-constrained/slsqp/#benchmarks)
+- [COBYLA](../solvers/derivative-free/cobyla/#benchmarks)
+
+## Derivative-free and global search
+
+- [Nelder–Mead](../solvers/derivative-free/nelder-mead/#benchmarks)
+- [NEWUOA](../solvers/derivative-free/newuoa/#benchmarks)
+- [Active CMA-ES](../solvers/global-and-stochastic/cma-es/#benchmarks)
+
+## Nonlinear least squares
+
+- [Levenberg–Marquardt](../solvers/nonlinear-least-squares/levenberg-marquardt/#benchmarks)
+- [Powell dogleg](../solvers/trust-region/trust-region-newton/#benchmarks)
+- [Trust-region reflective](../solvers/nonlinear-least-squares/trust-region-reflective/#benchmarks)

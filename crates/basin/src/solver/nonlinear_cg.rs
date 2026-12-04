@@ -120,6 +120,10 @@ pub enum CgUpdate {
 /// and `Clone`; optional convergence checks add their own capabilities.
 /// No matrix operations or BLAS/LAPACK provider are required.
 ///
+/// # Benchmarks
+///
+/// [Nonlinear conjugate gradient benchmarks](https://basin.rs/guide/solvers/first-order/nonlinear-cg/#benchmarks)
+///
 /// # References
 ///
 /// William W. Hager and Hongchao Zhang, “A new conjugate gradient method with

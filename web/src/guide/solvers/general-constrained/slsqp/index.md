@@ -1,5 +1,7 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # SLSQP
@@ -108,6 +110,44 @@ Use `EvaluationKind::ConstraintValues` to budget nonlinear block callbacks
 and `EvaluationKind::ConstraintJacobian` to budget requests for the combined
 nonlinear Jacobian.
 
+## Benchmarks
+
+SLSQP minimizes the coupled quadratic
+
+$$
+f(\mathbf{x}) = \sum_{i=1}^{n}(x_i - 1)^2 + \sum_{i=1}^{n-1}(x_{i+1} - x_i)^2,
+$$
+
+with $n = 100$, subject to the nonlinear constraint
+
+$$
+\frac{1}{n}\sum_{i=1}^{n}x_i^2 \le 0.75^2.
+$$
+
+The unique optimum has every coordinate equal to $0.75$, with
+$f^\star = 6.25$. The start is $x_i = 0.3 + 0.4(i - 1)/n$. Both the objective
+gradient and constraint Jacobian are analytic. Dividing the constraint by $n$
+keeps its scale independent of dimension.
+
+Basin is compared with [slsqp](https://docs.rs/slsqp/latest/slsqp/)
+{{ data.versions.slsqp }}, a Rust translation of NLopt, and native NLopt. Basin uses
+Kraft's composite accuracy test at $10^{-10}$. The references use an absolute
+function-change tolerance of $10^{-10}$, with their other optional objective and
+step tolerances disabled. Basin has a 200-iteration safety cap; the references
+have a 200-objective-evaluation cap. The objective curve uses a
+constraint-violation tolerance of $10^{-8}$.
+
+<CompetitorFigure solver="slsqp" problem="constrained_quadratic" />
+
+Termination statuses and independent accuracy and feasibility checks are
+reported in the run details. Passing an independent solution check does not mean
+that the solver reported convergence. The main curve records best feasible
+trials, which can differ from the returned point.
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
+[Backend benchmark](../../../benchmarks/backends/#slsqp)
+
 ## Implementation
 
 `SelectedFirstOrderState` publishes the latest accepted point with its matching
@@ -130,7 +170,5 @@ Reference comparisons use [Jacob Williams's SLSQP
 1.6.1](https://github.com/jacobwilliams/slsqp/tree/97884f98042624007f736dc536fa5636906ff26a)
 with the original NNLS kernel and inexact line search. Basin does not expose the
 reference's exact line search or alternative BVLS kernel.
-
-See the [library benchmark](../../../benchmarks/constrained/#slsqp) for this solver.
 
 <References :entries='["kraft-1988"]' />

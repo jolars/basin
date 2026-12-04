@@ -64,6 +64,7 @@
 
 ## Benchmarks
 
+- [Benchmark index](https://basin.rs/guide/benchmarks/): solver comparisons by problem family
 - [Smooth unconstrained optimization](https://basin.rs/guide/benchmarks/smooth-unconstrained/)
 - [Constrained optimization](https://basin.rs/guide/benchmarks/constrained/)
 - [Derivative-free and global search](https://basin.rs/guide/benchmarks/derivative-free-and-global/)

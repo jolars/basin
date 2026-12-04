@@ -1,5 +1,7 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # BFGS
@@ -102,6 +104,41 @@ update. It is an algorithm safeguard, not a convergence tolerance. Keep
 iteration and evaluation budgets on the executor, then inspect the termination
 report to distinguish convergence from a budget limit or a line-search failure.
 
+## Benchmarks
+
+Basin and [argmin's BFGS](https://docs.rs/argmin/0.11.0/argmin/solver/quasinewton/struct.BFGS.html)
+{{ data.versions.argmin }} solve the same 100-variable chained Rosenbrock problem
+from the alternating start $(-1.2, 1, -1.2, 1, \ldots)$. Both use `Vec<f64>`,
+analytic gradients, and an identity initial inverse Hessian. The harness
+disables Basin's default first-update rescaling to match argmin's unscaled
+identity seed.
+
+Both use a Moré–Thuente line search with sufficient-decrease coefficient
+$10^{-4}$, curvature coefficient $0.9$, relative bracket tolerance $10^{-10}$,
+an initial trial step of 1, and step bounds $[\sqrt{\epsilon},10^{10}]$, where
+$\epsilon$ is `f64` machine epsilon. Basin caps each search at 20 evaluations;
+argmin exposes no equivalent cap. Both seek $f \le 10^{-10}$ with a
+{{ data.iterations }}-iteration safety cap. Argmin's optional gradient and
+cost-change stops are zeroed, and Basin's gradient stop is disabled.
+
+<CompetitorFigure solver="bfgs" problem="rosenbrock" />
+
+Basin applies the inverse-BFGS update through in-place rank-one operations,
+requiring quadratic work in the dimension. Argmin 0.11 evaluates the factored
+update with dense matrix products, requiring cubic work. Curvature safeguards,
+line-search details, and rounding can also change trajectories. The curves show
+effectiveness at this dimension, including those implementation differences.
+
+Samples follow initialization and accepted iterates, with an endpoint after
+solver teardown. The run details report objective and gradient callback counts,
+including repeated evaluations at line-search endpoints. Independent checks
+recompute the returned point's objective and require the common target outside
+the timer. A failed or budget-limited run remains in the data.
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
+[Backend benchmark](../../../benchmarks/backends/#bfgs)
+
 ## Implementation
 
 BFGS publishes the current point, objective, and gradient through
@@ -130,7 +167,5 @@ initialization. Named initializers enforce their own seed contracts. See the
 API's [Backends
 section](https://docs.rs/basin/latest/basin/solver/bfgs/struct.Bfgs.html#backends)
 for the exact capability requirements.
-
-See the [library benchmark](../../../benchmarks/smooth-unconstrained/#bfgs) for this solver.
 
 <References :entries='["nocedal-wright-2006"]' />

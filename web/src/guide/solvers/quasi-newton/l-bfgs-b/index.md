@@ -1,5 +1,7 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # L-BFGS-B
@@ -216,6 +218,44 @@ Basin retains up to ten curvature pairs by default. `with_m_capacity(m)` changes
 this capacity for a fresh solve. Increasing it stores more information and uses
 more memory, but does not guarantee faster convergence.
 
+## Benchmarks
+
+Basin is compared with [lbfgsb](https://docs.rs/lbfgsb/0.1.1/lbfgsb/)
+{{ data.versions.lbfgsb }}, which wraps Stephen Becker's C translation of L-BFGS-B
+3.0. This case scales the reference's [extended Rosenbrock
+driver](https://github.com/stephenbeckr/L-BFGS-B-C/blob/master/src/driver3.c)
+to 20,000 variables:
+
+$$
+f(\mathbf{x}) = (x_1 - 1)^2 + 4\sum_{i=2}^{n}(x_i - x_{i-1}^2)^2.
+$$
+
+Every coordinate starts at 3. Lower bounds alternate between 1 and $-100$,
+starting with 1, and every upper bound is 100. The all-ones vector attains
+$f^\star = 0$ on the box faces. Both implementations use `Vec<f64>`, fused
+analytic objective and gradient evaluations, and ten curvature pairs.
+
+Both stop when the projected-gradient infinity norm reaches $10^{-8}$.
+The signed relative-reduction tolerance is zero (`factr = 0`), so a
+nonpositive reduction can also stop a run. Both use a Moré–Thuente line search
+with sufficient-decrease coefficient $10^{-3}$, curvature coefficient 0.9,
+relative bracket tolerance 0.1, and at most 20 evaluations per search. Safety
+limits are 2,000 iterations and 10,000 objective calls, checked at accepted
+iteration boundaries.
+
+<CompetitorFigure solver="lbfgsb" problem="extended_rosenbrock" />
+
+The curves sample initialization and accepted iterates, followed by an endpoint
+that includes solver teardown. Independent checks recompute the objective and
+projected gradient, require an objective gap at most $10^{-10}$, and check
+returned and trial bound violations against $10^{-12}$. They check objective
+accuracy and stationarity, rather than coordinate accuracy along this
+ill-conditioned valley. The problem size gives both implementations at least
+20 ms per solve on the measurement machine, including with intermediate trace
+recording disabled.
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
 ## Implementation
 
 The default solver ports the L-BFGS-B 3.0 Fortran implementation, including its
@@ -245,9 +285,6 @@ model uses pure-Rust factorizations without a BLAS/LAPACK provider. See the
 API's [Backends
 section](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.LimitedMemoryBfgs.html#backends)
 for the exact capability requirements.
-
-See the [library benchmark](../../../benchmarks/constrained/#l-bfgs-b) for this
-solver.
 
 <References
 :entries='["byrd-lu-nocedal-zhu-1995", "zhu-byrd-lu-nocedal-1997", "morales-nocedal-2011", "more-thuente-1994"]' />

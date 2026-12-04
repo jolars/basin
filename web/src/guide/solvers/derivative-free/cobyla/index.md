@@ -1,5 +1,7 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # COBYLA
@@ -105,6 +107,44 @@ The selected point follows COBYLA's feasibility and merit rules. Its objective
 can increase as feasibility improves, so objective-only executor targets and
 stall checks are unavailable for this state.
 
+## Benchmarks
+
+The constrained fixture minimizes a coupled quadratic,
+
+$$
+f(\mathbf{x}) = \sum_{i=1}^{n}(x_i - 1)^2 + \sum_{i=1}^{n-1}(x_{i+1} - x_i)^2,
+$$
+
+with $n = 30$, $0 \le x_i \le 2$, and $\sum_i x_i \le 0.75n$. The unique optimum
+has every coordinate equal to $0.75$ and $f^\star = n/16 = 1.875$. The
+deterministic start is $x_i = 0.3 + 0.4(i - 1)/n$.
+
+Basin's PRIMA implementation is compared with [cobyla](https://docs.rs/cobyla/)
+{{ data.versions.cobyla }}, derived from NLopt, and native NLopt 2.9.1 through the
+[nlopt](https://docs.rs/nlopt/) {{ data.versions.nlopt }} Rust bindings. All three
+use an initial radius of $0.5$, a final radius of about $7.45 \times 10^{-9}$,
+a 10,000-objective-call budget, and disabled optional objective-change stops.
+The references use native bounds and a zero tolerance for the sum constraint.
+Objective trials enter the main curve only when their maximum constraint
+violation is at most $1.49 \times 10^{-8}$.
+
+The [NLopt variant](https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/#cobyla-constrained-optimization-by-linear-approximations)
+modifies Powell's original implementation with explicit bound handling,
+trust-region increases, and deterministic simplex perturbations. Basin follows
+modern PRIMA, so matched budgets and radii do not imply identical trajectories.
+
+<CompetitorFigure solver="cobyla" problem="quadratic_30d" />
+
+Read the violation plot alongside objective progress: an infeasible trial with a
+lower objective is not a better constrained solution. Small negative objective
+gaps permitted by the feasibility tolerance appear at the display floor.
+
+Constraint counts use different callback units. Basin records vector callbacks
+including bounds, while both references record scalar nonlinear callbacks and
+exclude native bounds.
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
 ## Implementation
 
 COBYLA publishes the selected point, objective, and `ViolationReport` through
@@ -126,7 +166,5 @@ linear blocks additionally require the dense matrix capabilities documented
 in the API. The simplex calculations use pure-Rust internal buffers, need no
 BLAS/LAPACK provider, and work on WASM. Basin ports and cross-validates the
 algorithm against [PRIMA](https://github.com/libprima/prima).
-
-See the [library benchmark](../../../benchmarks/constrained/#cobyla) for this solver.
 
 <References :entries='["powell-1994-cobyla"]' />

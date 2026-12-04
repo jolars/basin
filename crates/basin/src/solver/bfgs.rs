@@ -65,6 +65,10 @@ pub use initial_inverse_hessian::{
 /// to infer the matrix type, or supply it explicitly with
 /// [`with_matrix_and_line_search`](Self::with_matrix_and_line_search).
 ///
+/// # Benchmarks
+///
+/// [BFGS benchmarks](https://basin.rs/guide/solvers/quasi-newton/bfgs/#benchmarks)
+///
 /// # Examples
 ///
 /// BFGS on the 2-D Rosenbrock function over the dependency-free

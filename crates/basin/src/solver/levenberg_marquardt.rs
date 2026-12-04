@@ -280,6 +280,10 @@ pub enum LmDamping {
 /// factor of two. Both go to zero at the optimum, so cost-based
 /// termination criteria are unaffected.
 ///
+/// # Benchmarks
+///
+/// [Levenberg–Marquardt benchmarks](https://basin.rs/guide/solvers/nonlinear-least-squares/levenberg-marquardt/#benchmarks)
+///
 /// # Examples
 ///
 /// Least-squares fit of an affine residual `r(x) = (x₀ − 1, x₁ − 2)` whose

@@ -65,6 +65,10 @@ use crate::line_search::{
 /// `ndarray::Array1<F>` (feature `ndarray`), and `faer::Col<F>` (feature
 /// `faer`) for both `f32` and `f64`.
 ///
+/// # Benchmarks
+///
+/// [Gradient descent benchmarks](https://basin.rs/guide/solvers/first-order/gradient-descent/#benchmarks)
+///
 /// # References
 ///
 /// Polyak, B. T. (1964). "Some methods of speeding up the convergence of

@@ -23,6 +23,10 @@ use crate::core::math::{
 /// handles negative curvature directly.
 ///
 /// [`Steihaug`]: super::Steihaug
+///
+/// # Benchmarks
+///
+/// [Powell dogleg benchmarks](https://basin.rs/guide/solvers/trust-region/trust-region-newton/#benchmarks)
 #[derive(Debug, Clone, Copy, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Dogleg;

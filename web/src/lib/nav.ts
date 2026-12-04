@@ -9,6 +9,7 @@ export type DocsNavItem = NavLink | { label: string; children: DocsNavItem[] };
 
 /** Sidebar links for the benchmark guides. */
 export const BENCHMARK_LINKS: DocsNavItem[] = [
+    { label: "Overview", href: "guide/benchmarks/" },
     {
         label: "Competitors",
         children: [

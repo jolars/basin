@@ -105,6 +105,10 @@ use crate::{VectorIndex, VectorLen};
 /// `problem.cost(state.param())` by a factor of two. Both go to zero
 /// at the optimum, so cost-based termination criteria are unaffected.
 ///
+/// # Benchmarks
+///
+/// [Sparse Gauss–Newton backend benchmark](https://basin.rs/guide/benchmarks/backends/#gaussnewton)
+///
 /// # Examples
 ///
 /// Identical setup to [`LevenbergMarquardt`](crate::LevenbergMarquardt):

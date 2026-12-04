@@ -1,5 +1,7 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # L-BFGS
@@ -90,6 +92,25 @@ Basin retains up to ten curvature pairs by default. `with_m_capacity(m)` changes
 this capacity for a fresh solve. Increasing it stores more information and uses
 more memory, but does not guarantee faster convergence.
 
+## Benchmarks
+
+Basin, argmin, and NLopt solve the 100-variable chained Rosenbrock problem
+from the alternating start $(-1.2, 1, -1.2, 1, \ldots)$. All three retain ten curvature pairs. Basin and argmin use a
+Moré–Thuente line search. NLopt supplies its bundled L-BFGS implementation,
+whose line search is not configurable through the harness's API.
+
+All seek $f \le 10^{-10}$. Basin and argmin have a {{ data.iterations }}-iteration
+safety cap. Basin disables its gradient check, and argmin sets its gradient
+and cost-change tolerances to zero. NLopt has
+a {{ data.iterations }}-objective-evaluation cap. These limits bound the runs; they
+do not prescribe equal work.
+
+<CompetitorFigure solver="lbfgs" problem="rosenbrock" />
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
+[Backend benchmark](../../../benchmarks/backends/#l-bfgs)
+
 ## Implementation
 
 The unconstrained mode uses the two-loop recursion with a scaled identity
@@ -109,8 +130,6 @@ storage must be contiguous; strided ndarray views are unsupported. See the API's
 [Backends
 section](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.LimitedMemoryBfgs.html#backends)
 for the exact capability requirements.
-
-See the [library benchmark](../../../benchmarks/smooth-unconstrained/#l-bfgs) for this solver.
 
 <References
 :entries='["liu-nocedal-1989", "nocedal-wright-2006", "more-thuente-1994"]' />

@@ -1,5 +1,7 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # Nonlinear conjugate gradient
@@ -116,6 +118,28 @@ makes every direction steepest descent. The Hager–Zhang coefficient parameter
 `eta` controls its update safeguard, rather than a stopping tolerance, and has
 no effect on Polak–Ribière+.
 
+## Benchmarks
+
+Basin and argmin {{ data.versions.argmin }} use Polak–Ribière+ on the same
+100-variable chained Rosenbrock problem. Both start at
+$(-1.2, 1, -1.2, 1, \ldots)$ and use the same analytic objective and gradient
+with `Vec<f64>`. Both aim for an objective of $10^{-10}$ with a
+10,000-iteration safety cap.
+
+Both use Moré–Thuente with sufficient decrease $10^{-4}$, curvature $0.1$,
+initial step $1$, relative bracket tolerance $10^{-10}$, and step bounds
+$[\sqrt{\epsilon}, 10^{10}]$, where $\epsilon$ is machine epsilon for `f64`.
+Optional restart rules are disabled. Basin still restarts when its direction
+fails the sufficient descent test and retries a failed conjugate-direction
+search along the negative gradient. Basin reuses accepted line-search
+evaluations. Argmin reevaluates the objective and gradient at the accepted point.
+
+<CompetitorFigure solver="nonlinear_cg" problem="rosenbrock" />
+
+The chart follows the best objective among accepted iterates.
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
 ## Implementation
 
 Basin stores the search direction and restart bookkeeping on `NonlinearCg` and
@@ -142,8 +166,6 @@ optional convergence check can impose additional capabilities. See the API's
 [Backends
 section](https://docs.rs/basin/latest/basin/solver/nonlinear_cg/struct.NonlinearCg.html#backends)
 for the exact requirements.
-
-See the [library benchmark](../../../benchmarks/smooth-unconstrained/#nonlinear-conjugate-gradient) for this solver.
 
 <References
 :entries='["hager-zhang-2005", "polak-ribiere-1969", "gilbert-nocedal-1992"]' />

@@ -1,5 +1,6 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import DoglegFigure from "#lib/benchmarks/DoglegFigure.vue";
 </script>
 
 # Trust-region Newton
@@ -122,6 +123,25 @@ Exact mode reuses the Hessian across radius retries at one point. Matrix-free
 mode must repeat CG products when it retries with a smaller radius. Count and
 limit `EvaluationKind::HessianProduct` separately when those calls dominate the
 cost.
+
+## Benchmarks
+
+The Powell dogleg comparison uses the first published start for BoxBOD, one of
+the 27 NIST Statistical Reference Datasets for nonlinear regression. All three
+configurations use the same residuals and analytic Jacobian, with `f64` and
+nalgebra 0.34.
+
+Basin's dogleg uses the Gauss–Newton least-squares model, with Cholesky on
+$J^\top J$ and a Cauchy step if the solve fails. The
+[`dogleg` 0.1.1 crate](https://docs.rs/dogleg/0.1.1/dogleg/) uses an SVD of
+the Jacobian. The unscaled configuration shares Basin's Euclidean trust region
+and initial radius of 1. The default configuration uses the crate's own
+scaling and initial radius. Each implementation applies its own acceptance
+and stopping rules.
+
+<DoglegFigure />
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
 
 ## Implementation
 

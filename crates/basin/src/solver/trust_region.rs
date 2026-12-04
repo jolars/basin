@@ -412,6 +412,10 @@ where
 /// can synthesize a full Hessian on supported matrix backends and a Hessian
 /// product on any vector backend.
 ///
+/// # Benchmarks
+///
+/// [Powell dogleg benchmarks](https://basin.rs/guide/solvers/trust-region/trust-region-newton/#benchmarks)
+///
 /// # References
 ///
 /// Nocedal, J., & Wright, S. J. (2006). *Numerical Optimization* (2nd ed.),

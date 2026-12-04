@@ -140,6 +140,10 @@ use workspace::Distribution;
 /// updates, and symmetric eigendecomposition. All dense implementations work
 /// in pure Rust. Specify `M` on the solver; shared progress has no matrix type.
 ///
+/// # Benchmarks
+///
+/// [Active CMA-ES benchmarks](https://basin.rs/guide/solvers/global-and-stochastic/cma-es/#benchmarks)
+///
 /// # Examples
 ///
 /// ```

@@ -132,6 +132,10 @@ pub enum SlsqpFailure {
 /// required from the backend. All factorizations are pure Rust and work on
 /// WASM without BLAS/LAPACK. The reference fixtures use `f64`.
 ///
+/// # Benchmarks
+///
+/// [SLSQP benchmarks](https://basin.rs/guide/solvers/general-constrained/slsqp/#benchmarks)
+///
 /// # References
 ///
 /// Kraft, D. (1988). *A software package for sequential quadratic programming*.

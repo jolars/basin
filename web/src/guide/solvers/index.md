@@ -44,8 +44,4 @@ synthesize derivatives with
 Finite differences add evaluations and introduce approximation error; take both
 into account when choosing a method and its stopping tolerances.
 
-The Guide compares solver implementations on shared problems in [smooth
-unconstrained optimization](../benchmarks/smooth-unconstrained/), [constrained
-optimization](../benchmarks/constrained/), [derivative-free and global
-search](../benchmarks/derivative-free-and-global/), and [nonlinear least
-squares](../benchmarks/least-squares/).
+Find comparisons on shared problems in the [benchmark index](../benchmarks/).

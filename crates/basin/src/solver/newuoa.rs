@@ -144,6 +144,10 @@ use driver::{NewuoaWork, Transition};
 /// The model uses pure-Rust `Vec<F>` storage, with no BLAS/LAPACK dependency.
 /// Choose radii appropriate to the scalar precision.
 ///
+/// # Benchmarks
+///
+/// [NEWUOA benchmarks](https://basin.rs/guide/solvers/derivative-free/newuoa/#benchmarks)
+///
 /// # References
 ///
 /// M. J. D. Powell, *The NEWUOA software for unconstrained optimization without

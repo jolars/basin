@@ -1,5 +1,7 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # Gradient descent
@@ -94,6 +96,22 @@ also cause overshoot. Reduce the fixed step when adding momentum. With a line
 search, the acceptance condition applies to the trial along the negative
 gradient; the additional velocity changes the point Basin actually takes.
 
+## Benchmarks
+
+Basin and [argmin](https://argmin-rs.org/) {{ data.versions.argmin }} use steepest
+descent with a Moré–Thuente line search on chained Rosenbrock with 100
+variables. Both start from the alternating vector $(-1.2,1,-1.2,1,\ldots)$. They
+seek $f \le 10^{-10}$ with a {{ data.iterations }}-iteration safety cap.
+
+<CompetitorFigure solver="gd" problem="rosenbrock" />
+
+Read the time at a common objective gap as well as the endpoints: faster
+iterations alone do not establish a faster solve.
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
+[Backend benchmark](../../../benchmarks/backends/#gradient-descent)
+
 ## Implementation
 
 Basin publishes the current point, objective, and gradient through
@@ -111,7 +129,5 @@ Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
 searches can require additional vector operations. See the API's [Backends
 section](https://docs.rs/basin/latest/basin/solver/gradient_descent/struct.GradientDescent.html#backends)
 for the exact capability requirements.
-
-See the [library benchmark](../../../benchmarks/smooth-unconstrained/#gradient-descent) for this solver.
 
 <References :entries='["nocedal-wright-2006", "polyak-1964"]' />

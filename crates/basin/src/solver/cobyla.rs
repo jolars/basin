@@ -172,6 +172,10 @@ use driver::{CobylaWork, Transition};
 /// Every dense backend provides these operations in pure Rust with `f32` and `f64`.
 /// Nonlinear-only input needs no matrix capabilities.
 ///
+/// # Benchmarks
+///
+/// [COBYLA benchmarks](https://basin.rs/guide/solvers/derivative-free/cobyla/#benchmarks)
+///
 /// # References
 ///
 /// M. J. D. Powell, *A direct search optimization method that models the

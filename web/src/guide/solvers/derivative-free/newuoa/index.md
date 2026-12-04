@@ -1,5 +1,7 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # NEWUOA
@@ -95,6 +97,23 @@ numerical resolution can undermine that information. Choose radii for the
 objective's accuracy and the scalar precision; the example's `1e-8` is an
 `f64` choice for an exact quadratic.
 
+## Benchmarks
+
+Basin and NLopt run Powell's model-based derivative-free method on
+30-dimensional Styblinski–Tang, starting at the origin. Basin follows the
+modernized PRIMA implementation, while NLopt uses Powell's reference.
+
+The initial radius is $0.5$, the final radius is $10^{-6}$, and the
+interpolation set has $2n + 1$ points. Basin has a 10,000-iteration safety cap
+and NLopt a 10,000-evaluation cap.
+
+<CompetitorFigure solver="newuoa" problem="styblinski" />
+
+A single start does not measure the probability of finding the global minimum on
+a multimodal problem.
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
 ## Implementation
 
 NEWUOA publishes the current evaluated point and its historical incumbent
@@ -111,7 +130,5 @@ uses internal vectors and pure-Rust algebra, so no matrix capability or
 BLAS/LAPACK provider is required from the parameter backend. Basin's model
 updates and driver have been cross-validated against
 [PRIMA](https://github.com/libprima/prima) v0.7.2.
-
-See the [library benchmark](../../../benchmarks/derivative-free-and-global/#newuoa) for this solver.
 
 <References :entries='["powell-newuoa-2006"]' />

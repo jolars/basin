@@ -71,6 +71,10 @@ by a constant scales this gradient by its square. Optional observed step and
 cost-change tests combine with the gradient test using OR; a small change alone
 does not establish stationarity or a good fit.
 
+## Benchmarks
+
+[Sparse Gauss–Newton backend benchmark](../../../benchmarks/backends/#gaussnewton)
+
 ## Implementation
 
 Gauss–Newton publishes matching parameters and cost through `PointState`. It

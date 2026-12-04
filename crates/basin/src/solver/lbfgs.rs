@@ -220,6 +220,11 @@ use self::subsm::subsm;
 /// Custom backends implement the public slice traits in this module and the
 /// vector operations above. Both `f32` and `f64` are supported.
 ///
+/// # Benchmarks
+///
+/// - [L-BFGS benchmarks](https://basin.rs/guide/solvers/quasi-newton/l-bfgs/#benchmarks)
+/// - [L-BFGS-B benchmarks](https://basin.rs/guide/solvers/quasi-newton/l-bfgs-b/#benchmarks)
+///
 /// # Examples
 ///
 /// See [`Bfgs`](crate::Bfgs) for the quasi-Newton `Executor` pattern.
@@ -267,6 +272,10 @@ pub struct Unbounded;
 /// # Backends
 ///
 /// See [`LimitedMemoryBfgs`] for supported parameter types and references.
+///
+/// # Benchmarks
+///
+/// [L-BFGS benchmarks](https://basin.rs/guide/solvers/quasi-newton/l-bfgs/#benchmarks)
 pub type Lbfgs<V, F = f64, S = MoreThuente<F>> =
     LimitedMemoryBfgs<V, F, Unbounded, S>;
 
@@ -275,6 +284,10 @@ pub type Lbfgs<V, F = f64, S = MoreThuente<F>> =
 /// # Backends
 ///
 /// See [`LimitedMemoryBfgs`] for supported parameter types and references.
+///
+/// # Benchmarks
+///
+/// [L-BFGS-B benchmarks](https://basin.rs/guide/solvers/quasi-newton/l-bfgs-b/#benchmarks)
 pub type Lbfgsb<V, F = f64, S = MoreThuente<F>> =
     LimitedMemoryBfgs<V, F, Bounded, S>;
 

@@ -1,5 +1,7 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # Nelder–Mead
@@ -113,6 +115,24 @@ stall the search. Consider BOBYQA for a box-constrained smooth objective, or
 variant supports box bounds only; it does not handle linear or nonlinear
 constraint blocks.
 
+## Benchmarks
+
+The simplex comparison uses 12-variable chained Rosenbrock, from the alternating start
+$(-1.2, 1, -1.2, 1, \ldots)$. Basin and argmin use identical simplex
+coordinates and standard coefficients. [gomez](https://docs.rs/gomez/)
+{{ data.versions.gomez }} and NLopt construct their own simplexes with their default
+coefficients.
+
+All seek $f \le 10^{-10}$. Basin, argmin, and gomez have a
+{{ data.iterations }}-iteration cap; NLopt has a
+{{ data.iterations }}-objective-evaluation cap.
+
+<CompetitorFigure solver="nm" problem="rosenbrock" />
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
+[Backend benchmark](../../../benchmarks/backends/#neldermead)
+
 ## Implementation
 
 `SimplexProgress` owns the vertices, costs, evaluation counts, and historical
@@ -133,7 +153,5 @@ or BLAS/LAPACK provider. The projected mode additionally requires clamping.
 See the API's [Backends
 section](https://docs.rs/basin/latest/basin/solver/nelder_mead/struct.NelderMead.html#backends)
 for custom-vector requirements.
-
-See the [library benchmark](../../../benchmarks/derivative-free-and-global/#neldermead) for this solver.
 
 <References :entries='["nelder-mead-1965", "lagarias-et-al-1998", "gao-han-2012"]' />

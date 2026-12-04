@@ -1,5 +1,9 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
+    import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
+    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
+
+    const lmVersion = data.versions["levenberg-marquardt"];
 </script>
 
 # Levenberg–Marquardt
@@ -84,6 +88,37 @@ on the executor and inspect the report: an unchanged rejected finite trial can
 produce `NumericalNoProgress`, and exhausted retries or numerical breakdowns
 produce `SolverFailed`. Neither certifies accuracy.
 
+## Benchmarks
+
+Basin {{ data.versions.basin }} and
+[levenberg-marquardt](https://docs.rs/levenberg-marquardt/latest/levenberg_marquardt/)
+{{ lmVersion }} jointly fit 16 exponential response curves. Each curve has an
+amplitude and a decay rate, giving 32 parameters. Each has 256 exact
+observations at evenly spaced times in $[0,4]$, giving 4,096 residuals. For
+curve $k = 0,\ldots,15$, the true parameters are $a_k = 100\,000 + 1\,000k$ and
+$b_k = -1 - 0.02k$. Every pair starts at $(50\,000,-0.3)$.
+
+Both use nalgebra {{ data.versions.nalgebra }}, the same analytic Jacobian, column
+scaling, pivoted QR, and an initial scaled step-bound factor of 100. Although
+curves have separate parameters, the harness supplies a single dense Jacobian
+and both libraries solve the complete dense least-squares system. This tests the
+dense QR path, rather than a specialized solver that exploits the blocks.
+
+Function-reduction, orthogonality, and scaled-radius tolerances are 30 times
+`f64` machine epsilon, about $6.66 \times 10^{-15}$. Basin uses trust-region
+damping and disables its absolute-gradient and unscaled-step checks. Both have a
+330-residual-call budget; Basin also has a 200-iteration safety cap.
+
+<CompetitorFigure solver="lm" problem="exp_fit" />
+
+The curve records the best objective seen at residual evaluations, including
+rejected trials. Internal damping searches and acceptance rules still differ
+from the reference's MINPACK path.
+
+[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+
+[Backend benchmark](../../../benchmarks/backends/#levenbergmarquardt)
+
 ## Implementation
 
 Levenberg–Marquardt publishes matching parameters and cost through `PointState`.
@@ -107,8 +142,6 @@ no BLAS/LAPACK provider.
 Nalgebra-sparse and faer-sparse Jacobians are also supported; their Gram
 matrices must include the diagonal in the CSC pattern for damping. Use
 `LevenbergMarquardt::default()` for `f32`.
-
-See the [library benchmark](../../../benchmarks/least-squares/#levenbergmarquardt) for this solver.
 
 <References
 :entries='["marquardt-1963", "more-1978", "nielsen-1999", "madsen-nielsen-tingleff-2004"]'

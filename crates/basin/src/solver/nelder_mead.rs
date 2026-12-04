@@ -106,6 +106,10 @@ use crate::core::state::SimplexProgress;
 /// with coordinate access. Explicit simplex seeding does not need this
 /// conversion trait, but convergence still requires coordinate access.
 ///
+/// # Benchmarks
+///
+/// [Nelder–Mead benchmarks](https://basin.rs/guide/solvers/derivative-free/nelder-mead/#benchmarks)
+///
 /// # Examples
 ///
 /// Derivative-free minimization of Rosenbrock: Nelder–Mead needs only

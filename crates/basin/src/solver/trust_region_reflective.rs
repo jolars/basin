@@ -171,6 +171,10 @@ use step::{FreeCoordinate, Model, interior, number, update_radius};
 /// Robust objectives additionally require [`ScaleRowsInPlace`] on custom
 /// Jacobian types.
 ///
+/// # Benchmarks
+///
+/// [Trust-region reflective benchmarks](https://basin.rs/guide/solvers/nonlinear-least-squares/trust-region-reflective/#benchmarks)
+///
 /// # References
 ///
 /// - M. A. Branch, T. F. Coleman, and Y. Li (1999), "A Subspace, Interior, and

@@ -233,6 +233,6 @@ dual licensed as above, without any additional terms or conditions.
 [basin.rs/guide]: https://basin.rs/guide/
 [docs.rs/basin]: https://docs.rs/basin
 [solver visualizer]: https://basin.rs/visualizer/
-[competitor benchmarks]: https://basin.rs/guide/benchmarks/smooth-unconstrained/
+[competitor benchmarks]: https://basin.rs/guide/benchmarks/
 [backend benchmarks]: https://basin.rs/guide/benchmarks/backends/
 [Solvers]: https://basin.rs/guide/solvers/
