@@ -394,8 +394,8 @@ where
             });
             trace.push(row);
         }
-        if let Some((gradient_norm, tolerance)) = gradient_check
-            && gradient_norm <= tolerance
+        if let Some((gradient_norm, tolerance)) =
+            gradient_check.filter(|(norm, tolerance)| norm <= tolerance)
         {
             self.r_cache = Some(r);
             self.j_cache = Some(j);
