@@ -1,7 +1,8 @@
 //! Limited-memory models belong to the solver, including during exact continuation.
 
 use basin::{
-    CostFunction, Executor, FirstOrderState, Gradient, Lbfgs, Lbfgsb, State,
+    CostFunction, Executor, FirstOrderState, Gradient, Lbfgs, Lbfgsb,
+    LineSearch, LineSearchContext, LineSearchResult, State, TerminationCode,
 };
 use std::convert::Infallible;
 
@@ -171,6 +172,53 @@ lifecycle!(
     Lbfgs::with_line_search(StatefulSearch { calls: 99 }).with_m_capacity(2),
     basin::SamplingDomain::new
 );
+
+struct RoundedStep {
+    evaluate: bool,
+}
+
+impl LineSearch<Quadratic, Vec<f64>> for RoundedStep {
+    type Error = Infallible;
+
+    fn search(
+        &mut self,
+        context: &mut LineSearchContext<'_, Quadratic, Vec<f64>>,
+    ) -> Result<LineSearchResult<Vec<f64>>, Infallible> {
+        let step = f64::EPSILON / 64.0;
+        if self.evaluate {
+            let mut trial = context.trial(step).unwrap();
+            let (cost, gradient) = trial.cost_and_gradient()?;
+            Ok(trial.accept(cost, Some(gradient)))
+        } else {
+            Ok(LineSearchResult::Step(step))
+        }
+    }
+}
+
+#[test]
+fn unbounded_lbfgs_stops_when_a_positive_step_rounds_to_the_current_point() {
+    for evaluate in [false, true] {
+        let result = Executor::from_start(
+            Quadratic::new(2),
+            Lbfgs::with_line_search(RoundedStep { evaluate }),
+            vec![3.0, 2.0],
+        )
+        .max_iter(5)
+        .require_evaluated_state()
+        .run_with_solver()
+        .unwrap();
+
+        assert_eq!(result.report.code(), TerminationCode::NumericalNoProgress);
+        assert_eq!(result.state.iter(), 0);
+        assert_eq!(result.solver.history_len(), 0);
+        let (param, cost, gradient) = result.state.current().unwrap();
+        assert_eq!(param, &[3.0, 2.0]);
+        assert_eq!(cost, 17.0);
+        assert_eq!(gradient, &[6.0, 8.0]);
+        assert_eq!(result.counts.cost_evals, 2);
+        assert_eq!(result.counts.gradient_evals, 2);
+    }
+}
 
 #[cfg(feature = "serde")]
 fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned>(

@@ -125,8 +125,9 @@ Both use analytic derivatives and serial `f64` arithmetic. The inner solvers
 are native L-BFGS implementations with ten curvature pairs and a gradient
 infinity-norm tolerance of $10^{-8}$. Both use an equality tolerance of
 $10^{-8}$. Basin uses its default penalty and outer stationarity settings.
-NLopt uses its native penalty updates and an outer absolute function-change
-tolerance of $10^{-6}$.
+NLopt checks relative function change in its inner solves and uses its native
+penalty updates with an absolute function-change tolerance of $10^{-6}$ in
+the outer loop.
 
 The benchmark checks every objective trial against the analytic solution. A
 trial meets the target when the absolute equality residual is at most

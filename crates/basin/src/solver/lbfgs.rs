@@ -143,6 +143,8 @@ use self::subsm::subsm;
 /// [`with_absolute_gradient_l2_tolerance`](Self::with_absolute_gradient_l2_tolerance)
 /// and [`with_relative_gradient_tolerance`](Self::with_relative_gradient_tolerance)
 /// also replace the default test.
+/// A positive line-search step that rounds to the current point ends the run
+/// with [`NumericalNoProgress`](crate::TerminationCode::NumericalNoProgress).
 ///
 /// The bounded path tests the infinity norm of L-BFGS-B's bound-clipped
 /// gradient. Negative components are clipped to `max(g_i, x_i - upper_i)`
@@ -1570,6 +1572,16 @@ where
             return Ok(crate::SolverStep::stopped(
                 Termination::numerical_failure(
                     "L-BFGS line search returned a nonfinite evaluation.",
+                ),
+            ));
+        }
+        if param_new.as_float_slice() == state.param().as_float_slice() {
+            state
+                .set_evaluation(f_old, g_v)
+                .expect("gradient dimension differs from parameter");
+            return Ok(crate::SolverStep::stopped(
+                Termination::numerical_stall(
+                    "L-BFGS line search returned the current point.",
                 ),
             ));
         }
