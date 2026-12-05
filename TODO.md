@@ -326,7 +326,8 @@ compatibility and numerical behavior still need verification.
   - [ ] **Compare trust-region dogleg against argmin.**
   - [x] **Compare particle swarm against argmin.** Use paired starting swarms
     and matched boundary handling on shifted Ackley and a rotated ellipsoid.
-  - [ ] **Compare Gauss-Newton against argmin.**
+  - [x] **Compare Gauss-Newton against argmin.** Use a common RSS target on
+    Rosenbrock and both NIST Gauss1 starts.
   - [ ] **Compare scalar methods against argmin.**
   - [x] **Compare DIRECT against NLopt.** Benchmark `GN_DIRECT` on
     Styblinski–Tang and shifted Ackley with a common objective-evaluation

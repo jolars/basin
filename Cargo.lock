@@ -71,6 +71,7 @@ checksum = "ba6958a87117ff5e1d0d7716856a4303752518012ec4a67a68446b6631a1a54d"
 dependencies = [
  "anyhow",
  "cfg-if",
+ "nalgebra 0.34.2",
  "num-complex",
  "num-integer",
  "num-traits",

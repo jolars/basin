@@ -1,0 +1,192 @@
+{
+  "comparisons": [
+    {
+      "name": "Rosenbrock",
+      "reference_rss": 0.0,
+      "results": [
+        {
+          "first_target_call": 3,
+          "iterations": 2,
+          "jacobian_calls": 2,
+          "library": "Basin",
+          "meets_target": true,
+          "quality": {
+            "gradient_inf": 8.359979375427255e-14,
+            "parameter_relative_error": 7.815970093361102e-14,
+            "rss": 1.5408548890745854e-27
+          },
+          "residual_calls": 3,
+          "rss_trace": [
+            24.199999999999996,
+            2342.560000001346,
+            1.5408548890745854e-27
+          ],
+          "stop": "TargetCost",
+          "timing": {
+            "median_us": 0.38321942963856365,
+            "p25_us": 0.38270042407501076,
+            "p75_us": 0.38449048749173254
+          }
+        },
+        {
+          "first_target_call": 3,
+          "iterations": 2,
+          "jacobian_calls": 2,
+          "library": "argmin",
+          "meets_target": true,
+          "quality": {
+            "gradient_inf": 7.518186073697124e-11,
+            "parameter_relative_error": 1.3078427230084344e-13,
+            "rss": 1.4098764722142085e-23
+          },
+          "residual_calls": 3,
+          "rss_trace": [
+            24.199999999999996,
+            2342.5600000000636,
+            1.4098764722142085e-23
+          ],
+          "stop": "TargetCostReached",
+          "timing": {
+            "median_us": 0.5094664665700683,
+            "p25_us": 0.5080805733802525,
+            "p75_us": 0.5112227799627407
+          }
+        }
+      ]
+    },
+    {
+      "name": "Gauss1, start 1",
+      "reference_rss": 1315.8222432,
+      "results": [
+        {
+          "first_target_call": 5,
+          "iterations": 4,
+          "jacobian_calls": 4,
+          "library": "Basin",
+          "meets_target": true,
+          "quality": {
+            "gradient_inf": 0.5951103345341835,
+            "parameter_relative_error": 1.190521756344576e-7,
+            "rss": 1315.8222432042342
+          },
+          "residual_calls": 5,
+          "rss_trace": [
+            7371.72057844194,
+            1474.6658468431979,
+            1315.9385587997867,
+            1315.822248388226,
+            1315.8222432042342
+          ],
+          "stop": "TargetCost",
+          "timing": {
+            "median_us": 85.94713043478261,
+            "p25_us": 85.90599130434782,
+            "p75_us": 86.0068695652174
+          }
+        },
+        {
+          "first_target_call": 5,
+          "iterations": 4,
+          "jacobian_calls": 4,
+          "library": "argmin",
+          "meets_target": true,
+          "quality": {
+            "gradient_inf": 0.5951103345341835,
+            "parameter_relative_error": 1.190521756344576e-7,
+            "rss": 1315.8222432042342
+          },
+          "residual_calls": 5,
+          "rss_trace": [
+            7371.72057844194,
+            1474.665846843199,
+            1315.9385587997867,
+            1315.822248388226,
+            1315.8222432042342
+          ],
+          "stop": "TargetCostReached",
+          "timing": {
+            "median_us": 91.73319090909092,
+            "p25_us": 91.7051909090909,
+            "p75_us": 91.78155454545455
+          }
+        }
+      ]
+    },
+    {
+      "name": "Gauss1, start 2",
+      "reference_rss": 1315.8222432,
+      "results": [
+        {
+          "first_target_call": 5,
+          "iterations": 4,
+          "jacobian_calls": 4,
+          "library": "Basin",
+          "meets_target": true,
+          "quality": {
+            "gradient_inf": 0.5158729826134731,
+            "parameter_relative_error": 1.4983013151409922e-7,
+            "rss": 1315.8222432050218
+          },
+          "residual_calls": 5,
+          "rss_trace": [
+            12081.692554365982,
+            1649.684475988644,
+            1316.5697792134438,
+            1315.8222585201852,
+            1315.8222432050218
+          ],
+          "stop": "TargetCost",
+          "timing": {
+            "median_us": 86.40758620689655,
+            "p25_us": 86.32285344827585,
+            "p75_us": 86.53130172413793
+          }
+        },
+        {
+          "first_target_call": 5,
+          "iterations": 4,
+          "jacobian_calls": 4,
+          "library": "argmin",
+          "meets_target": true,
+          "quality": {
+            "gradient_inf": 0.5158729826134731,
+            "parameter_relative_error": 1.4983013151409922e-7,
+            "rss": 1315.8222432050218
+          },
+          "residual_calls": 5,
+          "rss_trace": [
+            12081.692554365982,
+            1649.6844759886399,
+            1316.5697792134438,
+            1315.8222585201852,
+            1315.8222432050218
+          ],
+          "stop": "TargetCostReached",
+          "timing": {
+            "median_us": 91.72010000000002,
+            "p25_us": 91.6299181818182,
+            "p75_us": 91.8122
+          }
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "arch": "x86_64",
+    "compiler": "rustc 1.89.0 (29483883e 2025-08-04)",
+    "cpu": "AMD Ryzen 7 8700G w/ Radeon 780M Graphics",
+    "cpu_affinity": "7",
+    "dirty": true,
+    "os": "linux",
+    "revision": "20e8f4c2a42eccff451d0ba5f28281bb87e8d60f",
+    "threads": 1
+  },
+  "relative_gap_target": 1e-10,
+  "samples": 25,
+  "versions": {
+    "argmin": "0.11.0",
+    "argmin_math": "0.5.1",
+    "basin": "4.0.0",
+    "nalgebra": "0.34.2"
+  }
+}

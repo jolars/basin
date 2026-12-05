@@ -26,6 +26,7 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 
 ## Nonlinear least squares
 
+- [Gauss–Newton](../solvers/nonlinear-least-squares/gauss-newton/#benchmarks)
 - [Levenberg–Marquardt](../solvers/nonlinear-least-squares/levenberg-marquardt/#benchmarks)
 - [Powell dogleg](../solvers/trust-region/trust-region-newton/#benchmarks)
 - [Trust-region reflective](../solvers/nonlinear-least-squares/trust-region-reflective/#benchmarks)

@@ -2,6 +2,10 @@
 
 Browse other problem families and backend comparisons in the [benchmark index](../).
 
+## Gauss–Newton
+
+[Rosenbrock and NIST Gauss1 against argmin](../../solvers/nonlinear-least-squares/gauss-newton/#benchmarks)
+
 ## Levenberg–Marquardt
 
 [Exponential curve fits against the Rust levenberg-marquardt crate](../../solvers/nonlinear-least-squares/levenberg-marquardt/#benchmarks)

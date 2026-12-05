@@ -1,4 +1,5 @@
 <script setup lang="ts">
+    import GaussNewtonFigure from "#lib/benchmarks/GaussNewtonFigure.vue";
     import References from "#lib/docs/References.vue";
 </script>
 
@@ -72,6 +73,27 @@ cost-change tests combine with the gradient test using OR; a small change alone
 does not establish stationarity or a good fit.
 
 ## Benchmarks
+
+Basin and [argmin 0.11.0][argmin-gn] take full Gauss–Newton steps on 2D
+Rosenbrock from `[-1.2, 1.0]` and on the 250-observation, eight-parameter
+[NIST Gauss1 fit][gauss1] from both published starts. They use the same
+analytic Jacobians and nalgebra 0.34.2 with `f64`. Basin solves the normal
+equations by Cholesky. Argmin forms and applies the inverse of `JᵀJ`.
+
+The plots show the RSS gap at each iterate, divided by the larger of one
+and the reference RSS. The first point counts the initial residual
+evaluation. Both solvers aim for a scaled gap of $10^{-10}$ within 100
+iterations. The logarithmic display floors gaps at $10^{-14}$. Runtime
+captions show the median and middle 50% of 25 paired batches. The curves
+nearly overlap. Both solvers reach the target after two full steps on Rosenbrock
+and four from each Gauss1 start.
+
+<GaussNewtonFigure />
+
+[Reproduce the Gauss–Newton benchmark](https://github.com/jolars/basin/blob/main/web/README.md#gaussnewton)
+
+[argmin-gn]: https://argmin-rs.github.io/argmin/argmin/solver/gaussnewton/struct.GaussNewton.html
+[gauss1]: https://www.itl.nist.gov/div898/strd/nls/data/gauss1.shtml
 
 [Sparse Gauss–Newton backend benchmark](../../../benchmarks/backends/#gaussnewton)
 

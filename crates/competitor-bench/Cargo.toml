@@ -42,11 +42,10 @@ faer = { version = "0.24", default-features = false, features = [
   "std",
   "linalg",
 ] }
-# argmin on its default `Vec<f64>` backend. default-features keeps the
-# `vec` math impls (via argmin-math) and `rand`; this benchmark does not
-# need one of argmin's optional linear-algebra backends.
+# Use Vec for the first-order and population comparisons and the shared
+# nalgebra 0.34 backend for Gauss–Newton.
 argmin = "0.11"
-argmin-math = { version = "0.5", features = ["vec"] }
+argmin-math = { version = "0.5", features = ["vec", "nalgebra_v0_34"] }
 # Match argmin's rand version to supply seeded particle-swarm runs.
 rand = "0.9"
 # gomez bundles its own nalgebra (0.32). That's a major mismatch with

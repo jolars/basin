@@ -107,6 +107,8 @@ use crate::{VectorIndex, VectorLen};
 ///
 /// # Benchmarks
 ///
+/// [Gauss–Newton comparison against argmin](https://basin.rs/guide/solvers/nonlinear-least-squares/gauss-newton/#benchmarks)
+///
 /// [Sparse Gauss–Newton backend benchmark](https://basin.rs/guide/benchmarks/backends/#gaussnewton)
 ///
 /// # Examples

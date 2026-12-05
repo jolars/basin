@@ -170,6 +170,30 @@ results and evaluation counts. Timing includes solver construction,
 callbacks, and teardown. Trace recording and accuracy checks are outside the
 timed batches.
 
+### Gauss–Newton
+
+The full-step comparison uses the same analytic residuals and Jacobians
+for both libraries on Rosenbrock and both NIST Gauss1 starts. The
+executors stop at the same RSS target, expressed as half RSS in Basin and
+as residual norm in argmin. Basin's gradient stop is disabled.
+Argmin's residual-norm change tolerance is set to the smallest positive
+normal `f64`, so an unchanged residual norm can still stop the run.
+
+Build from the repository root in the development shell. Choose an available
+CPU in place of 7 for the timed run.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_gauss_newton
+target/release/verify_gauss_newton --verify-only
+taskset -c 7 target/release/verify_gauss_newton --out web/src/lib/data/gauss-newton-benchmarks.json
+```
+
+The [committed results](src/lib/data/gauss-newton-benchmarks.json) include
+each iterate's RSS, callback counts, independently checked solution accuracy,
+stop reasons, and timing for verified pairs. Timing includes executor setup,
+solver initialization, callbacks, and teardown. Trace recording and fit
+verification run separately.
+
 ### Trust-region reflective
 
 The native Rust comparison runs Basin TRF and `rmpfit` on a bounded exponential
