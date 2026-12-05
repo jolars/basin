@@ -294,10 +294,6 @@ numerical work against analytic cases and reference implementations.
 - [ ] **Evaluate SHGO and dual annealing after DIRECT.** Require evidence of
   useful coverage beyond the existing global methods. Treat dual annealing
   as a distinct algorithm from the current simulated annealing solver.
-- [ ] **Defer LP/MILP, assignment, and isotonic regression.** Revisit these
-  separate problem families only with concrete downstream demand. Assess
-  optional integrations before expanding the core or adding heavy solver
-  dependencies, preserving the default pure-Rust WASM build.
 
 ## Competitor benchmarks
 
@@ -322,8 +318,9 @@ compatibility and numerical behavior still need verification.
 - [ ] **Expand comparisons using existing argmin and NLopt dependencies.** Use
   [argmin](https://docs.rs/argmin/0.11.0/argmin/solver/index.html) and the C
   implementations exposed through the existing [`nlopt` Rust
-  bindings](https://docs.rs/nlopt/0.8.1/nlopt/). For constrained comparisons,
-  check feasibility, stationarity, and complementarity where available.
+  bindings](https://docs.rs/nlopt/0.8.1/nlopt/). For constrained
+  comparisons, check feasibility, stationarity, and complementarity where
+  available.
 
   - [ ] **Compare trust-region Steihaug against argmin.**
   - [ ] **Compare trust-region dogleg against argmin.**
@@ -332,7 +329,8 @@ compatibility and numerical behavior still need verification.
   - [ ] **Compare Gauss-Newton against argmin.**
   - [ ] **Compare scalar methods against argmin.**
   - [x] **Compare DIRECT against NLopt.** Benchmark `GN_DIRECT` on
-    Styblinski–Tang and shifted Ackley with a common objective-evaluation budget.
+    Styblinski–Tang and shifted Ackley with a common objective-evaluation
+    budget.
   - [ ] **Compare augmented Lagrangian methods against NLopt.** Match inner
     solvers and account for all nested evaluation work.
   - [ ] **Add the `slsqp` crate as another Rust reference.** Record its shared
