@@ -1,64 +1,43 @@
 //! Backend axis (axis 1 of the bench plan): fix the solver + problem, vary
 //! only the linear-algebra backend, isolating the cost of the LA layer.
 //!
-//! A *curated* set of (solver, problem) cases chosen so backend coverage
-//! *narrows* as the solver's linear-algebra needs grow, and for different
-//! reasons. Every case scales in the problem size `n`, so each renders as a
-//! time-vs-`n` curve, one line per backend. Each group is named
-//! `{solver}_{problem}_n{N}` with one `bench_function` per backend it supports:
-//!
-//! | solver        | problem          | backends         | why a backend is absent  |
-//! |---------------|------------------|------------------|--------------------------|
-//! | gradient desc | Rosenbrock       | vec/nalg/nd/faer | vector tier, all four    |
-//! | Nelder–Mead   | Ackley           | vec/nalg/nd/faer | vector tier, all four    |
-//! | L-Bfgs        | Styblinski–Tang  | vec/nalg/nd/faer | compact form, all four   |
-//! | Bfgs          | Levy             | vec/nalg/faer    | ndarray lacks the dense  |
-//! |               |                  |                  | rank-1 update + identity |
-//! | SLSQP         | Rosenbrock       | vec/nalg/nd/faer | shared dense SQP kernel  |
-//! | CMA-ES        | Rastrigin        | vec/nalg/faer    | ndarray lacks the        |
-//! |               |                  |                  | symmetric eigensolver    |
-//! | Levenberg–M.  | sparse least-sq. | nalgebra/faer    | only these two carry     |
-//! | Gauss–Newton  | sparse least-sq. | nalgebra/faer    | sparse matrices          |
-//!
-//! The least-squares cases use a scalable sparse `SparseLeastSquares` fixture
-//! (the dense residual problems Rosenbrock, Powell, and Booth are all fixed
-//! size, so they can't drive an `n`-scaling chart).
-//!
-//! A *fixed* iteration budget with no tolerance criterion (`MAX_ITERS`) means
-//! every backend does identical algorithmic work, so the ratio across a group
-//! is pure per-iteration backend cost. The least-squares cases and CMA-ES
-//! *converge before* the budget, so there `MAX_ITERS` is only a cap and the
-//! comparison is per-solve backend cost. SLSQP also stops at its native
-//! absolute accuracy of `1e-10`. Problem + start-state construction is
-//! charged to `iter_batched` setup, not the timed routine.
+//! Each `{solver}_{problem}_n{N}` group compares complete solves with the same
+//! start and iteration cap. The dense cases cover Vec, nalgebra, ndarray,
+//! and faer. LM and Gauss–Newton also run on the same linear least-squares
+//! problem with nalgebra and faer sparse matrices.
 //!
 //! Run with
 //! `cargo bench --features nalgebra,ndarray,faer,problems --bench solver_backends`.
+//! See `benchmarking.md` for the LAPACK benchmarks.
 
+use std::convert::Infallible;
 use std::hint::black_box;
+use std::sync::Once;
 use std::time::Duration;
 
 use basin::problems::{
     Ackley, Levy, Rastrigin, Rosenbrock, SparseLeastSquares, StyblinskiTang,
 };
 use basin::{
-    Bfgs, CmaEs, DenseMatrix, Executor, FirstOrderState, GaussNewton,
-    GradientDescent, Lbfgs, LevenbergMarquardt, MoreThuente, NelderMead,
-    PointState, PopulationProgress, SelectedFirstOrderState, SimplexProgress,
-    Slsqp,
+    Bfgs, CmaEs, DenseBackend, DenseMatrixFromFn, Executor, FirstOrderState,
+    GaussNewton, GradientDescent, Jacobian, Lbfgs, LevenbergMarquardt, MatVec,
+    MoreThuente, NelderMead, OptimizationResult, PointState,
+    PopulationProgress, Residual, ScaledAdd, SelectedFirstOrderState,
+    SimplexProgress, Slsqp, Solver, TerminationCode, VectorIndex, VectorLen,
 };
 use criterion::{
-    BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main,
+    BatchSize, BenchmarkGroup, BenchmarkId, Criterion, criterion_group,
+    criterion_main, measurement::WallTime,
 };
 
+use crate::backend_aliases::NALGEBRA_FACTORIZATION;
+use crate::backend_aliases::faer::Col;
 use crate::backend_aliases::faer::sparse::{SparseColMat, Triplet};
-use crate::backend_aliases::faer::{Col, Mat};
-use crate::backend_aliases::nalgebra::{DMatrix, DVector};
+use crate::backend_aliases::nalgebra::DVector;
 use crate::backend_aliases::nalgebra_sparse::{CooMatrix, CscMatrix};
 use crate::backend_aliases::ndarray::Array1;
 
-/// Fixed budget, no early stop: identical work across backends (a cap for the
-/// solvers that converge sooner; see the module docs).
+/// Iteration cap for every run. Solvers can stop earlier by their own criteria.
 const MAX_ITERS: u64 = 200;
 
 /// Problem sizes. Larger `n` surfaces the backends' vectorization differences;
@@ -71,20 +50,19 @@ const DIMS: [usize; 5] = [2, 6, 20, 60, 200];
 const CMA_DIMS: [usize; 5] = [2, 4, 8, 16, 32];
 
 /// Classic Rosenbrock start, extended to `n` dims by repeating `(−1.2, 1.0)`
-/// (matches `competitor-bench`'s `gd_nm.rs`); also the start for the
-/// least-squares Rosenbrock cases.
+/// (matches `competitor-bench`'s `gd_nm.rs`).
 fn rosenbrock_start(n: usize) -> Vec<f64> {
     (0..n)
         .map(|i| if i % 2 == 0 { -1.2 } else { 1.0 })
         .collect()
 }
 
-/// Emit one criterion contestant: a full solve to `MAX_ITERS` on `$prob`
+/// Time a full solve on `$prob` with an iteration cap of `MAX_ITERS`
 /// (the backend-specific problem type), building the start state from
 /// `$setup` and wrapping it in `$state`. `$solver` is reconstructed each
 /// iteration (cheap, and identical across backends).
 macro_rules! contestant {
-    ($g:expr_2021, $label:literal, $setup:expr_2021, $prob:ty, $solver:expr_2021, $state:expr_2021 $(,)?) => {
+    ($g:expr, $label:expr, $setup:expr, $prob:ty, $solver:expr, $state:expr $(,)?) => {
         $g.bench_function(BenchmarkId::from_parameter($label), |b| {
             b.iter_batched(
                 $setup,
@@ -92,7 +70,8 @@ macro_rules! contestant {
                     black_box(
                         Executor::new(<$prob>::default(), $solver, $state(x0))
                             .max_iter(MAX_ITERS)
-                            .run(),
+                            .run()
+                            .expect("benchmark solve"),
                     )
                 },
                 BatchSize::SmallInput,
@@ -102,10 +81,9 @@ macro_rules! contestant {
 }
 
 /// Run `contestant!` on all four backends for problem `$Prob<V>`, using the
-/// canonical per-backend start-vector constructors. For vector-tier solvers
-/// that share one state constructor across backends.
+/// per-backend start-vector constructors.
 macro_rules! backends_all4 {
-    ($g:expr_2021, $Prob:ident, $start:expr_2021, $n:expr_2021, $solver:expr_2021, $state:expr_2021 $(,)?) => {{
+    ($g:expr, $Prob:ident, $start:expr, $nalgebra:expr, $solver:expr, $state:expr $(,)?) => {{
         let start = $start;
         contestant!(
             $g,
@@ -117,7 +95,7 @@ macro_rules! backends_all4 {
         );
         contestant!(
             $g,
-            "nalgebra",
+            $nalgebra,
             || DVector::from_vec(start.clone()),
             $Prob<DVector<f64>>,
             $solver,
@@ -134,7 +112,7 @@ macro_rules! backends_all4 {
         contestant!(
             $g,
             "faer",
-            || Col::<f64>::from_fn($n, |i| start[i]),
+            || Col::<f64>::from_fn(start.len(), |i| start[i]),
             $Prob<Col<f64>>,
             $solver,
             $state,
@@ -152,7 +130,7 @@ fn bench_slsqp(c: &mut Criterion) {
             g,
             SlsqpRosenbrock,
             rosenbrock_start(n),
-            n,
+            "nalgebra",
             Slsqp::new().with_absolute_accuracy_tolerance(1e-10),
             SelectedFirstOrderState::new,
         );
@@ -209,6 +187,51 @@ fn sparse_lsq_faer(n: usize) -> (FaerSparseLsq, Col<f64>) {
     (problem, Col::zeros(n))
 }
 
+struct DenseLeastSquares<V, M> {
+    a: M,
+    b: V,
+}
+
+impl<V: ScaledAdd, M: MatVec<V>> Residual for DenseLeastSquares<V, M> {
+    type Param = V;
+    type Output = V;
+    type Error = Infallible;
+
+    fn residual(&self, x: &V) -> Result<V, Infallible> {
+        let mut r = self.a.matvec(x);
+        r.scaled_add(-1.0, &self.b);
+        Ok(r)
+    }
+}
+
+impl<V: ScaledAdd, M: MatVec<V> + Clone> Jacobian for DenseLeastSquares<V, M> {
+    type Jacobian = M;
+
+    fn jacobian(&self, _: &V) -> Result<M, Infallible> {
+        Ok(self.a.clone())
+    }
+}
+
+fn dense_lsq<V: DenseMatrixFromFn>(
+    n: usize,
+    make_vector: impl Fn(Vec<f64>) -> V,
+) -> (DenseLeastSquares<V, V::Matrix>, V) {
+    let (entries, b) = sparse_pattern(n);
+    let rows = b.len();
+    let mut design = vec![0.0; rows * n];
+    for (i, j, value) in entries {
+        design[i * n + j] = value;
+    }
+    let a = V::dense_from_fn(rows, n, |i, j| design[i * n + j]);
+    (
+        DenseLeastSquares {
+            a,
+            b: make_vector(b),
+        },
+        make_vector(vec![0.0; n]),
+    )
+}
+
 /// Gradient descent (More-Thuente line search) on Rosenbrock, all four
 /// backends, vector tier only.
 fn bench_gd(c: &mut Criterion) {
@@ -218,7 +241,7 @@ fn bench_gd(c: &mut Criterion) {
             g,
             Rosenbrock,
             rosenbrock_start(n),
-            n,
+            "nalgebra",
             GradientDescent::with_line_search(MoreThuente::new()),
             FirstOrderState::new,
         );
@@ -235,7 +258,7 @@ fn bench_nm(c: &mut Criterion) {
             g,
             Ackley,
             vec![2.0; n],
-            n,
+            "nalgebra",
             NelderMead::new(),
             SimplexProgress::new,
         );
@@ -252,7 +275,7 @@ fn bench_lbfgs(c: &mut Criterion) {
             g,
             StyblinskiTang,
             vec![0.0; n],
-            n,
+            "nalgebra",
             Lbfgs::new(),
             FirstOrderState::new,
         );
@@ -260,35 +283,15 @@ fn bench_lbfgs(c: &mut Criterion) {
     }
 }
 
-/// Bfgs on multimodal Levy: dense O(n²) rank-2 inverse-Hessian update. No
-/// ndarray: `Array2` implements neither `GeneralRankOneUpdate` nor
-/// `MatrixIdentity`, so that pairing is a compile error. The dense matrix type
-/// pairs with each vector backend (`DenseMatrix`/`DMatrix`/`Mat`).
+/// BFGS on multimodal Levy with a dense inverse-Hessian approximation.
 fn bench_bfgs(c: &mut Criterion) {
     for n in DIMS {
         let mut g = c.benchmark_group(format!("bfgs_levy_n{n}"));
-        let start = vec![5.0; n];
-        contestant!(
+        backends_all4!(
             g,
-            "vec",
-            || start.clone(),
-            Levy<Vec<f64>>,
-            Bfgs::new(),
-            FirstOrderState::new,
-        );
-        contestant!(
-            g,
+            Levy,
+            vec![5.0; n],
             "nalgebra",
-            || DVector::from_vec(start.clone()),
-            Levy<DVector<f64>>,
-            Bfgs::new(),
-            FirstOrderState::new,
-        );
-        contestant!(
-            g,
-            "faer",
-            || Col::<f64>::from_fn(n, |i| start[i]),
-            Levy<Col<f64>>,
             Bfgs::new(),
             FirstOrderState::new,
         );
@@ -296,145 +299,112 @@ fn bench_bfgs(c: &mut Criterion) {
     }
 }
 
-/// CMA-ES on multimodal Rastrigin: derivative-free, population-based, with a
-/// per-generation symmetric eigendecomposition. No ndarray: `Array2` lacks
-/// `SymmetricEigen`/`RankOneUpdate`. `Vec<f64>` works via the hand-rolled
-/// cyclic-Jacobi eigensolver. A fixed `seed` makes the sampling identical
-/// across backends, so the comparison is pure per-iteration backend cost.
+/// CMA-ES on multimodal Rastrigin with the same random seed across backends.
 fn bench_cmaes(c: &mut Criterion) {
+    type DenseCmaEs<V> = CmaEs<V, <V as DenseBackend>::Matrix>;
     for n in CMA_DIMS {
         let mut g = c.benchmark_group(format!("cmaes_rastrigin_n{n}"));
-        // In-domain start away from the global optimum at the origin.
-        let m0 = vec![3.0; n];
-        // Progress supplies the mean; the solver supplies the initial scale. Seed from the
-        // per-batch start vector and the solver derives λ internally.
-
-        contestant!(
+        backends_all4!(
             g,
-            "vec",
-            || m0.clone(),
-            Rastrigin<Vec<f64>>,
-            CmaEs::<Vec<f64>, DenseMatrix>::new(42, 0.3),
-            PopulationProgress::<Vec<f64>>::from_point,
-        );
-
-        let m0n = DVector::from_vec(m0.clone());
-        contestant!(
-            g,
-            "nalgebra",
-            || m0n.clone(),
-            Rastrigin<DVector<f64>>,
-            CmaEs::<DVector<f64>, DMatrix<f64>>::new(42, 0.3),
-            PopulationProgress::<DVector<f64>>::from_point,
-        );
-
-        let m0f = Col::<f64>::from_fn(n, |i| m0[i]);
-        contestant!(
-            g,
-            "faer",
-            || m0f.clone(),
-            Rastrigin<Col<f64>>,
-            CmaEs::<Col<f64>, Mat<f64>>::new(42, 0.3),
-            PopulationProgress::<Col<f64>>::from_point,
+            Rastrigin,
+            vec![3.0; n],
+            NALGEBRA_FACTORIZATION,
+            DenseCmaEs::new(42, 0.3),
+            PopulationProgress::from_point,
         );
         g.finish();
     }
 }
 
-/// Levenberg–Marquardt on a scalable sparse least-squares problem: damped
-/// normal equations with a sparse `JᵀJ` and sparse Cholesky. Only nalgebra and
-/// faer carry sparse matrices, so Vec/ndarray are out by construction. The
-/// fixture is rebuilt in `iter_batched` setup, off the timed path.
-fn bench_lm(c: &mut Criterion) {
-    for n in DIMS {
-        let mut g = c.benchmark_group(format!("lm_sparselsq_n{n}"));
-        g.bench_function(BenchmarkId::from_parameter("nalgebra"), |b| {
-            b.iter_batched(
-                || sparse_lsq_nalgebra(n),
-                |(p, x0)| {
-                    black_box(
-                        Executor::new(
-                            p,
-                            LevenbergMarquardt::new(),
-                            PointState::new(x0),
-                        )
-                        .max_iter(MAX_ITERS)
-                        .run(),
-                    )
-                },
-                BatchSize::SmallInput,
-            )
+fn bench_lsq<P, V, S>(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    backend: &str,
+    setup: impl Fn() -> (P, V),
+    solver: impl Fn() -> S,
+) where
+    V: Clone + VectorIndex + VectorLen,
+    S: Solver<P, PointState<V>>,
+    S::Error: std::fmt::Debug,
+{
+    let solve = |(problem, start)| {
+        Executor::new(problem, solver(), PointState::new(start))
+            .max_iter(MAX_ITERS)
+            .run()
+            .expect("least-squares solve")
+    };
+    let preflight = Once::new();
+    group.bench_function(BenchmarkId::from_parameter(backend), |b| {
+        preflight.call_once(|| {
+            let result: OptimizationResult<PointState<V>> = solve(setup());
+            let x = result.param();
+            let code = result.report.code();
+            eprintln!(
+                "{backend}, n={}: {code:?}, {} iterations, {} residual calls, {} Jacobian calls",
+                x.vec_len(), result.iter(), result.counts.residual_evals,
+                result.counts.jacobian_evals,
+            );
+            assert_eq!(code, TerminationCode::SolverConverged);
+            for i in 0..x.vec_len() {
+                assert!((x.get_scalar(i) - (i + 1) as f64).abs() <= 1e-7);
+            }
         });
-        g.bench_function(BenchmarkId::from_parameter("faer"), |b| {
-            b.iter_batched(
-                || sparse_lsq_faer(n),
-                |(p, x0)| {
-                    black_box(
-                        Executor::new(
-                            p,
-                            LevenbergMarquardt::new(),
-                            PointState::new(x0),
-                        )
-                        .max_iter(MAX_ITERS)
-                        .run(),
-                    )
-                },
-                BatchSize::SmallInput,
-            )
-        });
-        g.finish();
-    }
+        b.iter_batched(&setup, |input| black_box(solve(input)), BatchSize::SmallInput);
+    });
 }
 
-/// Gauss–Newton on the same scalable sparse least-squares problem: undamped,
-/// but the design is full column rank and zero-residual so `JᵀJ` stays SPD and
-/// the solver converges. nalgebra + faer only (sparse matrices).
-fn bench_gn(c: &mut Criterion) {
-    for n in DIMS {
-        let mut g = c.benchmark_group(format!("gn_sparselsq_n{n}"));
-        g.bench_function(BenchmarkId::from_parameter("nalgebra"), |b| {
-            b.iter_batched(
-                || sparse_lsq_nalgebra(n),
-                |(p, x0)| {
-                    black_box(
-                        Executor::new(
-                            p,
-                            GaussNewton::new(),
-                            PointState::new(x0),
-                        )
-                        .max_iter(MAX_ITERS)
-                        .run(),
-                    )
-                },
-                BatchSize::SmallInput,
-            )
-        });
-        g.bench_function(BenchmarkId::from_parameter("faer"), |b| {
-            b.iter_batched(
-                || sparse_lsq_faer(n),
-                |(p, x0)| {
-                    black_box(
-                        Executor::new(
-                            p,
-                            GaussNewton::new(),
-                            PointState::new(x0),
-                        )
-                        .max_iter(MAX_ITERS)
-                        .run(),
-                    )
-                },
-                BatchSize::SmallInput,
-            )
-        });
-        g.finish();
+fn bench_least_squares(c: &mut Criterion) {
+    macro_rules! compare {
+        ($name:literal, $solver:path) => {{
+            for n in DIMS {
+                let mut dense =
+                    c.benchmark_group(format!("{}_denselsq_n{n}", $name));
+                bench_lsq(
+                    &mut dense,
+                    "vec",
+                    || dense_lsq(n, std::convert::identity),
+                    $solver,
+                );
+                bench_lsq(
+                    &mut dense,
+                    NALGEBRA_FACTORIZATION,
+                    || dense_lsq(n, DVector::from_vec),
+                    $solver,
+                );
+                bench_lsq(
+                    &mut dense,
+                    "ndarray",
+                    || dense_lsq(n, Array1::from_vec),
+                    $solver,
+                );
+                bench_lsq(
+                    &mut dense,
+                    "faer",
+                    || {
+                        dense_lsq(n, |values| {
+                            Col::from_fn(values.len(), |i| values[i])
+                        })
+                    },
+                    $solver,
+                );
+                dense.finish();
+
+                let mut sparse =
+                    c.benchmark_group(format!("{}_sparselsq_n{n}", $name));
+                bench_lsq(
+                    &mut sparse,
+                    "nalgebra",
+                    || sparse_lsq_nalgebra(n),
+                    $solver,
+                );
+                bench_lsq(&mut sparse, "faer", || sparse_lsq_faer(n), $solver);
+                sparse.finish();
+            }
+        }};
     }
+    compare!("lm", LevenbergMarquardt::new);
+    compare!("gn", GaussNewton::new);
 }
 
-/// Trimmed criterion budget: 30 samples × 2 s measurement (default is 100 × 5 s)
-/// with 1 s warm-up (default 3 s). Cuts per-bench overhead by ~3× without
-/// meaningfully widening the mean's confidence interval; the chart consumes
-/// the mean only, and the 5-dim × {2..4}-backend grid (≈110 contestants)
-/// otherwise pushes total wall-clock past 30 min on a 12-core desktop.
 fn bench_config() -> Criterion {
     Criterion::default()
         .sample_size(30)
@@ -445,7 +415,7 @@ fn bench_config() -> Criterion {
 criterion_group! {
     name = benches;
     config = bench_config();
-    targets = bench_gd, bench_nm, bench_lbfgs, bench_bfgs, bench_cmaes, bench_lm, bench_gn, bench_slsqp
+    targets = bench_gd, bench_nm, bench_lbfgs, bench_bfgs, bench_cmaes, bench_least_squares, bench_slsqp
 }
 criterion_main!(benches);
 

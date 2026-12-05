@@ -21,40 +21,32 @@ figures use different algorithms and problems, so their times do not compare
 solver quality.
 
 The Trust Region Reflective comparison gives its measurement date below. The
-other results were measured on {{ data.generatedAt }}. The API documentation
-lists the supported parameter and matrix types for each solver.
+other results were measured on {{ data.generatedAt }} using an {{ data.env.cpu }}.
+The OpenBLAS thread setting was <code>{{ data.env.openBlasThreadSettings }}</code>.
 
 ## Vector methods
 
 These methods operate on vectors without a dense Hessian or covariance matrix.
-All four dense backends appear in each comparison: `Vec<f64>`, nalgebra,
-ndarray, and faer.
+Each comparison includes `Vec<f64>`, nalgebra, ndarray, and faer.
 
 ### Gradient descent
 
-Gradient descent on Rosenbrock provides a baseline for the cost of repeated
-vector operations and evaluations. In this snapshot, `Vec<f64>` has the lowest
-solve time at each measured size. With relatively cheap operations, the choice
-of representation can make a visible difference to the complete solve.
+Gradient descent on Rosenbrock uses the Moré–Thuente line search. The benchmark
+includes the vector operations and objective and gradient evaluations needed
+for each solve.
 
 <BackendFigure solver="gd" problem="rosenbrock" />
 
 ### Nelder–Mead
 
 Nelder–Mead maintains and updates a simplex on the multimodal Ackley problem.
-The measured backends remain closer together here than in the gradient-descent
-case, especially at the largest size. This illustrates why the importance of
-backend choice depends on the work the solver performs.
 
 <BackendFigure solver="nm" problem="ackley" />
 
 ### L-BFGS
 
 L-BFGS uses a short history of vector pairs to represent curvature without a
-dense inverse-Hessian matrix. The Styblinski–Tang case exercises that compact
-path across all four backends. `Vec<f64>` has the lowest measured time throughout
-this snapshot, while the relative ordering of the other backends changes with
-problem size.
+dense inverse-Hessian matrix. This case uses the Styblinski–Tang function.
 
 <BackendFigure solver="lbfgs" problem="styblinski" />
 
@@ -67,43 +59,42 @@ the scaling curve as well as a single timing.
 ### BFGS
 
 BFGS maintains a dense inverse-Hessian approximation and updates it after each
-step. On Levy, faer starts with a higher solve time but becomes the fastest of
-the measured backends as the dimension grows. A backend decision based only on
-the two-dimensional case would miss that crossover.
+step on the Levy function.
 
 <BackendFigure solver="bfgs" problem="levy" />
 
-This snapshot includes `Vec`, nalgebra, and faer. ndarray was not measured here;
-the current [BFGS backend documentation](https://docs.rs/basin/latest/basin/solver/bfgs/struct.Bfgs.html#backends)
-also lists ndarray support.
-
 ### CMA-ES
 
-CMA-ES adds covariance adaptation and a symmetric eigendecomposition. The
-Rastrigin case shows a different scaling pattern again: the `Vec` implementation
-is fastest at the smallest size, while nalgebra has the lowest measured times
-at the larger sizes. Supporting the same mathematical operations does not
-guarantee the same cost as matrices grow.
+CMA-ES adapts a covariance matrix and periodically computes a symmetric
+eigendecomposition. The Rastrigin case uses the same seed across backends and
+includes nalgebra's LAPACK eigensolver. Pure-Rust nalgebra has a lower measured
+solve time than the LAPACK configuration at each size in this snapshot.
 
 <BackendFigure solver="cmaes" problem="rastrigin" />
-
-Only `Vec`, nalgebra, and faer appear in this snapshot. See the
-[CMA-ES backend documentation](https://docs.rs/basin/latest/basin/solver/cma_es/struct.CmaEs.html#backends)
-for current support, including ndarray. The solver is stochastic; the benchmark
-uses a fixed seed so the backend comparison is reproducible.
 
 ### SLSQP
 
 SLSQP runs on unconstrained Rosenbrock with accuracy $10^{-10}$ and a
 {{ data.iterations }}-iteration cap. All four backends use the same internal
-least-squares kernel. Their curves are comparatively close in this snapshot,
-showing a case where changing the surrounding vector and matrix representation
-has a smaller effect on solve time.
+least-squares kernel.
 
 <BackendFigure solver="slsqp" problem="rosenbrock" />
 
 This is an unconstrained test of SLSQP's optimization path. It does not measure
 the cost of evaluating or enforcing constraints.
+
+### Levenberg–Marquardt and Gauss–Newton
+
+Both solvers fit the same linear model with a full-rank Jacobian and a known
+zero-residual solution. A solve starts at zero. Levenberg–Marquardt can take
+multiple damped steps, while Gauss–Newton reaches the solution in one step.
+Each chart includes four pure-Rust backends and nalgebra with LAPACK Cholesky.
+At 200 parameters in this snapshot, LAPACK lowers nalgebra's mean solve time
+by 17% for Levenberg–Marquardt and 10% for Gauss–Newton.
+
+<BackendFigure solver="lm" problem="denselsq" />
+
+<BackendFigure solver="gn" problem="denselsq" />
 
 ### Trust Region Reflective
 
@@ -124,16 +115,13 @@ thread settings were <code>{{ trf.env.openBlasThreadSettings }}</code>.
 
 ## Sparse least squares
 
-These cases use sparse Jacobians and sparse Cholesky factorizations. Only
-nalgebra and faer supply the sparse matrix representations used by this
-benchmark. The omitted `Vec` and ndarray lines concern this sparse setup;
-both solvers also have dense implementations.
+The same linear model uses sparse Jacobians and sparse Cholesky factorizations
+in nalgebra and faer. The Jacobian has $3n - 2$ nonzero entries.
 
 ### Levenberg–Marquardt
 
 Levenberg–Marquardt solves damped normal equations built from the sparse
-Jacobian $J$. On this fixture, nalgebra has the lower measured solve time at
-every size, with the relative gap narrowing as the dimension grows.
+Jacobian $J$.
 
 <BackendFigure solver="lm" problem="sparselsq" />
 
@@ -141,8 +129,7 @@ every size, with the relative gap narrowing as the dimension grows.
 
 Gauss–Newton uses the same sparse, zero-residual design without damping. The
 Jacobian has full column rank, so the normal-equation matrix $J^\mathsf{T}J$
-remains positive definite for this fixture. nalgebra again has the lower
-measured times in this snapshot.
+is positive definite.
 
 <BackendFigure solver="gn" problem="sparselsq" />
 

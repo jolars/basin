@@ -244,24 +244,26 @@ evaluation counts, stop reasons, fit quality, and run metadata.
 
 Each point is Criterion's mean time for a complete solve. The
 [committed results](src/lib/data/backend-benchmarks.json) record the iteration
-cap. The least-squares, CMA-ES, and SLSQP cases can converge before that cap. The figures use logarithmic axes for both solve time
-and problem size.
+cap. Solvers can converge before that cap. The figures use logarithmic axes for
+both solve time and problem size.
 
 The committed results also record the machine and 95% confidence intervals on
 the mean. The figures show the means. Small visual differences should be read with
 that measurement uncertainty in mind. Absolute times are machine-specific.
 
-From the repository root, run the benchmark and collect the Criterion results:
+From the development shell, run the benchmarks and collect the Criterion results:
 
 ```sh
-cargo bench -p basin --features nalgebra,ndarray,faer,problems --bench solver_backends
-pnpm --dir web collect:benchmarks
+task bench:backends
 ```
 
-The [benchmark harness](../crates/basin/benches/solver_backends.rs) defines the
+The task measures the four dense backends and the two sparse matrix backends.
+Its second build measures nalgebra with single-threaded LP64 OpenBLAS for the
+CMA-ES eigensolve and the dense least-squares Cholesky solves. The
+[benchmark harness](../crates/basin/benches/solver_backends.rs) defines the
 solver configurations and fixtures. The
-[collection script](scripts/collect-benchmarks.ts) selects the published cases
-from `target/criterion/` and writes the data used by the figures.
+[collection script](scripts/collect-benchmarks.ts) validates the timings from
+both builds before writing the data used by the figures.
 
 Refresh the dense Trust Region Reflective chart from the development shell:
 

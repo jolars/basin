@@ -30,7 +30,7 @@ cargo bench -p competitor-bench --bench gd_nm -- --list
 cargo bench -p competitor-bench --bench gd_nm -- 'gd_rosenbrock_n2/'
 cargo run --release -p competitor-bench --bin verify
 cargo bench -p competitor-bench --bench compare -- 'exp_fit/'
-cargo bench -p basin --features nalgebra_latest,faer_latest,problems \
+cargo bench -p basin --features nalgebra_v0_35,ndarray_v0_17,faer_v0_24,problems \
   --bench lm_backends -- 'lm_gram/'
 ```
 
@@ -76,6 +76,32 @@ Extend a nearby harness when needed. Keep native competitors and instrumentation
 in `competitor-bench` or an isolated investigation workspace. Profile the actual
 production implementation; avoid a copied kernel that can drift from it, and do
 not expose private internals as new public API solely for a probe.
+
+## Solver and Levenberg–Marquardt backends
+
+Both harnesses cover `Vec<f64>`, nalgebra, ndarray, and faer on dense cases.
+`solver_backends` also uses sparse nalgebra and faer matrices for the same
+least-squares design. Its least-squares cases check the solution and report
+iteration and evaluation counts before timing. Use `-- --test` with either
+harness to run each registered case once.
+
+The nalgebra LAPACK feature replaces the symmetric eigendecomposition used by
+CMA-ES and the dense Cholesky solves used by Levenberg–Marquardt and
+Gauss–Newton. The LM microbenchmarks exercise LAPACK in `lm_solve_spd` and
+`lm_full_solve`. Do a second build with LP64 OpenBLAS to time those paths:
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+export LD_LIBRARY_PATH="$OPENBLAS_LP64_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-L $OPENBLAS_LP64_LIB -l openblas"
+backend_features=nalgebra_v0_35-lapack,ndarray_v0_17,faer_v0_24,problems
+cargo bench --locked -p basin --bench solver_backends --features "$backend_features" \
+  -- '/nalgebra-lapack$'
+cargo bench --locked -p basin --bench lm_backends --features "$backend_features" \
+  -- '/nalgebra-lapack/'
+```
+
+`task bench:backends` runs both solver builds and collects the website data.
 
 ## Dense TRF backends
 

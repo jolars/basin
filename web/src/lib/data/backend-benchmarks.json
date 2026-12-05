@@ -1,1181 +1,1767 @@
 {
-  "generatedAt": "2026-09-16",
+  "generatedAt": "2026-12-05",
   "env": {
     "os": "linux",
     "arch": "x64",
-    "cpu": "AMD Ryzen 9 7900 12-Core Processor"
+    "cpu": "AMD Ryzen 7 8700G w/ Radeon 780M Graphics",
+    "openBlasThreadSettings": "OPENBLAS_NUM_THREADS=1"
   },
   "iterations": 200,
   "results": [
     {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 2,
-      "backend": "vec",
-      "ns": 17406.592754252208,
-      "lowNs": 17345.467773471577,
-      "highNs": 17486.32382137744
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 2,
-      "backend": "nalgebra",
-      "ns": 18119.039580623947,
-      "lowNs": 17976.61550313617,
-      "highNs": 18296.912488566053
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 2,
-      "backend": "ndarray",
-      "ns": 18686.803653471212,
-      "lowNs": 18533.697879370877,
-      "highNs": 18856.028239143816
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 2,
-      "backend": "faer",
-      "ns": 22093.85571189004,
-      "lowNs": 21978.317684486796,
-      "highNs": 22224.699361838262
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 4,
-      "backend": "vec",
-      "ns": 49878.56875738437,
-      "lowNs": 49779.61440176346,
-      "highNs": 49991.26417233339
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 4,
-      "backend": "nalgebra",
-      "ns": 50805.82180395406,
-      "lowNs": 50658.55800631892,
-      "highNs": 50979.52161708439
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 4,
-      "backend": "ndarray",
-      "ns": 51373.232317733935,
-      "lowNs": 51231.74114592754,
-      "highNs": 51534.98867196604
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 4,
-      "backend": "faer",
-      "ns": 52557.939778151835,
-      "lowNs": 52430.717550324276,
-      "highNs": 52702.567075648665
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 8,
-      "backend": "vec",
-      "ns": 185210.51826942203,
-      "lowNs": 184760.86018571656,
-      "highNs": 185791.67329370603
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 8,
-      "backend": "nalgebra",
-      "ns": 184757.05356276766,
-      "lowNs": 184591.96641024074,
-      "highNs": 184960.87598398805
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 8,
-      "backend": "ndarray",
-      "ns": 186973.43589485707,
-      "lowNs": 186644.76399393342,
-      "highNs": 187325.87501846073
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 8,
-      "backend": "faer",
-      "ns": 189125.89404844877,
-      "lowNs": 188883.97640802627,
-      "highNs": 189400.77328709647
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 16,
-      "backend": "vec",
-      "ns": 2197176.9448881997,
-      "lowNs": 2188654.7466523126,
-      "highNs": 2206820.429560305
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 16,
-      "backend": "nalgebra",
-      "ns": 2214815.316723886,
-      "lowNs": 2199132.6241829684,
-      "highNs": 2231385.70659935
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 16,
-      "backend": "ndarray",
-      "ns": 2180194.8298720554,
-      "lowNs": 2178626.6858297056,
-      "highNs": 2181890.0073045744
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 16,
-      "backend": "faer",
-      "ns": 2240110.960980661,
-      "lowNs": 2234381.3253632216,
-      "highNs": 2246383.4798872997
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 32,
-      "backend": "vec",
-      "ns": 26816323.344444443,
-      "lowNs": 26686490.232777778,
-      "highNs": 26966969.532222223
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 32,
-      "backend": "nalgebra",
-      "ns": 26599189.1,
-      "lowNs": 26579606.507777773,
-      "highNs": 26626695.363055557
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 32,
-      "backend": "ndarray",
-      "ns": 26532908.93333333,
-      "lowNs": 26506698.656388883,
-      "highNs": 26562635.24611111
-    },
-    {
-      "solver": "slsqp",
-      "problem": "rosenbrock",
-      "n": 32,
-      "backend": "faer",
-      "ns": 29938427.166666668,
-      "lowNs": 28346966.436666664,
-      "highNs": 31798552.095277783
-    },
-    {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 2,
       "backend": "vec",
-      "ns": 21568.04716373534,
-      "lowNs": 21499.10850366619,
-      "highNs": 21640.41412438522
+      "ns": 24763.09883695408,
+      "lowNs": 24746.7574983207,
+      "highNs": 24781.426907326717
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 2,
       "backend": "nalgebra",
-      "ns": 22274.78334823209,
-      "lowNs": 22200.30113877822,
-      "highNs": 22372.091182339333
+      "ns": 25790.547668260973,
+      "lowNs": 25747.495113624973,
+      "highNs": 25836.800880617804
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 2,
       "backend": "ndarray",
-      "ns": 33075.44959312534,
-      "lowNs": 32850.45355541644,
-      "highNs": 33302.05380619661
+      "ns": 30385.306002572408,
+      "lowNs": 30349.575366750174,
+      "highNs": 30421.153689286788
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 2,
       "backend": "faer",
-      "ns": 39845.97553710377,
-      "lowNs": 39716.02479364657,
-      "highNs": 39976.75675639228
+      "ns": 44863.70379912291,
+      "lowNs": 44806.686655017584,
+      "highNs": 44929.30319723555
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 6,
       "backend": "vec",
-      "ns": 26770.85358252624,
-      "lowNs": 26694.100886715827,
-      "highNs": 26858.71147927192
+      "ns": 30446.056400747144,
+      "lowNs": 30403.663917455124,
+      "highNs": 30490.80012155058
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 6,
       "backend": "nalgebra",
-      "ns": 30918.709505441875,
-      "lowNs": 30844.480736941758,
-      "highNs": 31014.685702119303
+      "ns": 32781.715588194595,
+      "lowNs": 32691.773190472344,
+      "highNs": 32899.78490532899
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 6,
       "backend": "ndarray",
-      "ns": 43260.490266789326,
-      "lowNs": 43028.21189903613,
-      "highNs": 43496.63030019782
+      "ns": 38935.50054454884,
+      "lowNs": 38889.07784322028,
+      "highNs": 38986.39481174371
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 6,
       "backend": "faer",
-      "ns": 51117.000053974574,
-      "lowNs": 50258.19055069851,
-      "highNs": 52080.85858597131
+      "ns": 51385.81033882308,
+      "lowNs": 51171.55593506205,
+      "highNs": 51659.57535562349
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 20,
       "backend": "vec",
-      "ns": 55103.96333365018,
-      "lowNs": 54981.59653941616,
-      "highNs": 55235.25677488327
+      "ns": 65004.71100423726,
+      "lowNs": 64885.12169967809,
+      "highNs": 65114.15327871743
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 20,
       "backend": "nalgebra",
-      "ns": 77375.12618207079,
-      "lowNs": 77025.42384021936,
-      "highNs": 77761.64311521224
+      "ns": 71464.61719498238,
+      "lowNs": 71304.50940519318,
+      "highNs": 71659.85728339344
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 20,
       "backend": "ndarray",
-      "ns": 85533.63624868753,
-      "lowNs": 85129.46364699394,
-      "highNs": 86010.24331002602
+      "ns": 81474.71363066504,
+      "lowNs": 81418.85827196395,
+      "highNs": 81530.23948419583
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 20,
       "backend": "faer",
-      "ns": 91654.35058261274,
-      "lowNs": 91329.62623422022,
-      "highNs": 92010.08315249546
+      "ns": 90741.57527636296,
+      "lowNs": 90603.89423243307,
+      "highNs": 90869.92062891854
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 60,
       "backend": "vec",
-      "ns": 113948.70690012963,
-      "lowNs": 113532.04197624812,
-      "highNs": 114417.91344433416
+      "ns": 124090.41480343153,
+      "lowNs": 124002.36713014512,
+      "highNs": 124180.78896286598
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 60,
       "backend": "nalgebra",
-      "ns": 190246.25140290984,
-      "lowNs": 189800.2182034671,
-      "highNs": 190763.57438911335
+      "ns": 152044.59153368647,
+      "lowNs": 151913.94599321386,
+      "highNs": 152169.3071458206
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 60,
       "backend": "ndarray",
-      "ns": 197699.5630705166,
-      "lowNs": 194936.61164496985,
-      "highNs": 201630.5991673991
+      "ns": 162008.50182045417,
+      "lowNs": 161933.31440908616,
+      "highNs": 162103.90322271892
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 60,
       "backend": "faer",
-      "ns": 228974.3159903171,
-      "lowNs": 226679.38171068425,
-      "highNs": 233047.72501683442
+      "ns": 166577.95224338022,
+      "lowNs": 165852.00197736107,
+      "highNs": 167802.1936229134
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 200,
       "backend": "vec",
-      "ns": 329890.1186067245,
-      "lowNs": 329275.01188184205,
-      "highNs": 330525.2518763162
+      "ns": 349783.8778223955,
+      "lowNs": 349463.79972050403,
+      "highNs": 350122.7563506857
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 200,
       "backend": "nalgebra",
-      "ns": 590284.7532286346,
-      "lowNs": 589465.1696331841,
-      "highNs": 591214.6466019811
+      "ns": 453177.7673234866,
+      "lowNs": 452461.2291191585,
+      "highNs": 453916.9587315928
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 200,
       "backend": "ndarray",
-      "ns": 548441.7644805416,
-      "lowNs": 547610.9453486458,
-      "highNs": 549554.0714977526
+      "ns": 446843.0651883726,
+      "lowNs": 445577.4208565354,
+      "highNs": 448924.1485890943
     },
     {
       "solver": "gd",
       "problem": "rosenbrock",
       "n": 200,
       "backend": "faer",
-      "ns": 559169.9872507117,
-      "lowNs": 558446.0501953403,
-      "highNs": 559921.2000462388
+      "ns": 420707.0164653768,
+      "lowNs": 419823.3170539687,
+      "highNs": 421755.89216800645
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 2,
       "backend": "vec",
-      "ns": 25885.770250364854,
-      "lowNs": 25830.254927832786,
-      "highNs": 25955.919440492326
+      "ns": 5144.006678153632,
+      "lowNs": 5137.493044043213,
+      "highNs": 5150.628940716947
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 2,
       "backend": "nalgebra",
-      "ns": 25696.3286328562,
-      "lowNs": 25631.32723618986,
-      "highNs": 25789.051449649138
+      "ns": 5632.5138601322105,
+      "lowNs": 5629.211494825444,
+      "highNs": 5636.000018450092
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 2,
       "backend": "ndarray",
-      "ns": 31203.152450605245,
-      "lowNs": 30953.504954395696,
-      "highNs": 31484.71898591789
+      "ns": 5849.756987986761,
+      "lowNs": 5829.928987900276,
+      "highNs": 5870.515874130263
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 2,
       "backend": "faer",
-      "ns": 25327.268757491936,
-      "lowNs": 25309.50708770401,
-      "highNs": 25344.508320668254
+      "ns": 6219.992269659683,
+      "lowNs": 6215.6978262665225,
+      "highNs": 6223.464186288286
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 6,
       "backend": "vec",
-      "ns": 31960.125120786844,
-      "lowNs": 31832.75620799723,
-      "highNs": 32123.160018539544
+      "ns": 31921.704781610413,
+      "lowNs": 31883.660040477538,
+      "highNs": 31961.44734088774
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 6,
       "backend": "nalgebra",
-      "ns": 30932.196586503233,
-      "lowNs": 30749.97272014819,
-      "highNs": 31168.02147834548
+      "ns": 34666.7345024384,
+      "lowNs": 34502.33436576976,
+      "highNs": 34882.98915920315
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 6,
       "backend": "ndarray",
-      "ns": 37192.7862598368,
-      "lowNs": 37105.215062367824,
-      "highNs": 37284.55722835877
+      "ns": 35413.99083955726,
+      "lowNs": 35370.774381319236,
+      "highNs": 35451.29465959407
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 6,
       "backend": "faer",
-      "ns": 33491.08052288001,
-      "lowNs": 33255.503442495516,
-      "highNs": 33743.34045830565
+      "ns": 39469.66569620166,
+      "lowNs": 39354.01771155403,
+      "highNs": 39569.140519575165
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 20,
       "backend": "vec",
-      "ns": 76309.47785009854,
-      "lowNs": 76073.04054848469,
-      "highNs": 76561.77100660978
+      "ns": 70058.77835826181,
+      "lowNs": 70017.77248141167,
+      "highNs": 70102.24468231181
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 20,
       "backend": "nalgebra",
-      "ns": 77131.39351332889,
-      "lowNs": 76843.1328401438,
-      "highNs": 77448.59095044628
+      "ns": 71863.65910991453,
+      "lowNs": 71833.6230516957,
+      "highNs": 71895.52433554156
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 20,
       "backend": "ndarray",
-      "ns": 87438.60352329408,
-      "lowNs": 87053.63278169285,
-      "highNs": 87881.36079237482
+      "ns": 76956.60356425798,
+      "lowNs": 76883.25670243133,
+      "highNs": 77030.25833290466
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 20,
       "backend": "faer",
-      "ns": 77909.90154440174,
-      "lowNs": 77760.17810687741,
-      "highNs": 78135.38837758274
+      "ns": 74343.4623316833,
+      "lowNs": 74239.66334859897,
+      "highNs": 74441.63966961691
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 60,
       "backend": "vec",
-      "ns": 272403.21866467834,
-      "lowNs": 269271.1724743404,
-      "highNs": 276036.0938346591
+      "ns": 268292.76221326477,
+      "lowNs": 267305.34690512985,
+      "highNs": 269326.1867620053
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 60,
       "backend": "nalgebra",
-      "ns": 272239.93120261625,
-      "lowNs": 271278.0235604147,
-      "highNs": 273352.64987044403
+      "ns": 275978.9483243607,
+      "lowNs": 275895.2576678707,
+      "highNs": 276061.0387864462
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 60,
       "backend": "ndarray",
-      "ns": 311328.59789422055,
-      "lowNs": 310770.1415961667,
-      "highNs": 311932.6088942579
+      "ns": 315506.25750305946,
+      "lowNs": 315277.41887991986,
+      "highNs": 315724.57246866624
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 60,
       "backend": "faer",
-      "ns": 278493.11818866717,
-      "lowNs": 277175.3637801931,
-      "highNs": 279957.54657665297
+      "ns": 273694.2922116695,
+      "lowNs": 273590.31547736574,
+      "highNs": 273818.3465750832
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 200,
       "backend": "vec",
-      "ns": 1875360.0781213487,
-      "lowNs": 1863822.498104679,
-      "highNs": 1887879.3210517443
+      "ns": 2189432.7165117953,
+      "lowNs": 2178522.9937067796,
+      "highNs": 2201454.6733412524
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 200,
       "backend": "nalgebra",
-      "ns": 1991046.3438911482,
-      "lowNs": 1967443.938163703,
-      "highNs": 2017493.0800338597
+      "ns": 2273280.7962925783,
+      "lowNs": 2266666.130111156,
+      "highNs": 2280582.2835361594
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 200,
       "backend": "ndarray",
-      "ns": 1998506.895931301,
-      "lowNs": 1986706.2860215183,
-      "highNs": 2011045.2611619968
+      "ns": 2890087.2687278907,
+      "lowNs": 2883046.2338502402,
+      "highNs": 2897748.1265395815
     },
     {
       "solver": "nm",
       "problem": "ackley",
       "n": 200,
       "backend": "faer",
-      "ns": 2007623.0188750294,
-      "lowNs": 1946342.377666809,
-      "highNs": 2100799.4997685193
+      "ns": 2293872.4745737026,
+      "lowNs": 2288150.598709273,
+      "highNs": 2299324.271354768
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 2,
       "backend": "vec",
-      "ns": 1342.1343513106726,
-      "lowNs": 1336.5319323109509,
-      "highNs": 1347.3865024723036
+      "ns": 839.1298659826637,
+      "lowNs": 837.4421809891859,
+      "highNs": 840.7935878427763
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 2,
       "backend": "nalgebra",
-      "ns": 1517.031324395304,
-      "lowNs": 1501.7574567680085,
-      "highNs": 1533.8059576217724
+      "ns": 947.5866955068216,
+      "lowNs": 946.905209628728,
+      "highNs": 948.2809765951584
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 2,
       "backend": "ndarray",
-      "ns": 1660.5594207421777,
-      "lowNs": 1640.7255239757062,
-      "highNs": 1682.2637211397723
+      "ns": 1071.6914825914578,
+      "lowNs": 1071.0538071425094,
+      "highNs": 1072.3468269091184
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 2,
       "backend": "faer",
-      "ns": 2509.284914339386,
-      "lowNs": 2467.0927847006433,
-      "highNs": 2564.7623191016005
+      "ns": 1531.730820807427,
+      "lowNs": 1528.5405481670941,
+      "highNs": 1535.0471178079224
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 6,
       "backend": "vec",
-      "ns": 1506.9211112466905,
-      "lowNs": 1499.4684743652072,
-      "highNs": 1515.1791799829446
+      "ns": 1011.8560281240842,
+      "lowNs": 1010.3689212886665,
+      "highNs": 1013.878062472852
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 6,
       "backend": "nalgebra",
-      "ns": 1884.8031847095638,
-      "lowNs": 1871.213075749985,
-      "highNs": 1900.1027534607808
+      "ns": 1191.8870177278775,
+      "lowNs": 1190.3509134322965,
+      "highNs": 1193.8259924346594
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 6,
       "backend": "ndarray",
-      "ns": 1968.9248013210838,
-      "lowNs": 1963.052909402763,
-      "highNs": 1975.0566051458
+      "ns": 1347.740835926707,
+      "lowNs": 1346.9117458676942,
+      "highNs": 1348.5867697789658
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 6,
       "backend": "faer",
-      "ns": 2706.608075442448,
-      "lowNs": 2694.5908242935334,
-      "highNs": 2719.3545079489318
+      "ns": 1674.7268404700592,
+      "lowNs": 1671.0663700005898,
+      "highNs": 1678.1733332264782
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 20,
       "backend": "vec",
-      "ns": 2453.8103082729967,
-      "lowNs": 2428.829662429456,
-      "highNs": 2484.7760297301847
+      "ns": 1740.525286768993,
+      "lowNs": 1737.3997861481914,
+      "highNs": 1744.3069728067455
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 20,
       "backend": "nalgebra",
-      "ns": 3563.934634674193,
-      "lowNs": 3551.8569161671853,
-      "highNs": 3577.1185639659175
+      "ns": 2095.6403419616563,
+      "lowNs": 2094.1715553118147,
+      "highNs": 2097.587774362703
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 20,
       "backend": "ndarray",
-      "ns": 3433.374472720242,
-      "lowNs": 3413.9957837742886,
-      "highNs": 3454.6168050741944
+      "ns": 2389.478776144698,
+      "lowNs": 2387.8470124581236,
+      "highNs": 2391.711552981519
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 20,
       "backend": "faer",
-      "ns": 3615.9301930798383,
-      "lowNs": 3578.2813405200186,
-      "highNs": 3667.8333482278435
+      "ns": 2537.391982993587,
+      "lowNs": 2531.0683605349777,
+      "highNs": 2544.9007138675697
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 60,
       "backend": "vec",
-      "ns": 5501.174940453825,
-      "lowNs": 5484.0379070698755,
-      "highNs": 5522.365718689835
+      "ns": 3708.514094481808,
+      "lowNs": 3703.8103333500317,
+      "highNs": 3715.412990939519
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 60,
       "backend": "nalgebra",
-      "ns": 9060.558121889322,
-      "lowNs": 8952.00842497164,
-      "highNs": 9178.086691793293
+      "ns": 4700.809303283399,
+      "lowNs": 4695.95336321415,
+      "highNs": 4706.550257214674
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 60,
       "backend": "ndarray",
-      "ns": 7746.1212357644135,
-      "lowNs": 7722.428928761407,
-      "highNs": 7774.53823804628
+      "ns": 5550.015574093033,
+      "lowNs": 5543.169218022922,
+      "highNs": 5557.973052506463
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 60,
       "backend": "faer",
-      "ns": 7298.065653838122,
-      "lowNs": 7271.742565569992,
-      "highNs": 7328.236011838268
+      "ns": 4791.263218880604,
+      "lowNs": 4783.579106388564,
+      "highNs": 4800.8472706029725
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 200,
       "backend": "vec",
-      "ns": 18864.6462383319,
-      "lowNs": 18793.06343181999,
-      "highNs": 18948.2399774661
+      "ns": 11839.46449220725,
+      "lowNs": 11828.97732700816,
+      "highNs": 11850.362712297574
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 200,
       "backend": "nalgebra",
-      "ns": 27270.603819747084,
-      "lowNs": 27160.97862125648,
-      "highNs": 27397.15674846708
+      "ns": 14407.857701980933,
+      "lowNs": 14388.17480575278,
+      "highNs": 14432.362688010553
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 200,
       "backend": "ndarray",
-      "ns": 26984.448400284873,
-      "lowNs": 26200.99782321457,
-      "highNs": 27798.29768388257
+      "ns": 17006.059090798557,
+      "lowNs": 16994.40821689966,
+      "highNs": 17017.83659237948
     },
     {
       "solver": "lbfgs",
       "problem": "styblinski",
       "n": 200,
       "backend": "faer",
-      "ns": 21515.845907778144,
-      "lowNs": 21401.41019968219,
-      "highNs": 21664.49692048432
+      "ns": 14009.496389250988,
+      "lowNs": 13988.123626470868,
+      "highNs": 14031.968127040425
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 2,
       "backend": "vec",
-      "ns": 4837.444710692954,
-      "lowNs": 4823.391595371365,
-      "highNs": 4857.266725005541
+      "ns": 1863.8881495221617,
+      "lowNs": 1859.4202894307675,
+      "highNs": 1868.7623514315135
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 2,
       "backend": "nalgebra",
-      "ns": 4821.837321564554,
-      "lowNs": 4792.571304099346,
-      "highNs": 4854.847106832133
+      "ns": 1930.0912413030271,
+      "lowNs": 1927.6662182190066,
+      "highNs": 1933.1418658214159
+    },
+    {
+      "solver": "bfgs",
+      "problem": "levy",
+      "n": 2,
+      "backend": "ndarray",
+      "ns": 2336.1445413396705,
+      "lowNs": 2326.5109976168887,
+      "highNs": 2346.0843959149624
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 2,
       "backend": "faer",
-      "ns": 10198.102004080614,
-      "lowNs": 10158.951377663143,
-      "highNs": 10245.113010244651
+      "ns": 4410.19762160111,
+      "lowNs": 4393.7380184247795,
+      "highNs": 4426.600066698034
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 6,
       "backend": "vec",
-      "ns": 9408.435755584596,
-      "lowNs": 9353.935657189068,
-      "highNs": 9496.365152527691
+      "ns": 4158.543329061917,
+      "lowNs": 4147.523315751676,
+      "highNs": 4170.034834597109
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 6,
       "backend": "nalgebra",
-      "ns": 9343.36193601236,
-      "lowNs": 9325.003588004758,
-      "highNs": 9362.592428688029
+      "ns": 4133.94632012071,
+      "lowNs": 4131.2665276826465,
+      "highNs": 4136.968018441952
+    },
+    {
+      "solver": "bfgs",
+      "problem": "levy",
+      "n": 6,
+      "backend": "ndarray",
+      "ns": 5535.705629308277,
+      "lowNs": 5524.225023900071,
+      "highNs": 5547.43127601305
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 6,
       "backend": "faer",
-      "ns": 15201.354785622683,
-      "lowNs": 15163.19708830617,
-      "highNs": 15239.76836485395
+      "ns": 6820.048745421211,
+      "lowNs": 6811.902057232629,
+      "highNs": 6829.636695133393
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 20,
       "backend": "vec",
-      "ns": 31529.92172870756,
-      "lowNs": 31483.23570545451,
-      "highNs": 31578.84436174165
+      "ns": 14987.149375869165,
+      "lowNs": 14946.007461792968,
+      "highNs": 15027.606164207695
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 20,
       "backend": "nalgebra",
-      "ns": 30851.60220661555,
-      "lowNs": 30793.456725924123,
-      "highNs": 30918.734871564895
+      "ns": 13337.624306976379,
+      "lowNs": 13329.880298728784,
+      "highNs": 13346.290454302207
+    },
+    {
+      "solver": "bfgs",
+      "problem": "levy",
+      "n": 20,
+      "backend": "ndarray",
+      "ns": 27116.79205057389,
+      "lowNs": 27109.649523079945,
+      "highNs": 27124.570855864986
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 20,
       "backend": "faer",
-      "ns": 27496.90330145637,
-      "lowNs": 27408.063574636675,
-      "highNs": 27648.75351157673
+      "ns": 16465.26534176737,
+      "lowNs": 16439.17645344516,
+      "highNs": 16493.364549781923
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 60,
       "backend": "vec",
-      "ns": 121280.87663607033,
-      "lowNs": 120323.0019417116,
-      "highNs": 122550.56039326047
+      "ns": 81017.09858653106,
+      "lowNs": 80842.86011715776,
+      "highNs": 81188.4714357704
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 60,
       "backend": "nalgebra",
-      "ns": 109174.90045198998,
-      "lowNs": 108698.25277508808,
-      "highNs": 109712.31454003413
+      "ns": 54935.75726841146,
+      "lowNs": 54915.14165330548,
+      "highNs": 54955.5020107226
+    },
+    {
+      "solver": "bfgs",
+      "problem": "levy",
+      "n": 60,
+      "backend": "ndarray",
+      "ns": 176531.1484719102,
+      "lowNs": 176499.68099412284,
+      "highNs": 176564.4527711588
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 60,
       "backend": "faer",
-      "ns": 84611.30948996781,
-      "lowNs": 84148.32594937841,
-      "highNs": 85225.46101659842
+      "ns": 50264.4101333885,
+      "lowNs": 50091.58508911332,
+      "highNs": 50449.51207654379
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 200,
       "backend": "vec",
-      "ns": 893639.8216970927,
-      "lowNs": 892733.731488139,
-      "highNs": 894604.5341393945
+      "ns": 707041.7996538116,
+      "lowNs": 706467.2049784485,
+      "highNs": 707613.627969598
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 200,
       "backend": "nalgebra",
-      "ns": 507353.6781943903,
-      "lowNs": 502747.76993215183,
-      "highNs": 513144.7076191446
+      "ns": 339270.57436921296,
+      "lowNs": 339050.23497631087,
+      "highNs": 339530.8149810233
+    },
+    {
+      "solver": "bfgs",
+      "problem": "levy",
+      "n": 200,
+      "backend": "ndarray",
+      "ns": 1552240.89686718,
+      "lowNs": 1551847.4842982579,
+      "highNs": 1552643.2754971012
     },
     {
       "solver": "bfgs",
       "problem": "levy",
       "n": 200,
       "backend": "faer",
-      "ns": 371514.32002741884,
-      "lowNs": 370643.0465454368,
-      "highNs": 372520.8496843123
+      "ns": 237018.2440552093,
+      "lowNs": 236903.01985751366,
+      "highNs": 237135.7078452656
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 2,
       "backend": "vec",
-      "ns": 131596.870267763,
-      "lowNs": 131010.19422383443,
-      "highNs": 132324.7040120752
+      "ns": 138727.15382543995,
+      "lowNs": 138535.10271738344,
+      "highNs": 138937.60019864712
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 2,
       "backend": "nalgebra",
-      "ns": 148853.31741374635,
-      "lowNs": 148259.8756228527,
-      "highNs": 149576.0128474794
+      "ns": 153556.48427176953,
+      "lowNs": 152864.24470575052,
+      "highNs": 154523.4665592088
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 2,
+      "backend": "ndarray",
+      "ns": 158519.66031123503,
+      "lowNs": 158389.69819277246,
+      "highNs": 158646.7701292136
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 2,
       "backend": "faer",
-      "ns": 437293.313718248,
-      "lowNs": 434861.914161036,
-      "highNs": 440582.5361012001
+      "ns": 445611.1543226595,
+      "lowNs": 444952.2384394003,
+      "highNs": 446201.89009012777
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 2,
+      "backend": "nalgebra-lapack",
+      "ns": 185164.65106624857,
+      "lowNs": 185075.46755753178,
+      "highNs": 185258.6563692808
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 4,
       "backend": "vec",
-      "ns": 365162.76110994286,
-      "lowNs": 361493.47507471376,
-      "highNs": 370397.22854325286
+      "ns": 374971.5424644334,
+      "lowNs": 374689.1093415077,
+      "highNs": 375266.55035037047
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 4,
       "backend": "nalgebra",
-      "ns": 317123.7835653892,
-      "lowNs": 314213.84005086176,
-      "highNs": 320300.1612330727
+      "ns": 329601.94438462326,
+      "lowNs": 329198.4278443198,
+      "highNs": 330034.34367732453
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 4,
+      "backend": "ndarray",
+      "ns": 409906.932185863,
+      "lowNs": 409550.0252367891,
+      "highNs": 410331.24998713285
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 4,
       "backend": "faer",
-      "ns": 718436.1989400757,
-      "lowNs": 711095.4176841184,
-      "highNs": 726553.3507246505
+      "ns": 769447.5184136756,
+      "lowNs": 766710.1071599401,
+      "highNs": 772415.6100626317
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 4,
+      "backend": "nalgebra-lapack",
+      "ns": 520918.7882222104,
+      "lowNs": 520200.7155620031,
+      "highNs": 521784.8475494293
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 8,
       "backend": "vec",
-      "ns": 1394266.9041739174,
-      "lowNs": 1390747.853698467,
-      "highNs": 1397839.8581321794
+      "ns": 1437836.7307321595,
+      "lowNs": 1437029.6606471494,
+      "highNs": 1438590.2311103183
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 8,
       "backend": "nalgebra",
-      "ns": 791162.549261497,
-      "lowNs": 787990.679094554,
-      "highNs": 795088.6238746812
+      "ns": 824929.7618308836,
+      "lowNs": 823988.3859715277,
+      "highNs": 825898.2339332082
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 8,
+      "backend": "ndarray",
+      "ns": 1519269.298891367,
+      "lowNs": 1518637.346399273,
+      "highNs": 1519850.9803278474
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 8,
       "backend": "faer",
-      "ns": 1629249.8625753296,
-      "lowNs": 1610027.5729295688,
-      "highNs": 1651899.6040544799
+      "ns": 1551932.739554702,
+      "lowNs": 1550399.1451304995,
+      "highNs": 1553393.447638076
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 8,
+      "backend": "nalgebra-lapack",
+      "ns": 1277135.7967976744,
+      "lowNs": 1276429.3055462423,
+      "highNs": 1277798.8680840598
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 16,
       "backend": "vec",
-      "ns": 8476626.23198005,
-      "lowNs": 8291264.874809699,
-      "highNs": 8722243.9892322
+      "ns": 8440540.070226109,
+      "lowNs": 8437532.131877886,
+      "highNs": 8444129.591436801
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 16,
       "backend": "nalgebra",
-      "ns": 2481581.392601192,
-      "lowNs": 2477093.9749885257,
-      "highNs": 2486237.3149536047
+      "ns": 2554022.578065087,
+      "lowNs": 2552153.6856527952,
+      "highNs": 2555890.7425981658
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 16,
+      "backend": "ndarray",
+      "ns": 8699324.725,
+      "lowNs": 8694004.875833333,
+      "highNs": 8704822.090104166
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 16,
       "backend": "faer",
-      "ns": 3832706.492573874,
-      "lowNs": 3827038.06658717,
-      "highNs": 3839313.2364973114
+      "ns": 3969010.1086869068,
+      "lowNs": 3962611.7929954664,
+      "highNs": 3975351.427727701
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 16,
+      "backend": "nalgebra-lapack",
+      "ns": 3855086.3078841507,
+      "lowNs": 3849148.771250448,
+      "highNs": 3861493.1746267336
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 32,
       "backend": "vec",
-      "ns": 59540513.25,
-      "lowNs": 58189709.72958334,
-      "highNs": 61040080.05125
+      "ns": 58583343.43333333,
+      "lowNs": 58532368.34041667,
+      "highNs": 58642814.2975
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 32,
       "backend": "nalgebra",
-      "ns": 9036151.4,
-      "lowNs": 9017662.518020833,
-      "highNs": 9056854.897916667
+      "ns": 9262790.633333333,
+      "lowNs": 9260794.953020833,
+      "highNs": 9264931.980729166
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 32,
+      "backend": "ndarray",
+      "ns": 59537384.06666667,
+      "lowNs": 59520985.934583336,
+      "highNs": 59555527.67583334
     },
     {
       "solver": "cmaes",
       "problem": "rastrigin",
       "n": 32,
       "backend": "faer",
-      "ns": 12058169.433333334,
-      "lowNs": 12002878.310555555,
-      "highNs": 12122700.605833333
+      "ns": 12473389.699999997,
+      "lowNs": 12467277.58736111,
+      "highNs": 12481779.477500001
+    },
+    {
+      "solver": "cmaes",
+      "problem": "rastrigin",
+      "n": 32,
+      "backend": "nalgebra-lapack",
+      "ns": 14285373.559999997,
+      "lowNs": 14282516.34316666,
+      "highNs": 14288228.67183333
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 2,
+      "backend": "vec",
+      "ns": 9908.415027700938,
+      "lowNs": 9791.858285488956,
+      "highNs": 10022.640934430763
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 2,
+      "backend": "nalgebra",
+      "ns": 10951.719397487605,
+      "lowNs": 10837.94278131394,
+      "highNs": 11068.557365982395
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 2,
+      "backend": "ndarray",
+      "ns": 9658.649180805472,
+      "lowNs": 9640.540643379283,
+      "highNs": 9680.619966118953
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 2,
+      "backend": "faer",
+      "ns": 10855.59508108398,
+      "lowNs": 10819.544602103442,
+      "highNs": 10891.70932128807
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 4,
+      "backend": "vec",
+      "ns": 28127.36388144202,
+      "lowNs": 28093.652624077396,
+      "highNs": 28168.055361559127
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 4,
+      "backend": "nalgebra",
+      "ns": 29942.266060893413,
+      "lowNs": 29921.909633461073,
+      "highNs": 29969.32030488687
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 4,
+      "backend": "ndarray",
+      "ns": 29909.415007212207,
+      "lowNs": 29889.64966320139,
+      "highNs": 29930.9556815718
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 4,
+      "backend": "faer",
+      "ns": 29483.92867877323,
+      "lowNs": 29470.714655749383,
+      "highNs": 29496.99213256096
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 8,
+      "backend": "vec",
+      "ns": 73441.46046641472,
+      "lowNs": 73385.12618647124,
+      "highNs": 73501.15762290127
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 8,
+      "backend": "nalgebra",
+      "ns": 76472.20170995213,
+      "lowNs": 76424.81025799255,
+      "highNs": 76519.20238870515
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 8,
+      "backend": "ndarray",
+      "ns": 75156.29439809233,
+      "lowNs": 75105.44455084491,
+      "highNs": 75211.0055932756
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 8,
+      "backend": "faer",
+      "ns": 76098.66488532067,
+      "lowNs": 76056.09319018641,
+      "highNs": 76142.64809224934
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 16,
+      "backend": "vec",
+      "ns": 397971.52778870834,
+      "lowNs": 397459.445103334,
+      "highNs": 398691.5127145965
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 16,
+      "backend": "nalgebra",
+      "ns": 405196.4186983321,
+      "lowNs": 404621.75395399006,
+      "highNs": 405860.33237159497
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 16,
+      "backend": "ndarray",
+      "ns": 402999.5823631308,
+      "lowNs": 402741.50368938764,
+      "highNs": 403378.902800642
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 16,
+      "backend": "faer",
+      "ns": 403005.37351384765,
+      "lowNs": 402666.4107238627,
+      "highNs": 403484.8359227045
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 32,
+      "backend": "vec",
+      "ns": 3163943.431564778,
+      "lowNs": 3162165.8402747535,
+      "highNs": 3165905.9288826264
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 32,
+      "backend": "nalgebra",
+      "ns": 3182860.730405946,
+      "lowNs": 3181785.201785148,
+      "highNs": 3183971.7867184607
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 32,
+      "backend": "ndarray",
+      "ns": 3214825.0948549514,
+      "lowNs": 3190171.9469387047,
+      "highNs": 3257901.9028197504
+    },
+    {
+      "solver": "slsqp",
+      "problem": "rosenbrock",
+      "n": 32,
+      "backend": "faer",
+      "ns": 3202308.6214488703,
+      "lowNs": 3196782.046875822,
+      "highNs": 3208136.093368126
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "vec",
+      "ns": 461.64543420069793,
+      "lowNs": 461.0046984155275,
+      "highNs": 462.19006846360276
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "nalgebra",
+      "ns": 469.9268815306763,
+      "lowNs": 469.0241660226974,
+      "highNs": 470.8390136188942
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "ndarray",
+      "ns": 594.6395192919178,
+      "lowNs": 591.3868337944393,
+      "highNs": 597.943677425726
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "faer",
+      "ns": 1454.7886442098977,
+      "lowNs": 1390.0969164772443,
+      "highNs": 1577.9841413170402
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "nalgebra-lapack",
+      "ns": 661.4615595254872,
+      "lowNs": 659.9455710735573,
+      "highNs": 662.9638942136606
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "vec",
+      "ns": 951.9413310475783,
+      "lowNs": 950.99732644592,
+      "highNs": 952.8435725956793
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "nalgebra",
+      "ns": 847.545519163864,
+      "lowNs": 846.4702392314407,
+      "highNs": 848.7265994817144
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "ndarray",
+      "ns": 1673.4398759678947,
+      "lowNs": 1666.886202056828,
+      "highNs": 1679.6945909391138
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "faer",
+      "ns": 1650.077650136397,
+      "lowNs": 1647.2086607401359,
+      "highNs": 1654.0813371237227
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "nalgebra-lapack",
+      "ns": 1121.1701326272814,
+      "lowNs": 1119.4588680453278,
+      "highNs": 1122.8073524761824
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "vec",
+      "ns": 7309.475405752089,
+      "lowNs": 7303.28752054554,
+      "highNs": 7316.935161549343
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "nalgebra",
+      "ns": 5416.892177652334,
+      "lowNs": 5160.389918427984,
+      "highNs": 5916.146703782527
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "ndarray",
+      "ns": 30324.724343275167,
+      "lowNs": 30303.89734971608,
+      "highNs": 30343.419190291763
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "faer",
+      "ns": 4696.089297486621,
+      "lowNs": 4678.108405329976,
+      "highNs": 4716.503142805654
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "nalgebra-lapack",
+      "ns": 5818.909646034954,
+      "lowNs": 5514.993139488426,
+      "highNs": 6418.2826776781885
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "vec",
+      "ns": 354624.6481785275,
+      "lowNs": 354401.2755829891,
+      "highNs": 354993.7994687623
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "nalgebra",
+      "ns": 201433.87391380718,
+      "lowNs": 201322.38669272585,
+      "highNs": 201578.8775847854
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "ndarray",
+      "ns": 1546279.443693009,
+      "lowNs": 1544329.7046704625,
+      "highNs": 1547983.3821632199
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "faer",
+      "ns": 107105.76171269924,
+      "lowNs": 107060.81959760287,
+      "highNs": 107150.12992808422
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "nalgebra-lapack",
+      "ns": 191565.3571020548,
+      "lowNs": 191465.87147344172,
+      "highNs": 191692.80636210673
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "vec",
+      "ns": 19767296.325,
+      "lowNs": 19764524.65625,
+      "highNs": 19770235.275624998
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "nalgebra",
+      "ns": 8676223.154166667,
+      "lowNs": 8669626.911666665,
+      "highNs": 8684695.104166666
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "ndarray",
+      "ns": 85087665.7,
+      "lowNs": 85035408.08416668,
+      "highNs": 85135733.20666666
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "faer",
+      "ns": 3552529.3511684346,
+      "lowNs": 3551632.1494422588,
+      "highNs": 3553468.3107267627
+    },
+    {
+      "solver": "lm",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "nalgebra-lapack",
+      "ns": 7165534.324161923,
+      "lowNs": 7162322.749729863,
+      "highNs": 7168749.537674518
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "vec",
+      "ns": 230.44181147810787,
+      "lowNs": 229.51002040589822,
+      "highNs": 231.46677914126553
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "nalgebra",
+      "ns": 229.53550011221697,
+      "lowNs": 228.41804152286483,
+      "highNs": 230.68397809530313
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "ndarray",
+      "ns": 291.88116808859553,
+      "lowNs": 290.93096922206587,
+      "highNs": 292.8802004369045
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "faer",
+      "ns": 628.0039761090204,
+      "lowNs": 627.0767337935665,
+      "highNs": 628.9063079416513
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 2,
+      "backend": "nalgebra-lapack",
+      "ns": 368.5912453751296,
+      "lowNs": 367.9111136769907,
+      "highNs": 369.23268627325433
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "vec",
+      "ns": 582.6910753115255,
+      "lowNs": 581.5338805927244,
+      "highNs": 584.0743480778157
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "nalgebra",
+      "ns": 488.2353578114347,
+      "lowNs": 486.2239909229875,
+      "highNs": 490.3771285392009
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "ndarray",
+      "ns": 920.6910127392616,
+      "lowNs": 917.9503895858549,
+      "highNs": 923.3706353259672
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "faer",
+      "ns": 1085.8464924206305,
+      "lowNs": 1028.095452763723,
+      "highNs": 1198.986534387166
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 6,
+      "backend": "nalgebra-lapack",
+      "ns": 709.7590974041674,
+      "lowNs": 708.254873520338,
+      "highNs": 711.4087275188259
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "vec",
+      "ns": 4662.326980808273,
+      "lowNs": 4649.102366382981,
+      "highNs": 4677.308922771468
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "nalgebra",
+      "ns": 3256.08799459812,
+      "lowNs": 3220.628213924898,
+      "highNs": 3294.6604747542915
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "ndarray",
+      "ns": 16420.865868610148,
+      "lowNs": 16402.89020534939,
+      "highNs": 16436.14417452542
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "faer",
+      "ns": 3124.457762130866,
+      "lowNs": 3091.5236866157306,
+      "highNs": 3159.5192848650954
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 20,
+      "backend": "nalgebra-lapack",
+      "ns": 3476.211936452005,
+      "lowNs": 3443.6775513917673,
+      "highNs": 3511.784058223979
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "vec",
+      "ns": 76577.95542064207,
+      "lowNs": 76553.45041835839,
+      "highNs": 76604.60644418283
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "nalgebra",
+      "ns": 44803.83011622146,
+      "lowNs": 44732.985500911425,
+      "highNs": 44885.09592069708
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "ndarray",
+      "ns": 378260.2223564517,
+      "lowNs": 377981.6866943429,
+      "highNs": 378565.93233525666
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "faer",
+      "ns": 23624.307928670347,
+      "lowNs": 23494.91819203748,
+      "highNs": 23756.039925769506
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 60,
+      "backend": "nalgebra-lapack",
+      "ns": 43967.62518476485,
+      "lowNs": 43889.70196211089,
+      "highNs": 44053.94409586986
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "vec",
+      "ns": 2518747.07678692,
+      "lowNs": 2516954.1014346853,
+      "highNs": 2521647.207138467
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "nalgebra",
+      "ns": 1253765.2278045053,
+      "lowNs": 1253132.3371112926,
+      "highNs": 1254562.2021841807
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "ndarray",
+      "ns": 13393320.913333332,
+      "lowNs": 13374499.480333334,
+      "highNs": 13411058.800666666
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "faer",
+      "ns": 532299.7677988667,
+      "lowNs": 530754.2935994979,
+      "highNs": 534000.376429508
+    },
+    {
+      "solver": "gn",
+      "problem": "denselsq",
+      "n": 200,
+      "backend": "nalgebra-lapack",
+      "ns": 1133953.9101092343,
+      "lowNs": 1132420.486205867,
+      "highNs": 1135750.0881034043
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 2,
       "backend": "nalgebra",
-      "ns": 2518.621906156025,
-      "lowNs": 2510.852274926316,
-      "highNs": 2526.215941829401
+      "ns": 1288.6216747197902,
+      "lowNs": 1287.3022656684552,
+      "highNs": 1290.2632496821532
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 2,
       "backend": "faer",
-      "ns": 4640.272531392834,
-      "lowNs": 4605.177265107022,
-      "highNs": 4682.5925269734435
+      "ns": 1947.1423056531473,
+      "lowNs": 1940.9225576748784,
+      "highNs": 1952.1531515766078
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 6,
       "backend": "nalgebra",
-      "ns": 4392.567376309772,
-      "lowNs": 4376.611798960376,
-      "highNs": 4412.247729647405
+      "ns": 2233.9345487369196,
+      "lowNs": 2229.039232310881,
+      "highNs": 2238.6776327614275
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 6,
       "backend": "faer",
-      "ns": 7456.07832064389,
-      "lowNs": 7408.741566767679,
-      "highNs": 7508.638737121698
+      "ns": 3508.5434726145163,
+      "lowNs": 3489.628707703758,
+      "highNs": 3527.904933834498
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 20,
       "backend": "nalgebra",
-      "ns": 10455.732586565799,
-      "lowNs": 10428.26955563088,
-      "highNs": 10485.104612949413
+      "ns": 5129.248470694005,
+      "lowNs": 5124.229279348605,
+      "highNs": 5134.685473377011
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 20,
       "backend": "faer",
-      "ns": 13180.942978604618,
-      "lowNs": 13144.986572040894,
-      "highNs": 13216.601143829945
+      "ns": 5740.311008121878,
+      "lowNs": 5734.351177130561,
+      "highNs": 5747.235746862389
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 60,
       "backend": "nalgebra",
-      "ns": 26919.458645469316,
-      "lowNs": 26828.269019682524,
-      "highNs": 27027.764889054193
+      "ns": 51067.10101970468,
+      "lowNs": 50939.74870472168,
+      "highNs": 51239.32706278701
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 60,
       "backend": "faer",
-      "ns": 33703.57816391776,
-      "lowNs": 33491.32686138701,
-      "highNs": 33954.25546855502
+      "ns": 58519.49793660302,
+      "lowNs": 58446.382574774434,
+      "highNs": 58595.59692750355
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 200,
       "backend": "nalgebra",
-      "ns": 82650.00323573459,
-      "lowNs": 82126.31712247756,
-      "highNs": 83114.83404295395
+      "ns": 237389.29539337495,
+      "lowNs": 237148.20330494278,
+      "highNs": 237670.06474016322
     },
     {
       "solver": "lm",
       "problem": "sparselsq",
       "n": 200,
       "backend": "faer",
-      "ns": 96824.00311344519,
-      "lowNs": 96393.74953891568,
-      "highNs": 97317.31229365789
+      "ns": 300004.58735530544,
+      "lowNs": 299274.85020980745,
+      "highNs": 300841.1137125462
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 2,
       "backend": "nalgebra",
-      "ns": 814.0782870087318,
-      "lowNs": 804.3267234566417,
-      "highNs": 824.3446875701921
+      "ns": 834.0757785557546,
+      "lowNs": 832.8669700182456,
+      "highNs": 835.3083602254247
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 2,
       "backend": "faer",
-      "ns": 1210.821901955305,
-      "lowNs": 1203.176640675997,
-      "highNs": 1219.5582255090362
+      "ns": 1195.693311964618,
+      "lowNs": 1192.4339547293173,
+      "highNs": 1198.8830845633847
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 6,
       "backend": "nalgebra",
-      "ns": 1302.377322780722,
-      "lowNs": 1292.5152137927857,
-      "highNs": 1314.781705017223
+      "ns": 1364.4130740497515,
+      "lowNs": 1362.068926987311,
+      "highNs": 1366.7405475474498
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 6,
       "backend": "faer",
-      "ns": 2040.4683432209938,
-      "lowNs": 2026.721472526188,
-      "highNs": 2054.457515897391
+      "ns": 2212.4705966970605,
+      "lowNs": 2206.076308227324,
+      "highNs": 2219.0096306997666
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 20,
       "backend": "nalgebra",
-      "ns": 3218.588210450473,
-      "lowNs": 3210.3768329045074,
-      "highNs": 3227.3277976261234
+      "ns": 3328.1678938256227,
+      "lowNs": 3324.059337212721,
+      "highNs": 3332.2431061247353
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 20,
       "backend": "faer",
-      "ns": 3858.0051408554714,
-      "lowNs": 3846.173323342948,
-      "highNs": 3870.503271311979
+      "ns": 3967.1555267304147,
+      "lowNs": 3954.552767470156,
+      "highNs": 3981.336338393285
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 60,
       "backend": "nalgebra",
-      "ns": 7879.3355325953735,
-      "lowNs": 7859.702803447238,
-      "highNs": 7898.31902960002
+      "ns": 7948.268730296822,
+      "lowNs": 7939.56177889402,
+      "highNs": 7958.09534816011
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 60,
       "backend": "faer",
-      "ns": 9653.311619979026,
-      "lowNs": 9627.026636842022,
-      "highNs": 9681.768127390294
+      "ns": 10085.173686911317,
+      "lowNs": 10066.650005285337,
+      "highNs": 10105.652650014372
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 200,
       "backend": "nalgebra",
-      "ns": 25807.428204219737,
-      "lowNs": 25443.8432190214,
-      "highNs": 26163.56148718484
+      "ns": 24285.46115150541,
+      "lowNs": 24238.99538780382,
+      "highNs": 24328.9176183042
     },
     {
       "solver": "gn",
       "problem": "sparselsq",
       "n": 200,
       "backend": "faer",
-      "ns": 29273.859947200493,
-      "lowNs": 29159.41076662544,
-      "highNs": 29393.446945926575
+      "ns": 30040.045905491523,
+      "lowNs": 30000.57342665078,
+      "highNs": 30081.72029513806
     }
   ]
 }

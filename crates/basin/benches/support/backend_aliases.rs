@@ -1,5 +1,34 @@
 #![allow(clippy::single_component_path_imports, unused_imports)]
 
+// Match the nalgebra release selected below when several are enabled.
+#[allow(dead_code)]
+pub(crate) const NALGEBRA_FACTORIZATION: &str = if cfg!(any(
+    all(
+        feature = "nalgebra_v0_35",
+        feature = "nalgebra_v0_35-lapack"
+    ),
+    all(
+        not(feature = "nalgebra_v0_35"),
+        feature = "nalgebra_v0_34-lapack"
+    ),
+    all(
+        not(any(feature = "nalgebra_v0_35", feature = "nalgebra_v0_34")),
+        feature = "nalgebra_v0_33-lapack"
+    ),
+    all(
+        not(any(
+            feature = "nalgebra_v0_35",
+            feature = "nalgebra_v0_34",
+            feature = "nalgebra_v0_33"
+        )),
+        feature = "nalgebra_v0_32-lapack"
+    )
+)) {
+    "nalgebra-lapack"
+} else {
+    "nalgebra"
+};
+
 #[cfg(feature = "nalgebra_v0_35")]
 pub(crate) use nalgebra;
 #[cfg(all(

@@ -181,20 +181,36 @@ tasks:
         pnpm dev
 
   bench:backends:
-    desc: "Run the backend-axis benchmark and refresh the /benchmarks page data."
+    desc: "Run the solver backend benchmarks and refresh the website data."
     summary: >
-      Runs the `solver_backends` criterion bench — GD / Nelder-Mead /
-      unconstrained L-BFGS on Rosenbrock across all four linear-algebra
-      backends (Vec, nalgebra, ndarray, faer) — then parses criterion's output
-      into web/src/lib/data/backend-benchmarks.json, which the /benchmarks page
-      imports.
+      Compares all four dense backends, plus sparse nalgebra and faer on
+      least squares. Also measures the LAPACK eigensolver and dense Cholesky
+      paths with single-threaded LP64 OpenBLAS.
 
       Timing-sensitive: run on an otherwise-idle machine and commit the
       regenerated JSON. Deliberately not wired into CI — shared runners are too
       noisy for trustworthy microbenchmarks.
     cmds:
-      - cargo bench --features nalgebra,ndarray,faer,problems --bench solver_backends
-      - cd web && pnpm collect:benchmarks
+      - |
+        set -eu
+        mkdir -p target
+        CRITERION_HOME="$(mktemp -d "$PWD/target/backend-criterion.XXXXXXXX")"
+        export CRITERION_HOME OPENBLAS_NUM_THREADS=1
+        echo "Criterion results: $CRITERION_HOME"
+        backend_features="nalgebra_v0_35,ndarray_v0_17,faer_v0_24,problems"
+        cargo bench --locked -p basin --bench solver_backends --features "$backend_features"
+        backend_openblas_lib="${OPENBLAS_LP64_LIB:-}"
+        backend_link_flags="-l openblas"
+        backend_library_path="${LD_LIBRARY_PATH:-}"
+        backend_rustflags="${RUSTFLAGS:-}"
+        if [ -n "$backend_openblas_lib" ]; then
+          backend_link_flags="-L $backend_openblas_lib $backend_link_flags"
+          export LD_LIBRARY_PATH="$backend_openblas_lib${backend_library_path:+:$backend_library_path}"
+        fi
+        RUSTFLAGS="${backend_rustflags:+$backend_rustflags }$backend_link_flags" \
+          cargo bench --locked -p basin --bench solver_backends \
+          --features "$backend_features,nalgebra_v0_35-lapack" -- '/nalgebra-lapack$'
+        pnpm --dir web collect:benchmarks "$CRITERION_HOME"
 
   bench:trf:
     desc: "Run the TRF backend benchmarks and refresh the website data."

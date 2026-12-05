@@ -190,7 +190,7 @@ harness = false
 [[bench]]
 name = "lm_backends"
 harness = false
-required-features = ["nalgebra_all", "faer_all", "problems"]
+required-features = ["nalgebra_all", "ndarray_all", "faer_all", "problems"]
 
 [[bench]]
 name = "solver_backends"
