@@ -428,6 +428,13 @@ impl<F: Scalar> AddDiagonalVectorInPlace<Vec<F>> for DenseMatrix<F> {
 
 impl<F: Scalar> LinearSolveSpd<Vec<F>> for DenseMatrix<F> {
     fn solve_spd(&self, b: &Vec<F>) -> Result<Vec<F>, LinearSolveError> {
+        self.clone().solve_spd_owned(b.clone())
+    }
+
+    fn solve_spd_owned(
+        mut self,
+        mut b: Vec<F>,
+    ) -> Result<Vec<F>, LinearSolveError> {
         assert_eq!(
             self.rows, self.cols,
             "solve_spd: matrix must be square, got {}x{}",
@@ -441,8 +448,9 @@ impl<F: Scalar> LinearSolveSpd<Vec<F>> for DenseMatrix<F> {
             self.cols,
             b.len()
         );
-        super::dense_chol::cholesky_solve_spd(&self.data, self.rows, b)
-            .ok_or(LinearSolveError::NotPositiveDefinite)
+        super::dense_chol::cholesky_solve_spd_in_place(&mut self.data, &mut b)
+            .ok_or(LinearSolveError::NotPositiveDefinite)?;
+        Ok(b)
     }
 }
 

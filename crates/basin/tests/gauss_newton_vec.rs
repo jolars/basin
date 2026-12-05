@@ -10,6 +10,7 @@
 #![cfg(feature = "problems")]
 
 use basin::problems::{PowellSingular, RosenbrockResiduals};
+use basin::solver::least_squares_diagnostics::LeastSquaresDiagnostics;
 use basin::{
     DenseMatrix, Executor, GaussNewton, GramMatrix, Jacobian, LinearSolveError,
     LinearSolveSpd, MatTransposeVec, PointState, Residual, TerminationCode,
@@ -190,4 +191,27 @@ fn gauss_newton_infers_the_legacy_gram_type() {
     .run()
     .unwrap();
     assert_eq!(result.param(), &[2.0]);
+}
+
+#[test]
+fn gauss_newton_diagnostics_keep_the_gradient_and_unapplied_step() {
+    let solver = GaussNewton::<_, _, _, _, DenseMatrix>::new_with_gram()
+        .with_absolute_gradient_infinity_tolerance(None)
+        .with_trial_diagnostics(true);
+    let result = Executor::from_start(Fit, solver, vec![1.0])
+        .max_iter(1)
+        .run_with_solver()
+        .unwrap();
+
+    assert_eq!(result.param(), &[2.0]);
+    let [model, solve, trial] = result.solver.least_squares_observations()
+    else {
+        panic!("expected model, solve, and trial observations");
+    };
+    for row in [model, solve, trial] {
+        assert_eq!(row.gradient, [-4.0]);
+    }
+    assert_eq!(solve.step, [1.0]);
+    assert_eq!(trial.step, [1.0]);
+    assert_eq!(trial.trial_cost, Some(0.0));
 }

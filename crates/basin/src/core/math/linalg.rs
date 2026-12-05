@@ -106,11 +106,9 @@ pub trait GramMatrix<G = Self> {
 /// Solve the SPD linear system `A x = b` via Cholesky factorization.
 /// `A` is `self`; `b` is the right-hand side.
 ///
-/// Owned-return rather than in-place: both backends offer in-place
-/// solve paths, but every Cholesky factorization is `O(n³)` versus an
-/// `O(n²)` allocation, so the unified owned-return shape isn't a
-/// meaningful perf cost at this layer. An in-place variant can be
-/// added behind a separate trait if a hot inner loop ever wants it.
+/// Use [`solve_spd_owned`](Self::solve_spd_owned) when the matrix and
+/// right-hand side are no longer needed. Backends can reuse their storage
+/// for the factorization and solution.
 ///
 /// # Contract
 ///
@@ -137,6 +135,15 @@ pub trait LinearSolveSpd<V> {
     /// [`LinearSolveError::NotPositiveDefinite`] when factorization
     /// fails.
     fn solve_spd(&self, b: &V) -> Result<V, LinearSolveError>;
+
+    /// Solve the system with the same contract as [`solve_spd`](Self::solve_spd),
+    /// consuming the matrix and right-hand side.
+    fn solve_spd_owned(self, b: V) -> Result<V, LinearSolveError>
+    where
+        Self: Sized,
+    {
+        self.solve_spd(&b)
+    }
 }
 
 /// Column-pivoted QR of a matrix and a fixed least-squares right-hand side.

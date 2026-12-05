@@ -855,8 +855,19 @@ where
     F: Scalar + ClosedAddAssign + ClosedMulAssign,
 {
     fn gram(&self) -> Self {
-        // tr_mul(self) computes Aᵀ A in one pass without an explicit transpose.
-        self.tr_mul(self)
+        let n = self.ncols();
+        let mut gram = Self::zeros(n, n);
+        // Each off-diagonal dot product serves both triangles.
+        for col in 0..n {
+            let column = self.column(col);
+            gram[(col, col)] = column.dot(&column);
+            for row in (col + 1)..n {
+                let product = self.column(row).dot(&column);
+                gram[(row, col)] = product;
+                gram[(col, row)] = product;
+            }
+        }
+        gram
     }
 }
 
@@ -1117,6 +1128,13 @@ where
         &self,
         b: &DVector<F>,
     ) -> Result<DVector<F>, LinearSolveError> {
+        self.clone().solve_spd_owned(b.clone())
+    }
+
+    fn solve_spd_owned(
+        self,
+        mut b: DVector<F>,
+    ) -> Result<DVector<F>, LinearSolveError> {
         assert_eq!(
             self.nrows(),
             self.ncols(),
@@ -1131,12 +1149,11 @@ where
             self.nrows(),
             b.len()
         );
-        // nalgebra's `cholesky` consumes the matrix, so a clone is unavoidable
-        // without a separate factorize/solve split.
-        self.clone()
+        let chol = self
             .cholesky()
-            .ok_or(LinearSolveError::NotPositiveDefinite)
-            .map(|chol| chol.solve(b))
+            .ok_or(LinearSolveError::NotPositiveDefinite)?;
+        chol.solve_mut(&mut b);
+        Ok(b)
     }
 }
 }
@@ -1156,6 +1173,13 @@ where
         &self,
         b: &DVector<F>,
     ) -> Result<DVector<F>, LinearSolveError> {
+        self.clone().solve_spd_owned(b.clone())
+    }
+
+    fn solve_spd_owned(
+        self,
+        mut b: DVector<F>,
+    ) -> Result<DVector<F>, LinearSolveError> {
         assert_eq!(
             self.nrows(),
             self.ncols(),
@@ -1170,12 +1194,11 @@ where
             self.nrows(),
             b.len()
         );
-        // `Cholesky::new` consumes the matrix (clone unavoidable). `None` from
-        // `new` is a failed factorization (not SPD); `None` from `solve` can
-        // only follow a degenerate factor, so both map to `NotPositiveDefinite`.
-        let chol = nalgebra_lapack::Cholesky::new(self.clone())
+        let chol = nalgebra_lapack::Cholesky::new(self)
             .ok_or(LinearSolveError::NotPositiveDefinite)?;
-        chol.solve(b).ok_or(LinearSolveError::NotPositiveDefinite)
+        chol.solve_mut(&mut b)
+            .then_some(b)
+            .ok_or(LinearSolveError::NotPositiveDefinite)
     }
 }
 }
@@ -1503,14 +1526,9 @@ mod tests {
 
     #[test]
     fn gram_known_values() {
-        let a = DMatrix::from_row_slice(2, 2, &[1.0, 2.0, 3.0, 4.0]);
-        let g = a.gram();
-        // AᵀA = [[1·1+3·3, 1·2+3·4], [2·1+4·3, 2·2+4·4]] = [[10, 14], [14, 20]]
-        assert_eq!(g.shape(), (2, 2));
-        assert!(approx_eq(g[(0, 0)], 10.0, 1e-12));
-        assert!(approx_eq(g[(0, 1)], 14.0, 1e-12));
-        assert!(approx_eq(g[(1, 0)], 14.0, 1e-12));
-        assert!(approx_eq(g[(1, 1)], 20.0, 1e-12));
+        let a = DMatrix::from_row_slice(3, 2, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        let expected = DMatrix::from_row_slice(2, 2, &[35.0, 44.0, 44.0, 56.0]);
+        assert_eq!(a.gram(), expected);
     }
 
     #[test]

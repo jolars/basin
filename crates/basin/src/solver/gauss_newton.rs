@@ -277,8 +277,7 @@ where
             residual,
             jacobian,
         )?;
-        state.replace(
-            state.param().clone(),
+        state.set_current_cost(
             problem.cost(&r, |r| F::from_f64(0.5).unwrap() * r.norm_squared()),
         );
         let Some((model_r, j)) = problem.model(&r, j) else {
@@ -370,19 +369,23 @@ where
                 ),
             ));
         }
-        let gradient_norm = g.norm_infinity();
+        let gradient_check = self
+            .tol_grad
+            .map(|tolerance| (g.norm_infinity(), tolerance));
+        let traced_gradient = self.trace_vector.map(|capture| capture(&g));
         if let Some(trace) = &mut self.trace {
             let mut row = LeastSquaresObservation::model(
                 state.current_record().unwrap().cost.unwrap(),
             );
-            row.gradient = self.trace_vector.unwrap()(&g);
+            row.gradient = traced_gradient.as_ref().unwrap().clone();
             row.checks.push(LeastSquaresCheck {
                 name: "absolute_gradient",
                 tolerance: self.tol_grad,
-                passed: self.tol_grad.map(|tol| gradient_norm <= tol),
-                evidence: self.tol_grad.map(|tolerance| {
+                passed: gradient_check
+                    .map(|(norm, tolerance)| norm <= tolerance),
+                evidence: gradient_check.map(|(value, tolerance)| {
                     crate::ConvergenceEvidence::UpperBound {
-                        value: gradient_norm,
+                        value,
                         bound: tolerance,
                         tolerance,
                         reference: None,
@@ -391,26 +394,28 @@ where
             });
             trace.push(row);
         }
-        if self.tol_grad.is_some_and(|tol| gradient_norm <= tol) {
+        if let Some((gradient_norm, tolerance)) = gradient_check
+            && gradient_norm <= tolerance
+        {
             self.r_cache = Some(r);
             self.j_cache = Some(j);
             self.model_r_cache = model_r;
             return Ok(crate::SolverStep::stopped(Termination::upper_bound(
                 crate::ConvergenceTest::AbsoluteGradientInfinity,
                 gradient_norm,
-                self.tol_grad.unwrap(),
-                self.tol_grad.unwrap(),
+                tolerance,
+                tolerance,
                 None,
             )));
         }
 
         // Solve (JᵀJ) δ = −Jᵀr. Cholesky failure means JᵀJ is not
-        // positive definite (rank-deficient J); pure GN can't recover,
-        // LM in S4 will.
+        // positive definite. The factorization can reuse the Gram matrix and
+        // the right-hand side because this step needs each only once.
         let gram = j.gram();
         let mut neg_g = g;
         neg_g.neg_in_place();
-        let solved = gram.solve_spd(&neg_g);
+        let solved = gram.solve_spd_owned(neg_g);
         if let Some(trace) = &mut self.trace {
             let mut row = LeastSquaresObservation::model(
                 state.current_record().unwrap().cost.unwrap(),
@@ -422,10 +427,7 @@ where
                 "factorization_failed"
             });
             row.model_solves = 1;
-            row.gradient = self.trace_vector.unwrap()(&neg_g)
-                .into_iter()
-                .map(|v| -v)
-                .collect();
+            row.gradient = traced_gradient.as_ref().unwrap().clone();
             if let Ok(delta) = &solved {
                 row.step = self.trace_vector.unwrap()(delta);
                 row.step_norm = Some(delta.norm_squared().sqrt());
@@ -452,8 +454,6 @@ where
         // post-iteration state is consistent (Solver contract); stash
         // that residual so the next iter reuses it without re-eval.
         // `J(x_new)` is not computed, so `j_cache` stays empty.
-        let mut param = state.param().clone();
-        param.scaled_add(F::one(), &delta);
         let trial = self.trace.as_mut().map(|trace| {
             let mut row = LeastSquaresObservation::model(
                 state.current_record().unwrap().cost.unwrap(),
@@ -462,10 +462,7 @@ where
             row.outcome = Some("callback_pending");
             row.trial = true;
             row.step = self.trace_vector.unwrap()(&delta);
-            row.gradient = self.trace_vector.unwrap()(&neg_g)
-                .into_iter()
-                .map(|v| -v)
-                .collect();
+            row.gradient = traced_gradient.unwrap();
             row.step_norm = Some(delta.norm_squared().sqrt());
             row.predicted_reduction = Some(
                 -row.gradient
@@ -476,6 +473,8 @@ where
             );
             trace.push(row)
         });
+        let mut param = delta;
+        param.scaled_add(F::one(), state.param());
         let mut r_new = r;
         problem.residual_into(&param, &mut r_new).inspect_err(|_| {
             if let Some(index) = trial {

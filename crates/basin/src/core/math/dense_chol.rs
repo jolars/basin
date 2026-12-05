@@ -30,6 +30,7 @@ use super::Scalar;
 /// is not positive definite (e.g. `A = JᵀJ` with rank-deficient `J`). The
 /// caller maps this to
 /// [`LinearSolveError::NotPositiveDefinite`](super::LinearSolveError::NotPositiveDefinite).
+#[cfg(any(feature = "ndarray_all", test))]
 pub(super) fn cholesky_solve_spd<F: Scalar>(
     a: &[F],
     n: usize,
