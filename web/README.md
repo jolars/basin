@@ -170,6 +170,27 @@ results and evaluation counts. Timing includes solver construction,
 callbacks, and teardown. Trace recording and accuracy checks are outside the
 timed batches.
 
+### Augmented Lagrangian
+
+The harness compares Basin and NLopt's augmented Lagrangian methods with
+native L-BFGS inner solves on a 64-variable equality-constrained quadratic.
+It counts objective, gradient, and equality work across the full solve. The
+progress curves use the first 10,000 objective calls, and the totals include
+any work past that budget. Each objective trial is timed from the start of
+solver setup and uses the median timestamp from 11 runs after a warm-up.
+Accuracy checks run after each solve. The published runs used logical CPU 7
+on an AMD Ryzen 7 8700G.
+
+From the repository root in the development shell, choose an available CPU
+in place of 7:
+
+```sh
+cargo test --locked --release -p competitor-bench --bin verify_augmented_lagrangian
+cargo build --locked --release -p competitor-bench --bin verify_augmented_lagrangian
+taskset -c 7 target/release/verify_augmented_lagrangian > target/augmented-lagrangian-benchmarks.json &&
+  mv target/augmented-lagrangian-benchmarks.json web/src/lib/data/augmented-lagrangian-benchmarks.json
+```
+
 ### Gauss–Newton
 
 The full-step comparison uses the same analytic residuals and Jacobians

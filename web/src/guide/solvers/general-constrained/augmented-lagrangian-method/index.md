@@ -1,4 +1,5 @@
 <script setup lang="ts">
+    import AugmentedLagrangianFigure from "#lib/benchmarks/AugmentedLagrangianFigure.vue";
     import References from "#lib/docs/References.vue";
 </script>
 
@@ -109,6 +110,39 @@ therefore have a higher cost than an earlier infeasible point.
 Use `state.best()` for checked access and read its matching violation report.
 Objective-only executor targets and stalls are unavailable for this state;
 application stopping rules should inspect feasibility alongside cost.
+
+## Benchmarks
+
+Basin and NLopt 2.9.1's `AUGLAG` start at the origin and minimize the
+64-variable quadratic
+
+$$
+f(x) = \frac12\sum_{i=0}^{63}(1+i/4)(x_i-1)^2
+\quad\text{subject to}\quad \frac18\sum_{i=0}^{63} x_i = 6.
+$$
+
+Both use analytic derivatives and serial `f64` arithmetic. The inner solvers
+are native L-BFGS implementations with ten curvature pairs and a gradient
+infinity-norm tolerance of $10^{-8}$. Both use an equality tolerance of
+$10^{-8}$. Basin uses its default penalty and outer stationarity settings.
+NLopt uses its native penalty updates and an outer absolute function-change
+tolerance of $10^{-6}$.
+
+The benchmark checks every objective trial against the analytic solution. A
+trial meets the target when the absolute equality residual is at most
+$10^{-8}$ and both the projected gradient infinity norm and absolute
+objective gap are at most $10^{-6}$. The curve tracks the best value of the
+largest of these three relative errors within 10,000 objective evaluations.
+Each trial's timestamp is the median elapsed time across 11 runs after a
+warm-up. Timings include solver setup and recording the trials.
+
+Totals cover initialization, inner trials, and outer checks. Each Basin
+transpose product or NLopt constraint derivative request counts as one
+equality derivative use.
+
+<AugmentedLagrangianFigure />
+
+[Benchmark reproduction](https://github.com/jolars/basin/blob/main/web/README.md#augmented-lagrangian)
 
 ## Implementation
 

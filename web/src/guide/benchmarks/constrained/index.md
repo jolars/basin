@@ -14,6 +14,10 @@ Browse other problem families and backend comparisons in the [benchmark index](.
 
 [100-variable nonlinear constrained quadratic against the Rust slsqp crate and NLopt](../../solvers/general-constrained/slsqp/#benchmarks)
 
+## Augmented Lagrangian
+
+[64-variable equality-constrained quadratic against NLopt AUGLAG](../../solvers/general-constrained/augmented-lagrangian-method/#benchmarks)
+
 ## COBYLA
 
 [30-variable quadratic with box bounds and a linear constraint against the Rust cobyla crate and NLopt](../../solvers/derivative-free/cobyla/#benchmarks)

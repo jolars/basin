@@ -332,8 +332,9 @@ compatibility and numerical behavior still need verification.
   - [x] **Compare DIRECT against NLopt.** Benchmark `GN_DIRECT` on
     Styblinski–Tang and shifted Ackley with a common objective-evaluation
     budget.
-  - [ ] **Compare augmented Lagrangian methods against NLopt.** Match inner
-    solvers and account for all nested evaluation work.
+  - [x] **Compare augmented Lagrangian methods against NLopt.** Use L-BFGS
+    inner solves on an equality-constrained quadratic and count all nested
+    evaluations.
 
 ### Additional Rust packages
 
