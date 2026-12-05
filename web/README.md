@@ -6,7 +6,8 @@ How much progress does each implementation make, and how long does it take?
 These comparisons follow individual solvers on shared problems. The curves show
 the objective gap $f(\mathbf{x}) - f^\star$ against elapsed time. Compare the
 time needed to reach a given accuracy as well as the accuracy ultimately
-reached. The NIST dogleg plot uses residual evaluations on the horizontal axis.
+reached. The NIST dogleg plot uses residual evaluations, and the DIRECT and
+BOBYQA plots use objective evaluations.
 
 Sizes differ by solver: a useful workload for L-BFGS can be excessive for a
 simplex method. We choose larger problems instead of repeating tiny solves or
@@ -83,6 +84,29 @@ The [trace harness](../crates/competitor-bench/src/bin/trace.rs) and its shared
 fixtures define the problems and settings. The
 [collection script](scripts/collect-competitors.ts) validates the results and
 adds machine and version metadata before updating the committed data.
+
+### DIRECT
+
+The native Rust harness compares Basin DIRECT with NLopt 2.9.1's normalized
+`GN_DIRECT` implementation through `nlopt` 0.8.1. Both solvers use serial `f64`
+evaluations, the same boxes, and a zero potential-improvement margin. Basin's
+geometry checks are disabled. The workloads and gap thresholds come from the
+[DIRECT reference fixtures](../crates/basin/tests/fixtures/direct_reference.tsv).
+
+The harness checks the initial midpoint, feasibility and finiteness of every
+trial, and the objective at the returned point. It also checks that Basin's
+objective count agrees with the trace. Basin can finish a subdivision sweep
+past the budget. The curves and calls to target use the common budget, and the
+results retain the actual stop reason and total evaluation count. The comparison
+measures progress per objective evaluation.
+
+From the repository root in the development shell:
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_direct
+target/release/verify_direct > target/direct-benchmarks.json &&
+  mv target/direct-benchmarks.json web/src/lib/data/direct-benchmarks.json
+```
 
 ### BOBYQA
 

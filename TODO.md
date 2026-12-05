@@ -332,7 +332,8 @@ compatibility and numerical behavior still need verification.
     handling before claiming a matched comparison.
   - [ ] **Compare Gauss-Newton against argmin.**
   - [ ] **Compare scalar methods against argmin.**
-  - [ ] **Compare DIRECT against NLopt.** Distinguish the DIRECT variants.
+  - [x] **Compare DIRECT against NLopt.** Benchmark `GN_DIRECT` on
+    Styblinski–Tang and shifted Ackley with a common objective-evaluation budget.
   - [ ] **Compare augmented Lagrangian methods against NLopt.** Match inner
     solvers and account for all nested evaluation work.
   - [ ] **Add the `slsqp` crate as another Rust reference.** Record its shared

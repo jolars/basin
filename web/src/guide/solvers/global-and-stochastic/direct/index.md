@@ -1,4 +1,5 @@
 <script setup lang="ts">
+    import DirectFigure from "#lib/benchmarks/DirectFigure.vue";
     import References from "#lib/docs/References.vue";
 </script>
 
@@ -133,6 +134,25 @@ If floating-point resolution prevents a split from producing distinct
 probes in both normalized and original coordinates, DIRECT reports
 `NumericalNoProgress`. Tighter geometric tolerances cannot overcome that
 limit.
+
+## Benchmarks
+
+Basin DIRECT and NLopt 2.9.1's `GN_DIRECT` start at the midpoint of
+`[-5, 5]` in every coordinate. Both use `f64` and a zero potential-improvement
+margin. The problems are Styblinski–Tang in two and six dimensions and
+six-dimensional Ackley with its minimum shifted to `0.37` in every coordinate.
+
+The two six-dimensional problems share a budget of 10,000 objective evaluations.
+Their convergence plots show the best objective gap seen by each evaluation on
+logarithmic axes, with a display floor of $10^{-16}$. The target is a reporting
+threshold. Basin finishes its last subdivision sweep, so it can exceed the
+shared budget. The curves and target counts use only evaluations inside that
+budget. The table gives the total calls for all three cases, including the
+two-dimensional case with a budget of 2,000 evaluations.
+
+<DirectFigure />
+
+[Reproduce the DIRECT benchmark](https://github.com/jolars/basin/blob/main/web/README.md#direct)
 
 ## Implementation
 

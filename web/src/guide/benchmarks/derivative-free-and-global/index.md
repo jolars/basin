@@ -10,6 +10,10 @@ Browse other problem families and backend comparisons in the [benchmark index](.
 
 [30-variable Styblinski–Tang against NLopt](../../solvers/derivative-free/newuoa/#benchmarks)
 
+## DIRECT
+
+[Styblinski–Tang and shifted Ackley against NLopt](../../solvers/global-and-stochastic/direct/#benchmarks)
+
 ## Active CMA-ES
 
 [Active CMA-ES on rotated ellipsoid and Ackley against the Rust cmaes crate](../../solvers/global-and-stochastic/cma-es/#benchmarks)

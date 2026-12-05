@@ -20,6 +20,7 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 
 - [Nelder–Mead](../solvers/derivative-free/nelder-mead/#benchmarks)
 - [NEWUOA](../solvers/derivative-free/newuoa/#benchmarks)
+- [DIRECT](../solvers/global-and-stochastic/direct/#benchmarks)
 - [Active CMA-ES](../solvers/global-and-stochastic/cma-es/#benchmarks)
 
 ## Nonlinear least squares
