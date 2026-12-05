@@ -334,8 +334,6 @@ compatibility and numerical behavior still need verification.
     budget.
   - [ ] **Compare augmented Lagrangian methods against NLopt.** Match inner
     solvers and account for all nested evaluation work.
-  - [ ] **Add the `slsqp` crate as another Rust reference.** Record its shared
-    NLopt lineage.
 
 ### Additional Rust packages
 
