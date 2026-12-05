@@ -327,9 +327,8 @@ compatibility and numerical behavior still need verification.
 
   - [ ] **Compare trust-region Steihaug against argmin.**
   - [ ] **Compare trust-region dogleg against argmin.**
-  - [ ] **Compare particle swarm against argmin.** Reuse the existing PSO
-    reference fixture, checking initialization, topology, and boundary
-    handling before claiming a matched comparison.
+  - [x] **Compare particle swarm against argmin.** Use paired starting swarms
+    and matched boundary handling on shifted Ackley and a rotated ellipsoid.
   - [ ] **Compare Gauss-Newton against argmin.**
   - [ ] **Compare scalar methods against argmin.**
   - [x] **Compare DIRECT against NLopt.** Benchmark `GN_DIRECT` on

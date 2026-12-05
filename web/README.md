@@ -6,7 +6,7 @@ How much progress does each implementation make, and how long does it take?
 These comparisons follow individual solvers on shared problems. The curves show
 the objective gap $f(\mathbf{x}) - f^\star$ against elapsed time. Compare the
 time needed to reach a given accuracy as well as the accuracy ultimately
-reached. The NIST dogleg plot uses residual evaluations, and the DIRECT and
+reached. The NIST dogleg plot uses residual evaluations. The DIRECT and
 BOBYQA plots use objective evaluations.
 
 Sizes differ by solver: a useful workload for L-BFGS can be excessive for a
@@ -106,6 +106,43 @@ From the repository root in the development shell:
 cargo build --locked --release -p competitor-bench --bin verify_direct
 target/release/verify_direct > target/direct-benchmarks.json &&
   mv target/direct-benchmarks.json web/src/lib/data/direct-benchmarks.json
+```
+
+### Particle swarm
+
+The native Rust harness compares Basin global-best PSO and argmin 0.11.0 on
+10-variable shifted Ackley and a rotated ellipsoid. Runs use serial `Vec<f64>`
+evaluations and identical boxes, initial swarms, and motion coefficients.
+Seeds 0 through 31 generate the paired starts, with positions sampled
+uniformly in the box and each velocity set to half the displacement to an
+independent uniform point. Seeds 32 through 63 drive the solvers' respective
+random streams. Basin uses `PsoBoundaryHandling::Preserve` to match argmin.
+
+The ellipsoid uses $Q = I - 2vv^T/(v^Tv)$, where $v = (1, \ldots, 10)$.
+Its objective is the weighted sum of squared coordinates of $Qx$, with weights
+$(1, 2, 5, 10, 20, 50, 100, 200, 500, 1000)$.
+
+The harness includes the 32 initial evaluations in the 20,000-call budget
+for each solver, verifies all trials stay finite and feasible, and checks
+each returned point against the lowest observed objective. Each solver warms
+up once per seed, then runs nine times, alternating solver order for each
+pair. Timing includes solver construction, initialization, objective calls,
+trace recording, and teardown. Paired swarm generation and the independent
+incumbent checks run outside the timer.
+
+The harness checks that repeated runs agree on the objective trace and takes
+the median timestamp for each completed swarm and the endpoint. At each
+elapsed time, the plot shows the median of the best gaps observed across all
+32 seeds. The curves begin once every initial swarm has been evaluated and
+carry each finished run's final gap forward. Results also record the first
+call reaching the target and the final gap for every seed.
+
+Choose an available CPU in place of 7 for the timed run.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_pso
+taskset -c 7 target/release/verify_pso > target/pso-benchmarks.json &&
+  mv target/pso-benchmarks.json web/src/lib/data/pso-benchmarks.json
 ```
 
 ### BOBYQA

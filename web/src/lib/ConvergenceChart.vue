@@ -6,7 +6,12 @@ import { placeLineLabels } from "./lineLabels";
 type Point = ({ tNs: number } | { evaluation: number }) & {
     subopt: number;
 };
-type Series = { label: string; color: string; points: Point[] };
+type Series = {
+    label: string;
+    color: string;
+    points: Point[];
+    dashed?: boolean;
+};
 
 let {
     series,
@@ -138,7 +143,13 @@ const g = computed(() => {
                     : `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`,
             )
             .join(" ");
-        return { label: s.label, color: s.color, d, points: pts };
+        return {
+            label: s.label,
+            color: s.color,
+            dashed: s.dashed,
+            d,
+            points: pts,
+        };
     });
 
     const labels = directLabels
@@ -257,6 +268,7 @@ const g = computed(() => {
                 :d="line.d"
                 fill="none"
                 stroke-width="2"
+                :stroke-dasharray="line.dashed ? '5 3' : undefined"
                 :style="'stroke: ' + line.color"
             ></path>
         </template>

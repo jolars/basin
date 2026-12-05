@@ -1,4 +1,5 @@
 <script setup lang="ts">
+    import PsoFigure from "#lib/benchmarks/PsoFigure.vue";
     import References from "#lib/docs/References.vue";
 </script>
 
@@ -131,6 +132,25 @@ unsupported; boundary handling only enforces the declared box.
 bests. If no initial particle has a usable cost, the solver reports
 failure. A negative-infinite global best terminates the run as converged.
 Typed errors returned by the objective propagate through the run.
+
+## Benchmarks
+
+Basin's `GlobalBestPso` and argmin 0.11.0's `ParticleSwarm` solve two
+10-variable problems on $[-5, 5]^{10}$. Shifted Ackley has many local minima
+and a global minimum at $(0.37, \ldots, 0.37)$. The rotated ellipsoid has
+one minimum at the origin and a 1,000-fold spread in curvature. The minimum
+objective is zero on both problems.
+
+Each pair starts with the same positions and velocities and uses the same
+inertia, attraction coefficients, and boundary behavior. Both solvers
+clamp positions and retain velocity on boundary crossings. Each curve
+shows the median best gap across 32 seeds at each elapsed time. All runs
+use the full evaluation budget, including runs that reach the target
+early. The two solvers draw their own random numbers during the search.
+
+<PsoFigure />
+
+[Reproduce the particle swarm benchmark](https://github.com/jolars/basin/blob/main/web/README.md#particle-swarm)
 
 ## Implementation
 
