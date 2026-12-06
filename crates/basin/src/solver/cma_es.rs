@@ -509,10 +509,31 @@ pub(crate) fn sort_population_ascending<V, F: PartialOrd>(
 ) {
     let n = candidates.len();
     debug_assert_eq!(n, costs.len());
-    let mut idx: Vec<usize> = (0..n).collect();
-    idx.sort_by(|&i, &j| nan_last_cmp(&costs[i], &costs[j]));
-    apply_permutation(candidates, &idx);
-    apply_permutation(costs, &idx);
+    let mut on_stack = [0; 64];
+    let mut on_heap;
+    let order = if n <= on_stack.len() {
+        &mut on_stack[..n]
+    } else {
+        on_heap = vec![0; n];
+        &mut on_heap
+    };
+    for (i, index) in order.iter_mut().enumerate() {
+        *index = i;
+    }
+    order.sort_by(|&i, &j| nan_last_cmp(&costs[i], &costs[j]));
+    // Walk each permutation cycle once, marking positions as they are placed.
+    for start in 0..n {
+        let mut current = start;
+        loop {
+            let next = std::mem::replace(&mut order[current], current);
+            if next == start {
+                break;
+            }
+            candidates.swap(current, next);
+            costs.swap(current, next);
+            current = next;
+        }
+    }
 }
 
 /// Ascending `PartialOrd` comparison that orders NaN after every
@@ -944,6 +965,30 @@ mod zero_tolerance_tests {
     use super::*;
     use crate::{BoundedCmaEs, DenseMatrix, PopulationProgress};
     use std::convert::Infallible;
+
+    #[test]
+    fn population_sort_preserves_equal_cost_order_and_candidate_alignment() {
+        for n in [0, 1, 40, 64, 65, 256] {
+            let original: Vec<_> = (0..n)
+                .map(|i| match (i * 13 + n / 2) % 17 {
+                    0 => f64::NAN,
+                    1 => f64::INFINITY,
+                    2 => f64::NEG_INFINITY,
+                    3 => -0.0,
+                    j => (j % 7) as f64,
+                })
+                .collect();
+            let mut candidates: Vec<_> = (0..n).collect();
+            let mut expected = candidates.clone();
+            expected.sort_by(|&i, &j| nan_last_cmp(&original[i], &original[j]));
+            let mut costs = original.clone();
+            sort_population_ascending(&mut candidates, &mut costs);
+            assert_eq!(candidates, expected);
+            for (i, &cost) in candidates.into_iter().zip(&costs) {
+                assert_eq!(cost.to_bits(), original[i].to_bits());
+            }
+        }
+    }
 
     struct FlatBox<F>(Vec<F>, Vec<F>);
 

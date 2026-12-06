@@ -1,10 +1,10 @@
+use std::ops::IndexMut;
+
 use crate::{SerialEvaluation, core::parallel::CostBatch};
 use rand_distr::uniform::SampleUniform;
 
 use crate::core::constraint::evaluation::BoxProblem;
-use crate::core::math::{
-    SampleUniformBox, Scalar, ScaleInPlace, ScaledAdd, VectorLen,
-};
+use crate::core::math::{SampleUniformBox, Scalar, VectorLen};
 use crate::core::problem::{CostFunction, Problem};
 use crate::core::rng::{ChaCha8Rng, Rng, RngExt, SeedableRng};
 use crate::core::solver::Solver;
@@ -161,8 +161,8 @@ pub enum DeCrossover {
 ///
 /// `Vec<F>`, `nalgebra::DVector<F>`, `ndarray::Array1<F>`, and `faer::Col<F>`
 /// for every supported backend release, with `F = f32` or `f64`. Requires
-/// [`SampleUniformBox`], [`VectorLen`], [`ScaledAdd<F>`], [`ScaleInPlace<F>`],
-/// `Index<usize, Output = F>`, `IndexMut<usize, Output = F>`, and `Clone`.
+/// [`SampleUniformBox`], [`VectorLen`], `Index<usize, Output = F>`,
+/// `IndexMut<usize, Output = F>`, and `Clone`.
 /// No matrix operations or BLAS/LAPACK provider are required.
 ///
 /// # References
@@ -184,6 +184,8 @@ pub struct De<F: Scalar = f64, Evaluation = SerialEvaluation> {
     crossover: DeCrossover,
     dither: Option<(F, F)>,
     #[cfg_attr(feature = "serde", serde(skip))]
+    parent_coordinates: Vec<F>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     evaluation: std::marker::PhantomData<fn() -> Evaluation>,
 }
 
@@ -202,6 +204,7 @@ impl<F: Scalar> De<F> {
             mutation: DeMutation::Rand1,
             crossover: DeCrossover::Binomial,
             dither: None,
+            parent_coordinates: Vec::new(),
         }
     }
 }
@@ -315,8 +318,7 @@ impl<F: Scalar, Evaluation> De<F, Evaluation> {
     }
 }
 
-// Rejection sampling preserves the legacy rand/1 draw order. A stack array
-// avoids an allocation for each target, including the five-peer rand/2 rule.
+#[inline]
 fn pick_distinct<R>(
     n: usize,
     exclude: usize,
@@ -327,11 +329,29 @@ where
     R: Rng + ?Sized,
 {
     debug_assert!(count <= 5 && n > count && exclude < n);
-    let mut peers = [0; 5];
+    let mut peers = [exclude; 5];
+    // Both paths retain the same rejection sampling. Small populations fit
+    // their exclusions in one bit set. For larger populations the unfilled
+    // entries keep the target excluded until the last peer is drawn.
+    if n <= u64::BITS as usize {
+        let mut used = 1u64 << exclude;
+        for peer in &mut peers[..count] {
+            loop {
+                let k = rng.random_range(0..n as u32) as usize;
+                let bit = 1u64 << k;
+                if used & bit == 0 {
+                    used |= bit;
+                    *peer = k;
+                    break;
+                }
+            }
+        }
+        return peers;
+    }
     for j in 0..count {
         peers[j] = loop {
             let k = rng.random_range(0..n);
-            if k != exclude && !peers[..j].contains(&k) {
+            if !peers.contains(&k) {
                 break k;
             }
         };
@@ -339,169 +359,219 @@ where
     peers
 }
 
-/// DE/rand/1 mutation: `v = x_r1 + F · (x_r2 − x_r3)`.
-///
-/// `pub(crate)` so a future memetic or strategy-variant DE can reuse the
-/// operator directly; not a stable public surface.
-pub(crate) fn de_rand_1_mutate<V, F>(x_r1: &V, x_r2: &V, x_r3: &V, f: F) -> V
-where
-    F: Scalar,
-    V: Clone + ScaledAdd<F> + ScaleInPlace<F>,
+#[inline]
+fn write_donor<V, F>(
+    donor: &mut V,
+    mut component: impl FnMut(usize) -> F,
+    mut repair: impl FnMut(usize, F) -> F,
+) where
+    V: VectorLen + IndexMut<usize, Output = F>,
 {
-    let mut v = x_r2.clone();
-    v.scaled_add(-F::one(), x_r3);
-    v.scale_in_place(f);
-    v.scaled_add(F::one(), x_r1);
-    v
+    for j in 0..donor.vec_len() {
+        donor[j] = repair(j, component(j));
+    }
 }
 
 fn mutate<V, F>(
+    donor: &mut V,
     mutation: DeMutation,
-    population: &[V],
+    population: &[F],
     target: usize,
     peers: &[usize],
     f: F,
-) -> V
-where
+    repair: impl FnMut(usize, F) -> F,
+) where
     F: Scalar,
-    V: Clone + ScaledAdd<F> + ScaleInPlace<F>,
+    V: VectorLen + IndexMut<usize, Output = F>,
 {
-    let best = &population[0];
+    let dimension = donor.vec_len();
+    let row = |i| &population[i * dimension..][..dimension];
+    let best = row(0);
     match mutation {
-        DeMutation::Rand1 => de_rand_1_mutate(
-            &population[peers[0]],
-            &population[peers[1]],
-            &population[peers[2]],
-            f,
-        ),
-        DeMutation::Best1 => de_rand_1_mutate(
-            best,
-            &population[peers[0]],
-            &population[peers[1]],
-            f,
-        ),
-        DeMutation::Rand2 | DeMutation::Best2 => {
-            let (base, differences) = if mutation == DeMutation::Rand2 {
-                (&population[peers[0]], &peers[1..])
+        DeMutation::Rand1 | DeMutation::Best1 => {
+            let (base, differences) = if mutation == DeMutation::Rand1 {
+                (row(peers[0]), &peers[1..])
             } else {
                 (best, peers)
             };
-            let mut donor = population[differences[0]].clone();
-            donor.scaled_add(F::one(), &population[differences[1]]);
-            donor.scaled_add(-F::one(), &population[differences[2]]);
-            donor.scaled_add(-F::one(), &population[differences[3]]);
-            donor.scale_in_place(f);
-            donor.scaled_add(F::one(), base);
-            donor
+            let (left, right) = (row(differences[0]), row(differences[1]));
+            write_donor(donor, |j| (left[j] - right[j]) * f + base[j], repair);
+        }
+        DeMutation::Rand2 | DeMutation::Best2 => {
+            let (base, differences) = if mutation == DeMutation::Rand2 {
+                (row(peers[0]), &peers[1..])
+            } else {
+                (best, peers)
+            };
+            let a = row(differences[0]);
+            let b = row(differences[1]);
+            let c = row(differences[2]);
+            let d = row(differences[3]);
+            write_donor(
+                donor,
+                |j| (a[j] + b[j] - c[j] - d[j]) * f + base[j],
+                repair,
+            );
         }
         DeMutation::RandToBest1 => {
-            let base = &population[peers[0]];
-            let toward_best = de_rand_1_mutate(base, best, base, f);
-            de_rand_1_mutate(
-                &toward_best,
-                &population[peers[1]],
-                &population[peers[2]],
-                f,
-            )
+            let base = row(peers[0]);
+            let (left, right) = (row(peers[1]), row(peers[2]));
+            write_donor(
+                donor,
+                |j| {
+                    let toward_best = (best[j] - base[j]) * f + base[j];
+                    (left[j] - right[j]) * f + toward_best
+                },
+                repair,
+            );
         }
         DeMutation::CurrentToBest1 => {
-            let base = &population[target];
-            let mut donor = best.clone();
-            donor.scaled_add(-F::one(), base);
-            donor.scaled_add(F::one(), &population[peers[0]]);
-            donor.scaled_add(-F::one(), &population[peers[1]]);
-            donor.scale_in_place(f);
-            donor.scaled_add(F::one(), base);
-            donor
+            let base = row(target);
+            let (left, right) = (row(peers[0]), row(peers[1]));
+            write_donor(
+                donor,
+                |j| (best[j] - base[j] + left[j] - right[j]) * f + base[j],
+                repair,
+            );
         }
     }
 }
 
-/// Reinitialize-per-coordinate bound repair (DEoptim style): for each
-/// coordinate `j` with `v[j]` non-finite or outside `[lower[j], upper[j]]`,
-/// replace it with a fresh uniform draw from `lower[j]..=upper[j]`. Preserves
-/// diversity better than clamping, which biases the population toward
-/// the boundary.
-///
-/// `pub(crate)` so a future memetic or strategy-variant DE can reuse the
-/// operator directly; not a stable public surface.
-pub(crate) fn repair_reinit_per_coord<V, F, R>(
-    v: &mut V,
-    lower: &V,
-    upper: &V,
-    rng: &mut R,
-) where
-    F: Scalar + SampleUniform,
-    V: VectorLen
-        + std::ops::Index<usize, Output = F>
-        + std::ops::IndexMut<usize, Output = F>,
-    R: Rng + ?Sized,
-{
-    let n = v.vec_len();
-    for j in 0..n {
-        if !v[j].is_finite() || v[j] < lower[j] || v[j] > upper[j] {
-            v[j] = rng.random_range(lower[j]..=upper[j]);
-        }
-    }
-}
-
-/// Binomial crossover (Storn & Price `bin`): clone the target and
-/// overwrite each coordinate `j` with the donor's value whenever
-/// `j == j_rand` (the guaranteed coordinate) or `rng.uniform() < cr`.
-///
-/// `pub(crate)` so a future memetic or strategy-variant DE can reuse the
-/// operator directly; not a stable public surface.
-pub(crate) fn binomial_crossover<V, F, R>(
-    target: &V,
-    donor: &V,
-    cr: f64,
-    rng: &mut R,
-) -> V
+// Finite bounds exclude infinities. The ordered comparisons also reject NaN.
+fn repair_coordinate<F, R>(value: F, lo: F, hi: F, rng: &mut R) -> F
 where
-    F: Scalar,
-    V: VectorLen
-        + Clone
-        + std::ops::Index<usize, Output = F>
-        + std::ops::IndexMut<usize, Output = F>,
+    F: Scalar + SampleUniform,
     R: Rng + ?Sized,
 {
-    let n = target.vec_len();
-    let j_rand = rng.random_range(0..n);
-    let mut u = target.clone();
-    for j in 0..n {
-        if j == j_rand || rng.random::<f64>() < cr {
-            u[j] = donor[j];
+    if lo <= value && value <= hi {
+        value
+    } else {
+        rng.random_range(lo..=hi)
+    }
+}
+
+// rand samples f64 in multiples of 2^-53. Comparing those integer
+// numerators to this cutoff gives the same strict comparison to CR.
+fn binomial_cutoff(cr: f64) -> u64 {
+    (cr * (1u64 << f64::MANTISSA_DIGITS) as f64).ceil() as u64
+}
+
+fn binomial_crossover<V, F>(
+    target: &[F],
+    trial: &mut V,
+    cutoff: u64,
+    rng: &mut ChaCha8Rng,
+) where
+    F: Scalar,
+    V: IndexMut<usize, Output = F>,
+{
+    let forced = rng.random_range(0..target.len());
+    for (j, &value) in target.iter().enumerate() {
+        if j != forced
+            && rng.next_u64() >> (u64::BITS - f64::MANTISSA_DIGITS) >= cutoff
+        {
+            trial[j] = value;
         }
     }
-    u
 }
 
 fn exponential_crossover<V, F, R>(
-    target: &V,
-    donor: &V,
+    target: &[F],
+    trial: &mut V,
     cr: f64,
     rng: &mut R,
-) -> V
-where
+) where
     F: Scalar,
-    V: VectorLen
-        + Clone
-        + std::ops::Index<usize, Output = F>
-        + std::ops::IndexMut<usize, Output = F>,
+    V: IndexMut<usize, Output = F>,
     R: Rng + ?Sized,
 {
-    let n = target.vec_len();
+    let n = target.len();
     let start = rng.random_range(0..n);
-    let mut trial = target.clone();
-    trial[start] = donor[start];
-    for offset in 1..n {
-        if rng.random::<f64>() >= cr {
-            break;
-        }
-        let j = (start + offset) % n;
-        trial[j] = donor[j];
+    let mut donor_len = 1;
+    while donor_len < n && rng.random::<f64>() < cr {
+        donor_len += 1;
     }
-    trial
+    let end = (start + donor_len) % n;
+    for j in (end..n).chain(0..end).take(n - donor_len) {
+        trial[j] = target[j];
+    }
+}
+
+// Retain the frozen parents while writing and evaluating the trials in
+// the population's storage. Restore the parents if the batch aborts.
+struct TrialBatch<'a, V: IndexMut<usize, Output = F>, F: Scalar> {
+    candidates: &'a mut [V],
+    parents: &'a [F],
+    dimension: usize,
+    restore_on_drop: bool,
+}
+
+impl<'a, V, F> TrialBatch<'a, V, F>
+where
+    V: IndexMut<usize, Output = F>,
+    F: Scalar,
+{
+    fn new(
+        candidates: &'a mut [V],
+        parents: &'a mut [F],
+        dimension: usize,
+    ) -> Self {
+        for (candidate, parent) in
+            candidates.iter().zip(parents.chunks_exact_mut(dimension))
+        {
+            for (j, value) in parent.iter_mut().enumerate() {
+                *value = candidate[j];
+            }
+        }
+        Self {
+            candidates,
+            parents,
+            dimension,
+            restore_on_drop: true,
+        }
+    }
+
+    fn select(mut self, costs: &mut [F], trial_costs: &[F]) {
+        self.restore_on_drop = false;
+        for (i, ((candidate, parent), cost)) in self
+            .candidates
+            .iter_mut()
+            .zip(self.parents.chunks_exact(self.dimension))
+            .zip(costs)
+            .enumerate()
+        {
+            // Equal-cost replacements keep the population moving on plateaus.
+            if let Some(&next) =
+                trial_costs.get(i).filter(|&&next| next <= *cost)
+            {
+                *cost = next;
+            } else {
+                for (j, &value) in parent.iter().enumerate() {
+                    candidate[j] = value;
+                }
+            }
+        }
+    }
+}
+
+impl<V, F> Drop for TrialBatch<'_, V, F>
+where
+    V: IndexMut<usize, Output = F>,
+    F: Scalar,
+{
+    fn drop(&mut self) {
+        if self.restore_on_drop {
+            for (candidate, parent) in self
+                .candidates
+                .iter_mut()
+                .zip(self.parents.chunks_exact(self.dimension))
+            {
+                for (j, &value) in parent.iter().enumerate() {
+                    candidate[j] = value;
+                }
+            }
+        }
+    }
 }
 
 impl<P, V, F, Evaluation> Solver<P, PopulationProgress<V, F>>
@@ -510,14 +580,7 @@ where
     F: Scalar + SampleUniform,
     P: CostFunction<Param = V, Output = F> + BoxProblem<Param = V>,
     Evaluation: CostBatch<P>,
-    V: VectorLen
-        + Clone
-        + SampleUniformBox
-        + ScaledAdd<F>
-        + ScaleInPlace<F>
-        + std::ops::Index<usize, Output = F>
-        + std::ops::IndexMut<usize, Output = F>,
-    V: crate::VectorLen + std::ops::Index<usize, Output = F>,
+    V: VectorLen + Clone + SampleUniformBox + IndexMut<usize, Output = F>,
 {
     type Error = crate::ConstraintSolveError<P::Error>;
 
@@ -532,8 +595,8 @@ where
             true,
         )
         .map_err(crate::core::constraint::evaluation::invalid)?;
-        let lo = problem.inner().lower().clone();
-        let hi = problem.inner().upper().clone();
+        let (lo, hi) =
+            problem.inner().box_bounds().expect("validated box bounds");
         let n = lo.vec_len();
         assert!(n > 0, "De requires non-empty parameter bounds");
         let pop_size = self
@@ -550,14 +613,14 @@ where
         state.reset();
         super::population::prepare_population(
             &mut state.candidates,
-            &lo,
-            &hi,
+            lo,
+            hi,
             pop_size,
             &mut rng,
         );
         state.costs = Evaluation::evaluate(problem, &state.candidates)?;
         sort_population_ascending(&mut state.candidates, &mut state.costs);
-        state.select_best_member();
+        state.select_first_member();
         self.rng = Some(rng);
         Ok(crate::SolverInit::Ready)
     }
@@ -567,8 +630,8 @@ where
         problem: &mut Problem<P>,
         state: &mut PopulationProgress<V, F>,
     ) -> Result<crate::SolverStep<F>, Self::Error> {
-        let lo = problem.inner().lower().clone();
-        let hi = problem.inner().upper().clone();
+        let (lo, hi) =
+            problem.inner().box_bounds().expect("validated box bounds");
         let rng = self
             .rng
             .as_mut()
@@ -579,51 +642,47 @@ where
             None => self.f,
         };
 
-        // Synchronous DE: build all trials from the *unchanged* current
-        // generation, then evaluate, then select. Holding trials in a
-        // single Vec avoids the asynchronous-update variant where a
-        // just-replaced x[i] would feed back into the next mutation.
-        let mut trials: Vec<V> = Vec::with_capacity(np);
-        for i in 0..np {
-            let count = self.mutation.peer_count();
-            let peers = pick_distinct(np, i, count, rng);
-            let mut donor =
-                mutate(self.mutation, &state.candidates, i, &peers[..count], f);
-            repair_reinit_per_coord(&mut donor, &lo, &hi, rng);
-            let trial = match self.crossover {
-                DeCrossover::Binomial => binomial_crossover(
-                    &state.candidates[i],
-                    &donor,
-                    self.cr,
-                    rng,
-                ),
-                DeCrossover::Exponential => exponential_crossover(
-                    &state.candidates[i],
-                    &donor,
-                    self.cr,
-                    rng,
-                ),
-            };
-            trials.push(trial);
-        }
-        // All trials are built from the frozen current generation, so they
-        // are independent, so evaluate them in one batch.
-        let trial_costs = Evaluation::evaluate(problem, &trials)?;
-
-        // Greedy selection: `<=` (not `<`) lets equal-cost trials take
-        // over, which keeps the population moving on plateaus without
-        // disturbing strict best-so-far monotonicity at index 0 (sort
-        // after the sweep restores it).
-        for (i, (trial, c_trial)) in
-            trials.into_iter().zip(trial_costs).enumerate()
+        // Every trial uses the same frozen parent generation, even though
+        // the candidates are overwritten while the trials are constructed.
+        let dimension = state.candidates[0].vec_len();
+        let size = np.checked_mul(dimension).expect("population size overflow");
+        self.parent_coordinates.resize(size, F::zero());
+        let trials = TrialBatch::new(
+            &mut state.candidates,
+            &mut self.parent_coordinates,
+            dimension,
+        );
+        let count = self.mutation.peer_count();
+        let cutoff = binomial_cutoff(self.cr);
+        for (i, (trial, parent)) in trials
+            .candidates
+            .iter_mut()
+            .zip(trials.parents.chunks_exact(dimension))
+            .enumerate()
         {
-            if c_trial <= state.costs[i] {
-                state.candidates[i] = trial;
-                state.costs[i] = c_trial;
+            let peers = pick_distinct(np, i, count, rng);
+            mutate(
+                trial,
+                self.mutation,
+                trials.parents,
+                i,
+                &peers[..count],
+                f,
+                |j, value| repair_coordinate(value, lo[j], hi[j], rng),
+            );
+            match self.crossover {
+                DeCrossover::Binomial => {
+                    binomial_crossover(parent, trial, cutoff, rng)
+                }
+                DeCrossover::Exponential => {
+                    exponential_crossover(parent, trial, self.cr, rng)
+                }
             }
         }
+        let trial_costs = Evaluation::evaluate(problem, trials.candidates)?;
+        trials.select(&mut state.costs, &trial_costs);
         sort_population_ascending(&mut state.candidates, &mut state.costs);
-        state.select_best_member();
+        state.select_first_member();
         Ok(crate::SolverStep::completed())
     }
 }
@@ -641,6 +700,7 @@ impl<F: Scalar> De<F> {
             mutation,
             crossover,
             dither,
+            parent_coordinates,
             evaluation: _,
         } = self;
         De {
@@ -652,6 +712,7 @@ impl<F: Scalar> De<F> {
             mutation,
             crossover,
             dither,
+            parent_coordinates,
             evaluation: std::marker::PhantomData,
         }
     }
@@ -673,13 +734,9 @@ mod tests {
 
     #[test]
     fn mutation_donors_match_scipy_1_16_2() {
-        let population = vec![
-            vec![1.0, 2.0, 3.0],
-            vec![2.0, -1.0, 4.0],
-            vec![4.0, 5.0, -2.0],
-            vec![-3.0, 1.0, 2.0],
-            vec![6.0, -4.0, 1.0],
-            vec![0.0, 3.0, -5.0],
+        let population = [
+            1.0, 2.0, 3.0, 2.0, -1.0, 4.0, 4.0, 5.0, -2.0, -3.0, 1.0, 2.0, 6.0,
+            -4.0, 1.0, 0.0, 3.0, -5.0,
         ];
         let rows: Vec<_> =
             include_str!("../../tests/fixtures/de_mutations.tsv")
@@ -693,8 +750,16 @@ mod tests {
                 .skip(1)
                 .map(|x| x.parse().unwrap())
                 .collect();
-            let actual =
-                mutate(mutation, &population, 3, &[1, 2, 4, 5, 0], 0.5);
+            let mut actual = vec![0.0; 3];
+            mutate(
+                &mut actual,
+                mutation,
+                &population,
+                3,
+                &[1, 2, 4, 5, 0],
+                0.5,
+                |_, value| value,
+            );
             assert_eq!(actual, expected, "{mutation:?}");
         }
     }
@@ -718,30 +783,52 @@ mod tests {
     }
 
     #[test]
+    fn peer_sampling_retains_the_original_draw_order() {
+        let mut rng = ChaCha8Rng::seed_from_u64(42);
+        let mut reference = rng.clone();
+        for n in [6, 40, 64, 65, 200] {
+            for exclude in [0, n - 1] {
+                for count in 2..=5 {
+                    let mut expected = Vec::new();
+                    while expected.len() < count {
+                        let k = reference.random_range(0..n);
+                        if k != exclude && !expected.contains(&k) {
+                            expected.push(k);
+                        }
+                    }
+                    let peers = pick_distinct(n, exclude, count, &mut rng);
+                    assert_eq!(peers[..count], expected);
+                    assert_eq!(rng.get_word_pos(), reference.get_word_pos());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn exponential_crossover_copies_one_wrapping_segment() {
         let target = vec![0.0; 5];
         let donor = vec![1.0; 5];
         let mut saw_wrapping = false;
         for seed in 0..100 {
             let mut rng = ChaCha8Rng::seed_from_u64(seed);
-            let trial = exponential_crossover(&target, &donor, 0.6, &mut rng);
+            let mut trial = donor.clone();
+            exponential_crossover(&target, &mut trial, 0.6, &mut rng);
             assert!(trial.contains(&1.0));
             let transitions =
                 (0..5).filter(|&i| trial[i] != trial[(i + 1) % 5]).count();
             assert!(transitions <= 2, "non-contiguous crossover: {trial:?}");
             saw_wrapping |=
                 trial[0] == 1.0 && trial[4] == 1.0 && trial.contains(&0.0);
-            let trial = exponential_crossover(&target, &donor, 0.0, &mut rng);
+            trial.clone_from(&donor);
+            exponential_crossover(&target, &mut trial, 0.0, &mut rng);
             assert_eq!(trial.iter().filter(|&&x| x == 1.0).count(), 1);
-            assert_eq!(
-                exponential_crossover(&target, &donor, 1.0, &mut rng),
-                donor
-            );
+            trial.clone_from(&donor);
+            exponential_crossover(&target, &mut trial, 1.0, &mut rng);
+            assert_eq!(trial, donor);
             for cr in [0.0, 0.5, 1.0] {
-                assert_eq!(
-                    exponential_crossover(&vec![0.0], &vec![1.0], cr, &mut rng),
-                    vec![1.0]
-                );
+                let mut trial = [1.0];
+                exponential_crossover(&[0.0], &mut trial, cr, &mut rng);
+                assert_eq!(trial, [1.0]);
             }
         }
         assert!(saw_wrapping);
@@ -770,6 +857,58 @@ mod tests {
         fn cost(&self, _: &Vec<f64>) -> Result<f64, Self::Error> {
             Ok(0.0)
         }
+    }
+
+    #[test]
+    fn failed_trial_evaluation_restores_the_parent_population() {
+        struct Fallible {
+            bounds: Plateau,
+            calls: std::cell::Cell<usize>,
+        }
+        impl crate::Constraints for Fallible {
+            type Set = <Plateau as crate::Constraints>::Set;
+
+            fn constraints(
+                &self,
+            ) -> <Self::Set as crate::ConstraintDescription>::Borrowed<'_>
+            {
+                crate::Constraints::constraints(&self.bounds)
+            }
+        }
+        impl CostFunction for Fallible {
+            type Param = Vec<f64>;
+            type Output = f64;
+            type Error = &'static str;
+
+            fn cost(&self, x: &Vec<f64>) -> Result<f64, Self::Error> {
+                let calls = self.calls.get();
+                self.calls.set(calls + 1);
+                if calls == 6 {
+                    Err("trial failed")
+                } else {
+                    Ok(x.iter().sum())
+                }
+            }
+        }
+
+        let mut problem = Problem::new(Fallible {
+            bounds: Plateau {
+                lower: vec![-1.0; 2],
+                upper: vec![1.0; 2],
+            },
+            calls: std::cell::Cell::new(0),
+        });
+        let mut solver = De::new(42).with_pop_size(4);
+        let mut state = PopulationProgress::empty();
+        assert!(solver.init(&mut problem, &mut state).unwrap().is_ready());
+        let before = state.clone();
+        let error = solver.next_iter(&mut problem, &mut state).unwrap_err();
+        assert!(matches!(
+            error,
+            crate::ConstraintSolveError::Evaluation("trial failed")
+        ));
+        assert_eq!(state, before);
+        assert_eq!(problem.counts().cost_evals, 8);
     }
 
     #[test]
@@ -825,16 +964,15 @@ mod tests {
     #[test]
     fn repair_reinitializes_non_finite_donor_coordinates() {
         let mut rng = ChaCha8Rng::seed_from_u64(7);
-        let lo = vec![-1.0; 4];
-        let hi = vec![1.0; 4];
-        let mut donor = vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.5];
-        repair_reinit_per_coord(&mut donor, &lo, &hi, &mut rng);
+        let donor = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.5];
+        let trial =
+            donor.map(|value| repair_coordinate(value, -1.0, 1.0, &mut rng));
         assert!(
-            donor
+            trial
                 .iter()
                 .all(|x| x.is_finite() && (-1.0..=1.0).contains(x))
         );
-        assert_eq!(donor[3], 0.5);
+        assert_eq!(trial[3], 0.5);
     }
 
     #[test]
@@ -863,12 +1001,19 @@ mod tests {
     }
 
     #[test]
-    fn de_rand_1_mutate_computes_x_r1_plus_f_times_diff() {
+    fn rand_1_mutation_computes_x_r1_plus_f_times_diff() {
         // v = [1, 2] + 0.5 * ([4, 5] - [3, 3]) = [1 + 0.5*1, 2 + 0.5*2] = [1.5, 3]
-        let x_r1: Vec<f64> = vec![1.0, 2.0];
-        let x_r2: Vec<f64> = vec![4.0, 5.0];
-        let x_r3: Vec<f64> = vec![3.0, 3.0];
-        let v = de_rand_1_mutate(&x_r1, &x_r2, &x_r3, 0.5);
+        let population = [1.0, 2.0, 4.0, 5.0, 3.0, 3.0, 0.0, 0.0];
+        let mut v = [0.0_f64; 2];
+        mutate(
+            &mut v,
+            DeMutation::Rand1,
+            &population,
+            3,
+            &[0, 1, 2],
+            0.5,
+            |_, value| value,
+        );
         assert!((v[0] - 1.5).abs() < 1e-12, "v[0] = {}", v[0]);
         assert!((v[1] - 3.0).abs() < 1e-12, "v[1] = {}", v[1]);
     }
@@ -876,10 +1021,8 @@ mod tests {
     #[test]
     fn repair_reinit_per_coord_only_touches_violated_coordinates() {
         let mut rng = ChaCha8Rng::seed_from_u64(7);
-        let lo = vec![0.0, 0.0, 0.0];
-        let hi = vec![1.0, 1.0, 1.0];
-        let mut v = vec![0.5, -2.0, 3.0]; // coord 0 in-box, 1 below, 2 above
-        repair_reinit_per_coord(&mut v, &lo, &hi, &mut rng);
+        let donor = [0.5, -2.0, 3.0]; // coord 0 in-box, 1 below, 2 above
+        let v = donor.map(|value| repair_coordinate(value, 0.0, 1.0, &mut rng));
         assert_eq!(v[0], 0.5, "in-box coord must be untouched");
         assert!(
             (0.0..=1.0).contains(&v[1]),
@@ -902,7 +1045,8 @@ mod tests {
         let donor = vec![1.0, 1.0, 1.0, 1.0, 1.0];
         for seed in 0..50 {
             let mut rng = ChaCha8Rng::seed_from_u64(seed);
-            let u = binomial_crossover(&target, &donor, 0.0, &mut rng);
+            let mut u = donor.clone();
+            binomial_crossover(&target, &mut u, binomial_cutoff(0.0), &mut rng);
             let donor_count = u.iter().filter(|&&x| x == 1.0).count();
             assert_eq!(
                 donor_count, 1,
@@ -919,7 +1063,45 @@ mod tests {
         let target = vec![0.0, 0.0, 0.0];
         let donor = vec![1.0, 1.0, 1.0];
         let mut rng = ChaCha8Rng::seed_from_u64(123);
-        let u = binomial_crossover(&target, &donor, 1.0, &mut rng);
+        let mut u = donor.clone();
+        binomial_crossover(&target, &mut u, binomial_cutoff(1.0), &mut rng);
         assert_eq!(u, donor);
+    }
+
+    #[test]
+    fn integer_binomial_comparison_matches_float_draws() {
+        for n in [1, 5, 16, 17, 18, 33, 65] {
+            let target = vec![0.0; n];
+            let donor = vec![1.0; n];
+            for cr in [0.0, f64::EPSILON / 4.0, 0.5, 0.9, 1.0] {
+                for position in [0, 1, 60, 61, 62, 63, 64] {
+                    let mut scalar_rng = ChaCha8Rng::seed_from_u64(42);
+                    scalar_rng.set_word_pos(position);
+                    let mut integer_rng = scalar_rng.clone();
+                    let forced = scalar_rng.random_range(0..n);
+                    let expected: Vec<_> = (0..n)
+                        .map(|j| {
+                            if j == forced || scalar_rng.random::<f64>() < cr {
+                                donor[j]
+                            } else {
+                                target[j]
+                            }
+                        })
+                        .collect();
+                    let mut actual = donor.clone();
+                    binomial_crossover(
+                        &target,
+                        &mut actual,
+                        binomial_cutoff(cr),
+                        &mut integer_rng,
+                    );
+                    assert_eq!(actual, expected);
+                    assert_eq!(
+                        integer_rng.get_word_pos(),
+                        scalar_rng.get_word_pos()
+                    );
+                }
+            }
+        }
     }
 }

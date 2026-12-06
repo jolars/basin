@@ -351,6 +351,12 @@ impl<V, F: Scalar> PopulationProgress<V, F> {
         debug_assert_eq!(self.candidates.len(), self.costs.len());
         self.current = best_index(&self.costs).map(Current::Member);
     }
+
+    // Use when the solver has already established that its first member is best.
+    pub(crate) fn select_first_member(&mut self) {
+        debug_assert_eq!(self.candidates.len(), self.costs.len());
+        self.current = (!self.costs.is_empty()).then_some(Current::Member(0));
+    }
 }
 impl<V, F: Scalar> Default for PopulationProgress<V, F> {
     fn default() -> Self {
