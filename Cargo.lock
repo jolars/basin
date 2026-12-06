@@ -401,6 +401,7 @@ dependencies = [
  "nalgebra 0.35.0",
  "ndarray 0.17.2",
  "nlopt",
+ "optibo",
  "rand 0.9.5",
  "rayon",
  "rmpfit",
@@ -2021,6 +2022,15 @@ name = "oorandom"
 version = "11.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
+
+[[package]]
+name = "optibo"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66bc4c23da5cec777ee663f1e71f84cbc4a79e988c577e45e751cbb6ee9d3173"
+dependencies = [
+ "rayon",
+]
 
 [[package]]
 name = "page_size"

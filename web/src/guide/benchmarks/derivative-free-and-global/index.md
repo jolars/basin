@@ -18,6 +18,10 @@ Browse other problem families and backend comparisons in the [benchmark index](.
 
 [Active CMA-ES on rotated ellipsoid and Ackley against the Rust cmaes crate](../../solvers/global-and-stochastic/cma-es/#benchmarks)
 
+## Differential evolution
+
+[Rastrigin and Rosenbrock against optibo across 32 seeds](../../solvers/global-and-stochastic/de/#benchmarks)
+
 ## Particle swarm
 
 [Shifted Ackley and rotated ellipsoid against argmin across 32 seeds](../../solvers/global-and-stochastic/global-best-pso/#benchmarks)

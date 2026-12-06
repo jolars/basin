@@ -69,6 +69,8 @@ cobyla = "1.0.2"
 slsqp = "1.0.2"
 # Active CMA-ES reference uses its own nalgebra 0.33 and serial `next` API.
 cmaes = { version = "=0.2.2", default-features = false }
+# Differential evolution reference. The harness selects serial evaluation.
+optibo = { version = "=0.2.0", default-features = false, features = ["de"] }
 # Becker's C translation of L-BFGS-B 3.0 needs a C compiler and libclang.
 # Keep bindgen optional for the other competitor benchmarks.
 lbfgsb = { version = "=0.1.1", optional = true }

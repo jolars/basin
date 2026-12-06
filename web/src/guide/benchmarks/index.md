@@ -23,6 +23,7 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 - [NEWUOA](../solvers/derivative-free/newuoa/#benchmarks)
 - [DIRECT](../solvers/global-and-stochastic/direct/#benchmarks)
 - [Active CMA-ES](../solvers/global-and-stochastic/cma-es/#benchmarks)
+- [Differential evolution](../solvers/global-and-stochastic/de/#benchmarks)
 - [Particle swarm](../solvers/global-and-stochastic/global-best-pso/#benchmarks)
 
 ## Nonlinear least squares

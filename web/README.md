@@ -145,6 +145,38 @@ taskset -c 7 target/release/verify_pso > target/pso-benchmarks.json &&
   mv target/pso-benchmarks.json web/src/lib/data/pso-benchmarks.json
 ```
 
+### Differential evolution
+
+The harness compares Basin and optibo 0.2.0 with serial `f64` evaluations,
+deferred `DE/rand/1/bin` updates, `F = 0.8`, and `CR = 0.9`. The two cases
+are Rastrigin on `[-5.12, 5.12]^5` and Rosenbrock on `[-5, 5]^10`. Seeds
+0 through 31 generate paired uniform populations of 40 candidates. Seeds
+32 through 63 drive the solvers' respective random streams.
+
+The 40,000-call budget includes the initial population. Both optibo
+dispersion tolerances are zero, so it can still stop when all population
+costs are identical. The trace retains every run's actual call count, stop
+reason, and first call reaching an objective gap of `1e-2`. The curves
+carry each finished run's final gap forward and show the median across all
+seeds at each sampled budget.
+
+The harness checks that both implementations evaluate the same initial
+population and that all evaluations are finite and feasible. It checks each
+returned point against the lowest observed objective. After one traced solve
+per seed, it times five untraced solves in alternating library order and
+checks that they reproduce the traced result. Timing includes solver
+construction, copying the supplied population, and solving. Published times
+take the median across seed pairs where both solvers use the full budget,
+using the median of the five repetitions for each seed.
+
+Choose an available CPU in place of 7 for the timed run.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_de
+taskset -c 7 target/release/verify_de > target/de-benchmarks.json &&
+  mv target/de-benchmarks.json web/src/lib/data/de-benchmarks.json
+```
+
 ### BOBYQA
 
 The BOBYQA comparison uses the sum of five copies of Basin's Powell singular
