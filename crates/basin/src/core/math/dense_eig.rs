@@ -26,13 +26,19 @@ fn frobenius_norm<F: Scalar>(m: &[F]) -> F {
 /// symmetric row-major `n × n` matrix.
 fn off_diagonal_sum_sq<F: Scalar>(m: &[F], n: usize) -> F {
     let mut s = F::zero();
-    for p in 0..n {
-        for q in (p + 1)..n {
-            let v = m[p * n + q];
-            s = s + v * v;
+    for (p, row) in m.chunks_exact(n).enumerate() {
+        for &value in &row[p + 1..] {
+            s = s + value * value;
         }
     }
     s
+}
+
+#[inline]
+fn rotate_pair<F: Scalar>(p: &mut F, q: &mut F, s: F, tau: F) {
+    let (x, y) = (*p, *q);
+    *p = x - s * (y + tau * x);
+    *q = y + s * (x - tau * y);
 }
 
 /// Compute a symmetric eigendecomposition via cyclic Jacobi rotations.
@@ -58,27 +64,23 @@ pub(super) fn jacobi_eigen<F: Scalar>(
     let one = F::one();
     let two = F::from_f64(2.0).unwrap();
 
-    // Working symmetric matrix, row-major; mirror the lower triangle into the
-    // upper so the input's upper triangle is ignored (per the contract).
-    let mut m = vec![zero; n * n];
-    for i in 0..n {
-        for j in 0..=i {
-            let val = a[i * n + j];
-            m[i * n + j] = val;
-            m[j * n + i] = val;
+    if n <= 1 {
+        return Some((a.to_vec(), vec![one; n]));
+    }
+
+    // Mirror the authoritative lower triangle for the initial norm. Each
+    // sweep then reads and updates just the upper triangle and diagonal.
+    let mut m = a.to_vec();
+    for i in 1..n {
+        for j in 0..i {
+            m[j * n + i] = a[i * n + j];
         }
     }
 
-    // Eigenvector accumulator V = I (row-major). Columns become eigenvectors.
+    // Store eigenvectors in rows so each rotation uses two contiguous slices.
     let mut v = vec![zero; n * n];
     for i in 0..n {
         v[i * n + i] = one;
-    }
-
-    // n ≤ 1 is already diagonal; nothing to rotate.
-    if n <= 1 {
-        let eigvals = (0..n).map(|i| m[i * n + i]).collect();
-        return Some((eigvals, v));
     }
 
     // Converged once the off-diagonal Frobenius mass is negligible relative to
@@ -90,21 +92,35 @@ pub(super) fn jacobi_eigen<F: Scalar>(
     const MAX_SWEEPS: usize = 100;
     let tol = F::epsilon() * frobenius_norm(&m).max(F::min_positive_value());
 
-    for _ in 0..MAX_SWEEPS {
+    for sweep in 0..MAX_SWEEPS {
         if off_diagonal_sum_sq(&m, n).sqrt() <= tol {
             let eigvals = (0..n).map(|i| m[i * n + i]).collect();
+            // Return eigenvectors in columns. The initial identity is symmetric.
+            if sweep != 0 {
+                for i in 0..n {
+                    for j in 0..i {
+                        v.swap(i * n + j, j * n + i);
+                    }
+                }
+            }
             return Some((eigvals, v));
         }
 
         // One sweep over every strict-upper pivot (p, q).
-        for p in 0..n {
+        for p in 0..n - 1 {
+            let (above_p, from_p) = m.split_at_mut(p * n);
+            let (row_p, below_p) = from_p.split_at_mut(n);
+            let (v_p, v_below) = v[p * n..].split_at_mut(n);
             for q in (p + 1)..n {
-                let apq = m[p * n + q];
+                let apq = row_p[q];
                 if apq == zero {
                     continue;
                 }
-                let app = m[p * n + p];
-                let aqq = m[q * n + q];
+                let q_offset = (q - p - 1) * n;
+                let (between, from_q) = below_p.split_at_mut(q_offset);
+                let row_q = &mut from_q[..n];
+                let app = row_p[p];
+                let aqq = row_q[q];
 
                 // Rotation angle that zeros m[p][q] (Golub & Van Loan eq. 8.5.2).
                 let theta = (aqq - app) / (two * apq);
@@ -120,33 +136,32 @@ pub(super) fn jacobi_eigen<F: Scalar>(
                 let s = t * c;
                 let tau = s / (one + c);
 
-                // Diagonal updates; zero the pivot in both symmetric slots.
-                m[p * n + p] = app - t * apq;
-                m[q * n + q] = aqq + t * apq;
-                m[p * n + q] = zero;
-                m[q * n + p] = zero;
+                row_p[p] = app - t * apq;
+                row_q[q] = aqq + t * apq;
+                row_p[q] = zero;
 
-                // Rotate the remaining entries of rows and cols p and q, keeping
-                // the matrix symmetric.
-                for i in 0..n {
-                    if i != p && i != q {
-                        let aip = m[i * n + p];
-                        let aiq = m[i * n + q];
-                        let new_ip = aip - s * (aiq + tau * aip);
-                        let new_iq = aiq + s * (aip - tau * aiq);
-                        m[i * n + p] = new_ip;
-                        m[p * n + i] = new_ip;
-                        m[i * n + q] = new_iq;
-                        m[q * n + i] = new_iq;
-                    }
+                // Rotate A[i,p] and A[i,q] in their upper-triangle slots.
+                // For i < p, both entries are in row i.
+                for row in above_p.chunks_exact_mut(n) {
+                    let (left, right) = row.split_at_mut(q);
+                    rotate_pair(&mut left[p], &mut right[0], s, tau);
+                }
+                // For p < i < q, the entries are A[p,i] and A[i,q].
+                for (entry_p, row) in
+                    row_p[p + 1..q].iter_mut().zip(between.chunks_exact_mut(n))
+                {
+                    rotate_pair(entry_p, &mut row[q], s, tau);
+                }
+                // For q < i, the entries are in contiguous row tails.
+                for (entry_p, entry_q) in
+                    row_p[q + 1..].iter_mut().zip(&mut row_q[q + 1..])
+                {
+                    rotate_pair(entry_p, entry_q, s, tau);
                 }
 
-                // Accumulate the rotation into the eigenvector columns p, q.
-                for i in 0..n {
-                    let vip = v[i * n + p];
-                    let viq = v[i * n + q];
-                    v[i * n + p] = vip - s * (viq + tau * vip);
-                    v[i * n + q] = viq + s * (vip - tau * viq);
+                let v_q = &mut v_below[q_offset..q_offset + n];
+                for (entry_p, entry_q) in v_p.iter_mut().zip(v_q) {
+                    rotate_pair(entry_p, entry_q, s, tau);
                 }
             }
         }
@@ -290,5 +305,38 @@ mod tests {
         eigs.sort_by(|x, y| x.partial_cmp(y).unwrap());
         assert!((eigs[0] - 1.0).abs() < 1e-5, "λ₀ = {}", eigs[0]);
         assert!((eigs[1] - 3.0).abs() < 1e-5, "λ₁ = {}", eigs[1]);
+    }
+
+    #[test]
+    fn f32_reconstructs_odd_sized_indefinite_matrix() {
+        // A = uuᵀ - I with eigenvalues 8 and -1 (multiplicity eight).
+        let u = [1.0_f32, -1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0];
+        let n = u.len();
+        let entry =
+            |i: usize, j: usize| u[i] * u[j] - if i == j { 1.0 } else { 0.0 };
+        let mut a = vec![f32::NAN; n * n];
+        for i in 0..n {
+            for j in 0..=i {
+                a[i * n + j] = entry(i, j);
+            }
+        }
+
+        let (values, vectors) = jacobi_eigen(&a, n).unwrap();
+        for i in 0..n {
+            for j in 0..n {
+                let reconstructed = (0..n)
+                    .map(|k| {
+                        vectors[i * n + k] * values[k] * vectors[j * n + k]
+                    })
+                    .sum::<f32>();
+                assert!((reconstructed - entry(i, j)).abs() < 4e-6);
+
+                let dot = (0..n)
+                    .map(|k| vectors[k * n + i] * vectors[k * n + j])
+                    .sum::<f32>();
+                let expected = if i == j { 1.0 } else { 0.0 };
+                assert!((dot - expected).abs() < 4e-6);
+            }
+        }
     }
 }

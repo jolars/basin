@@ -7,13 +7,13 @@
 
 use std::{hint::black_box, time::Duration};
 
-use basin::SymmetricEigen;
+use basin::{DenseMatrix, SymmetricEigen};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 
 #[cfg(not(feature = "basin-latest"))]
-use nalgebra::DMatrix;
+use nalgebra::{DMatrix, DVector};
 #[cfg(feature = "basin-latest")]
-use nalgebra_latest::DMatrix;
+use nalgebra_latest::{DMatrix, DVector};
 
 fn covariance(n: usize) -> DMatrix<f64> {
     // A dense rotation with a known positive spectrum exercises learned,
@@ -50,6 +50,17 @@ fn eigen_kernels(c: &mut Criterion) {
             * eig.eigenvectors.transpose();
         assert!((&reconstructed - &reference).norm() / reference.norm() < 1e-8);
 
+        let dense = DenseMatrix::from_fn(n, n, |i, j| matrix[(i, j)]);
+        let (basis, values) = dense.try_eigh().unwrap();
+        let basis = DMatrix::from_fn(n, n, |i, j| basis.get(i, j));
+        let values = DVector::from_vec(values);
+        let reconstructed =
+            &basis * DMatrix::from_diagonal(&values) * basis.transpose();
+        assert!((&reconstructed - &matrix).norm() / matrix.norm() < 1e-12);
+
+        group.bench_with_input(BenchmarkId::new("vec", n), &dense, |b, a| {
+            b.iter(|| black_box(black_box(a).try_eigh().unwrap()));
+        });
         group.bench_with_input(
             BenchmarkId::new("basin", n),
             &matrix,
