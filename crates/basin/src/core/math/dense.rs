@@ -383,17 +383,23 @@ impl<F: Scalar> SymmetricEigen<Vec<F>> for DenseMatrix<F> {
 
 impl<F: Scalar> GramMatrix for DenseMatrix<F> {
     fn gram(&self) -> Self {
-        // G = AᵀA: an `n × n` matrix with G[i][j] = Σ_k A[k][i] · A[k][j].
         let n = self.cols;
         let mut data = vec![F::zero(); n * n];
-        for col in self.data.chunks_exact(self.cols) {
-            // Each row `col` of `A` contributes the rank-one outer product
-            // colᵀ·col to `G`.
-            for (i, &ci) in col.iter().enumerate() {
-                let grow = &mut data[i * n..(i + 1) * n];
-                for (gij, &cj) in grow.iter_mut().zip(col.iter()) {
-                    *gij = *gij + ci * cj;
+        // Each row contributes an outer product to the lower triangle of AᵀA.
+        // With zero columns there are no entries to accumulate.
+        let stride = n.max(1);
+        for row in self.data.chunks_exact(stride) {
+            for (i, (&left, out)) in
+                row.iter().zip(data.chunks_exact_mut(stride)).enumerate()
+            {
+                for (entry, &right) in out[..=i].iter_mut().zip(row) {
+                    *entry = *entry + left * right;
                 }
+            }
+        }
+        for i in 1..n {
+            for j in 0..i {
+                data[j * n + i] = data[i * n + j];
             }
         }
         Self {
@@ -804,6 +810,41 @@ mod tests {
         assert_eq!(g.get(2, 2), 45.0);
         // Symmetry.
         assert_eq!(g.get(0, 2), g.get(2, 0));
+    }
+
+    #[test]
+    fn gram_matches_column_products_in_both_precisions() {
+        fn check<F: Scalar>() {
+            for (rows, cols) in [(0, 0), (0, 3), (3, 0), (3, 1), (19, 17)] {
+                let a = DenseMatrix::from_fn(rows, cols, |i, j| {
+                    let value = ((13 * i + 7 * j) % 29) as f64 / 23.0 - 0.6;
+                    F::from_f64(value).unwrap()
+                });
+                let gram = a.gram();
+                assert_eq!((gram.nrows(), gram.ncols()), (cols, cols));
+                for i in 0..cols {
+                    for j in 0..cols {
+                        let expected = (0..rows).fold(F::zero(), |sum, k| {
+                            sum + a.get(k, i) * a.get(k, j)
+                        });
+                        assert_eq!(gram.get(i, j), expected);
+                    }
+                }
+            }
+        }
+
+        check::<f32>();
+        check::<f64>();
+    }
+
+    #[test]
+    fn gram_propagates_non_finite_products_to_both_triangles() {
+        let a = DenseMatrix::from_row_slice(1, 2, &[0.0, f64::INFINITY]);
+        let gram = a.gram();
+        assert_eq!(gram.get(0, 0), 0.0);
+        assert_eq!(gram.get(1, 1), f64::INFINITY);
+        assert!(gram.get(0, 1).is_nan());
+        assert!(gram.get(1, 0).is_nan());
     }
 
     #[test]
