@@ -1,12 +1,15 @@
 //! Traces and run diagnostics shared by the published library comparisons.
 
 use std::convert::Infallible;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use argmin::core::Error as ArgminError;
 use basin::problems::{rosenbrock, rosenbrock_gradient};
 use basin::{CostFunction, Gradient};
+
+use crate::backend::BenchVector;
 
 #[derive(Debug)]
 pub struct Summary {
@@ -167,6 +170,63 @@ fn median_points(runs: Vec<&Vec<(u128, f64)>>) -> Vec<(u128, f64)> {
         .collect()
 }
 
+pub(crate) struct RosenbrockWorkload<V> {
+    pub costs: AtomicUsize,
+    pub gradients: AtomicUsize,
+    vector: PhantomData<V>,
+}
+
+impl<V> Default for RosenbrockWorkload<V> {
+    fn default() -> Self {
+        Self {
+            costs: 0.into(),
+            gradients: 0.into(),
+            vector: PhantomData,
+        }
+    }
+}
+
+impl<V: BenchVector> CostFunction for &RosenbrockWorkload<V> {
+    type Param = V;
+    type Output = f64;
+    type Error = Infallible;
+
+    fn cost(&self, x: &V) -> Result<f64, Infallible> {
+        self.costs.fetch_add(1, Ordering::Relaxed);
+        Ok(rosenbrock(x.values()))
+    }
+}
+
+impl<V: BenchVector> Gradient for &RosenbrockWorkload<V> {
+    type Gradient = V;
+
+    fn gradient(&self, x: &V) -> Result<V, Infallible> {
+        self.gradients.fetch_add(1, Ordering::Relaxed);
+        let x = x.values();
+        let mut g = V::zeros(x.len());
+        rosenbrock_gradient(x, g.values_mut());
+        Ok(g)
+    }
+}
+
+impl<V: BenchVector> argmin::core::CostFunction for &RosenbrockWorkload<V> {
+    type Param = V;
+    type Output = f64;
+
+    fn cost(&self, x: &V) -> Result<f64, ArgminError> {
+        Ok(CostFunction::cost(self, x)?)
+    }
+}
+
+impl<V: BenchVector> argmin::core::Gradient for &RosenbrockWorkload<V> {
+    type Param = V;
+    type Gradient = V;
+
+    fn gradient(&self, x: &V) -> Result<V, ArgminError> {
+        Ok(Gradient::gradient(self, x)?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,51 +289,5 @@ mod tests {
             [0.5, 0.5, 0.125]
         );
         assert_eq!(run.violations[1].1, 0.5);
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct RosenbrockWorkload {
-    pub costs: AtomicUsize,
-    pub gradients: AtomicUsize,
-}
-
-impl CostFunction for &RosenbrockWorkload {
-    type Param = Vec<f64>;
-    type Output = f64;
-    type Error = Infallible;
-
-    fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
-        self.costs.fetch_add(1, Ordering::Relaxed);
-        Ok(rosenbrock(x))
-    }
-}
-
-impl Gradient for &RosenbrockWorkload {
-    type Gradient = Vec<f64>;
-
-    fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
-        self.gradients.fetch_add(1, Ordering::Relaxed);
-        let mut g = vec![0.0; x.len()];
-        rosenbrock_gradient(x, &mut g);
-        Ok(g)
-    }
-}
-
-impl argmin::core::CostFunction for &RosenbrockWorkload {
-    type Param = Vec<f64>;
-    type Output = f64;
-
-    fn cost(&self, x: &Vec<f64>) -> Result<f64, ArgminError> {
-        Ok(CostFunction::cost(self, x)?)
-    }
-}
-
-impl argmin::core::Gradient for &RosenbrockWorkload {
-    type Param = Vec<f64>;
-    type Gradient = Vec<f64>;
-
-    fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, ArgminError> {
-        Ok(Gradient::gradient(self, x)?)
     }
 }

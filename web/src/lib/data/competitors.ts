@@ -43,6 +43,10 @@ export type Library =
     | "levenberg-marquardt"
     | "cobyla";
 
+export const DENSE_BACKENDS = ["vec", "nalgebra", "ndarray", "faer"] as const;
+export type DenseBackend = (typeof DENSE_BACKENDS)[number];
+export type CompetitorBackend = DenseBackend | "native";
+
 export interface RunSummary {
     point: (number | null)[];
     cost: number | null;
@@ -71,6 +75,8 @@ export interface CompetitorResult {
     problem: string;
     n: number;
     library: Library;
+    backend?: CompetitorBackend;
+    backendVersion?: string;
     /** Fixed seed used for a stochastic solver. */
     seed?: number;
     points: TracePoint[];
@@ -160,7 +166,7 @@ export const COMPETITOR_CASES: CompetitorCase[] = [
         problem: "exp_fit",
         n: 32,
         libraries: ["basin", "levenberg-marquardt"],
-        blurb: "Fit 16 exponential response curves jointly: 32 parameters and 4,096 residuals, with analytic Jacobians, scaled trust regions, and pivoted QR on nalgebra 0.34.",
+        blurb: "Fit 16 exponential response curves jointly: 32 parameters and 4,096 residuals, with analytic Jacobians, scaled trust regions, and pivoted QR.",
     },
     {
         solver: "cobyla",
@@ -243,16 +249,44 @@ export const COMPETITOR_CASES: CompetitorCase[] = [
     },
 ];
 
-/** Libraries a case actually has data for, in canonical order. */
-export function librariesFor(solver: Solver, problem: string): Library[] {
-    return LIBRARY_ORDER.filter((lib) =>
-        COMPETITOR_BENCHMARKS.results.some(
-            (r) =>
-                r.solver === solver &&
-                r.problem === problem &&
-                r.library === lib,
-        ),
-    );
+export function expectedBackends(
+    solver: Solver,
+    library: Library,
+): readonly CompetitorBackend[] {
+    switch (library) {
+        case "basin":
+            return DENSE_BACKENDS;
+        case "argmin":
+            return solver === "bfgs" ? ["vec", "ndarray"] : DENSE_BACKENDS;
+        case "gomez":
+        case "levenberg-marquardt":
+        case "cmaes":
+            return ["nalgebra"];
+        default:
+            return ["native"];
+    }
+}
+
+/** Overlay the selected Basin runs and corresponding argmin runs. */
+export function selectCompetitorResults(
+    results: CompetitorResult[],
+    backends: readonly DenseBackend[],
+) {
+    const selected = new Set<CompetitorBackend>(backends);
+    return LIBRARY_ORDER.flatMap((library) => {
+        const runs = results.filter((r) => r.library === library);
+        const matching = runs.filter(
+            (r) => r.backend !== undefined && selected.has(r.backend),
+        );
+        if (library === "basin") {
+            return runs.filter(
+                (r) => r.backend === undefined || selected.has(r.backend),
+            );
+        }
+        if (library === "argmin" && matching.length > 0) return matching;
+        const run = runs.find((r) => r.backend === "vec") ?? runs[0];
+        return run ? [run] : [];
+    });
 }
 
 /** Reject incomplete or malformed measurements before replacing published data. */
@@ -268,6 +302,11 @@ export function validateCompetitorResults(raw: unknown): CompetitorResult[] {
         const key = resultKey(row);
         if (!c?.libraries.includes(row.library) || keys.has(key))
             throw new Error(`Unexpected or duplicate result: ${key}`);
+        if (
+            row.backend === undefined ||
+            !expectedBackends(c.solver, row.library).includes(row.backend)
+        )
+            throw new Error(`Unexpected backend: ${key}`);
         if (row.seed !== c.seed) throw new Error(`Unexpected seed: ${key}`);
         keys.add(key);
         if (!Number.isInteger(row.n) || row.n !== c.n)
@@ -403,17 +442,22 @@ export function validateCompetitorResults(raw: unknown): CompetitorResult[] {
     }
     for (const c of COMPETITOR_CASES) {
         for (const library of c.libraries) {
-            const key = resultKey({ ...c, library });
-            if (!keys.has(key)) throw new Error(`Missing result: ${key}`);
+            for (const backend of expectedBackends(c.solver, library)) {
+                const key = resultKey({ ...c, library, backend });
+                if (!keys.has(key)) throw new Error(`Missing result: ${key}`);
+            }
         }
     }
     return rows;
 }
 
 function resultKey(
-    row: Pick<CompetitorResult, "solver" | "problem" | "library" | "seed">,
+    row: Pick<
+        CompetitorResult,
+        "solver" | "problem" | "library" | "seed" | "backend"
+    >,
 ) {
-    return `${row?.solver}/${row?.problem}/${row?.library}${row?.seed === undefined ? "" : `/seed${row.seed}`}`;
+    return `${row?.solver}/${row?.problem}/${row?.library}${row?.seed === undefined ? "" : `/seed${row.seed}`}/${row?.backend}`;
 }
 
 function validatePoints(

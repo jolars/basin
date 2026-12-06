@@ -4,13 +4,20 @@
 //! wraps native NLopt 2.9.1. Equal objective budgets and final radii do not imply
 //! equal trajectories or numerical work.
 
-use basin::{Cobyla, CostFunction, Executor, SelectedState, TerminationCode};
+use basin::{
+    Cobyla, CostFunction, Executor, SelectedState, TerminationCode, VectorLen,
+};
 use std::{
     cell::{Cell, RefCell},
     convert::Infallible,
 };
+use std::{marker::PhantomData, ops::IndexMut};
 
 use crate::convergence::{Log, Run, Summary};
+use crate::{
+    backend::{Backend, BenchVector},
+    with_basin_backend,
+};
 
 const FINAL_RADIUS: f64 = 7.450_580_596_923_828e-9;
 pub const FEASIBILITY_TOLERANCE: f64 = 1.490_116_119_384_765_6e-8;
@@ -148,13 +155,16 @@ impl Case {
     }
 
     pub fn solve_basin(self) -> Outcome {
-        self.solve_basin_logged(None)
+        self.solve_basin_logged::<Vec<f64>>(None)
     }
 
-    fn solve_basin_logged(self, log: Option<&RefCell<Log>>) -> Outcome {
-        let mut problem = Problem::new(self);
+    fn solve_basin_logged<V>(self, log: Option<&RefCell<Log>>) -> Outcome
+    where
+        V: BenchVector + VectorLen + IndexMut<usize, Output = f64>,
+    {
+        let mut problem = Problem::<V>::new(self);
         problem.log = log;
-        let start = self.start();
+        let start = V::from_values(self.start());
         if let Some(log) = log {
             log.borrow_mut().restart();
         }
@@ -171,7 +181,7 @@ impl Case {
         .unwrap();
         Outcome {
             // COBYLA's current state contains its feasibility-filter selection.
-            point: result.param().clone(),
+            point: result.param().values().to_vec(),
             cost: result.current_record().unwrap().cost.unwrap(),
             objective_calls: problem.objective_calls.get(),
             constraint_calls: problem.constraint_calls.get(),
@@ -189,7 +199,7 @@ impl Case {
     }
 
     fn solve_reference_logged(self, log: Option<&RefCell<Log>>) -> Outcome {
-        let mut problem = Problem::new(self);
+        let mut problem = Problem::<Vec<f64>>::new(self);
         problem.log = log;
         let start = self.start();
         let constraint = |x: &[f64], _: &mut ()| {
@@ -250,7 +260,7 @@ impl Case {
     }
 
     fn solve_nlopt_logged(self, log: Option<&RefCell<Log>>) -> Outcome {
-        let mut problem = Problem::new(self);
+        let mut problem = Problem::<Vec<f64>>::new(self);
         problem.log = log;
         let mut point = self.start();
         if let Some(log) = log {
@@ -313,9 +323,15 @@ impl Case {
     }
 
     pub fn trace(self, library: Library) -> Run {
+        self.trace_on_backend(library, Backend::Vec)
+    }
+
+    pub fn trace_on_backend(self, library: Library, backend: Backend) -> Run {
         let log = RefCell::new(Log::new());
         let result = match library {
-            Library::Basin => self.solve_basin_logged(Some(&log)),
+            Library::Basin => {
+                with_basin_backend!(backend, V => self.solve_basin_logged::<V>(Some(&log)))
+            }
             Library::Reference => self.solve_reference_logged(Some(&log)),
             Library::Nlopt => self.solve_nlopt_logged(Some(&log)),
         };
@@ -366,15 +382,16 @@ impl Case {
     }
 }
 
-struct Problem<'a> {
+struct Problem<'a, V> {
     case: Case,
     bounds: Vec<(f64, f64)>,
     objective_calls: Cell<usize>,
     constraint_calls: Cell<usize>,
     log: Option<&'a RefCell<Log>>,
+    vector: PhantomData<V>,
 }
 
-impl Problem<'_> {
+impl<V> Problem<'_, V> {
     fn new(case: Case) -> Self {
         Self {
             case,
@@ -382,6 +399,7 @@ impl Problem<'_> {
             objective_calls: Cell::new(0),
             constraint_calls: Cell::new(0),
             log: None,
+            vector: PhantomData,
         }
     }
 
@@ -395,7 +413,7 @@ impl Problem<'_> {
     }
 }
 
-impl basin::Constraints for &Problem<'_> {
+impl<V> basin::Constraints for &Problem<'_, V> {
     type Set = basin::ConstraintSet<
         basin::NoBounds,
         basin::NoLinearConstraints,
@@ -413,30 +431,31 @@ impl basin::Constraints for &Problem<'_> {
         })
     }
 }
-impl CostFunction for &Problem<'_> {
-    type Param = Vec<f64>;
+impl<V: BenchVector> CostFunction for &Problem<'_, V> {
+    type Param = V;
     type Output = f64;
     type Error = Infallible;
 
-    fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
+    fn cost(&self, x: &V) -> Result<f64, Infallible> {
         // Executor budgets are checked between iterations. The callback guard
         // preserves the strict objective budget used in the migration workload.
         Ok(if self.objective_calls.get() >= self.case.budget() {
             f64::INFINITY
         } else {
-            self.objective(x)
+            self.objective(x.values())
         })
     }
 }
 
-impl basin::NonlinearInequalityValues for &Problem<'_> {
-    type Param = Vec<f64>;
+impl<V: BenchVector> basin::NonlinearInequalityValues for &Problem<'_, V> {
+    type Param = V;
     type Values = Vec<f64>;
     type Error = Infallible;
     fn nonlinear_inequalities(
         &self,
         x: &Self::Param,
     ) -> Result<Self::Values, basin::ConstraintSolveError<Self::Error>> {
+        let x = x.values();
         {
             self.constraint_calls.set(self.constraint_calls.get() + 1);
             let mut values = Vec::with_capacity(

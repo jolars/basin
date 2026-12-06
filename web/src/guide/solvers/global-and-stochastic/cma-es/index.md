@@ -2,8 +2,6 @@
     import References from "#lib/docs/References.vue";
     import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
     import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
-
-    const cmaesNalgebraVersion = data.versions["nalgebra-cmaes"];
 </script>
 
 # CMA-ES
@@ -178,10 +176,9 @@ check is disabled. Independent checks recompute the best returned point's
 objective outside the timer; a budget or safeguard stop alone does not count
 as success.
 
-Basin uses nalgebra {{ data.versions.nalgebra }}, while `cmaes` uses nalgebra
-{{ cmaesNalgebraVersion }}. Basin evaluates the mean as well as the 16
-population members, charging 17 objective calls per sampled generation; the
-reference evaluates only the 16 members. Basin uses
+Basin evaluates the mean as well as the 16 population members, charging 17
+objective calls per sampled generation. The reference evaluates the 16 members.
+Basin uses
 `with_eigen_update_period(3)` to refresh its eigendecomposition every three
 generations, matching the reference's cadence for this workload. Basin's solver
 default remains every generation. Periodic refresh changes seeded trajectories

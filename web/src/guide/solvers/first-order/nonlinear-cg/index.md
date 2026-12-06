@@ -122,8 +122,8 @@ no effect on Polak–Ribière+.
 
 Basin and argmin {{ data.versions.argmin }} use Polak–Ribière+ on the same
 100-variable chained Rosenbrock problem. Both start at
-$(-1.2, 1, -1.2, 1, \ldots)$ and use the same analytic objective and gradient
-with `Vec<f64>`. Both aim for an objective of $10^{-10}$ with a
+$(-1.2, 1, -1.2, 1, \ldots)$ and use the same analytic objective and gradient.
+Both aim for an objective of $10^{-10}$ with a
 10,000-iteration safety cap.
 
 Both use Moré–Thuente with sufficient decrease $10^{-4}$, curvature $0.1$,

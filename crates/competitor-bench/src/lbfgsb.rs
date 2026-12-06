@@ -9,11 +9,13 @@ use std::{
 };
 
 use basin::{
-    CostFunction, Executor, FirstOrderState, Gradient, Lbfgsb, State,
-    StepOutcome,
+    ConstraintSolveError, CostFunction, Executor, FirstOrderState, Gradient,
+    Lbfgsb, Solver, State, StepOutcome,
 };
 
+use crate::backend::{Backend, BenchVector};
 use crate::convergence::{Run, Summary};
+use crate::with_basin_backend;
 
 pub const DIMENSION: usize = 20_000;
 pub const MEMORY: usize = 10;
@@ -39,31 +41,35 @@ impl Library {
     }
 }
 
-struct Workload {
-    lower: Vec<f64>,
-    upper: Vec<f64>,
+struct Workload<V> {
+    lower: V,
+    upper: V,
     max_trial_violation: Cell<f64>,
 }
 
-impl Workload {
+impl<V: BenchVector> Workload<V> {
     fn new(n: usize) -> Self {
         assert!(n >= 2);
         Self {
-            lower: (0..n)
-                .map(|i| if i % 2 == 0 { 1.0 } else { -100.0 })
-                .collect(),
-            upper: vec![100.0; n],
+            lower: V::from_values(
+                (0..n)
+                    .map(|i| if i % 2 == 0 { 1.0 } else { -100.0 })
+                    .collect(),
+            ),
+            upper: V::from_values(vec![100.0; n]),
             max_trial_violation: Cell::new(0.0),
         }
     }
 
     fn violation(&self, x: &[f64]) -> f64 {
-        if x.len() != self.lower.len() || x.iter().any(|v| !v.is_finite()) {
+        let lower = self.lower.values();
+        let upper = self.upper.values();
+        if x.len() != lower.len() || x.iter().any(|v| !v.is_finite()) {
             return f64::INFINITY;
         }
-        x.iter().enumerate().fold(0.0_f64, |v, (i, &x)| {
-            v.max(self.lower[i] - x).max(x - self.upper[i])
-        })
+        x.iter()
+            .enumerate()
+            .fold(0.0_f64, |v, (i, &x)| v.max(lower[i] - x).max(x - upper[i]))
     }
 
     fn evaluate(&self, x: &[f64], g: &mut [f64]) -> f64 {
@@ -94,17 +100,17 @@ impl Workload {
             .enumerate()
             .map(|(i, (&x, &g))| {
                 if g < 0.0 {
-                    g.max(x - self.upper[i]).abs()
+                    g.max(x - self.upper.values()[i]).abs()
                 } else {
-                    g.min(x - self.lower[i]).abs()
+                    g.min(x - self.lower.values()[i]).abs()
                 }
             })
             .fold(0.0, f64::max)
     }
 }
 
-impl basin::Constraints for Workload {
-    type Set = basin::ConstraintSet<basin::BoxBounds<Vec<f64>>>;
+impl<V> basin::Constraints for Workload<V> {
+    type Set = basin::ConstraintSet<basin::BoxBounds<V>>;
     fn constraints(
         &self,
     ) -> <Self::Set as basin::ConstraintDescription>::Borrowed<'_> {
@@ -115,26 +121,25 @@ impl basin::Constraints for Workload {
     }
 }
 
-impl CostFunction for Workload {
-    type Param = Vec<f64>;
+impl<V: BenchVector> CostFunction for Workload<V> {
+    type Param = V;
     type Output = f64;
     type Error = Infallible;
-    fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
+    fn cost(&self, x: &V) -> Result<f64, Infallible> {
+        let x = x.values();
         Ok(self.evaluate(x, &mut vec![0.0; x.len()]))
     }
 }
 
-impl Gradient for Workload {
-    type Gradient = Vec<f64>;
-    fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
+impl<V: BenchVector> Gradient for Workload<V> {
+    type Gradient = V;
+    fn gradient(&self, x: &V) -> Result<V, Infallible> {
         Ok(self.cost_and_gradient(x)?.1)
     }
-    fn cost_and_gradient(
-        &self,
-        x: &Vec<f64>,
-    ) -> Result<(f64, Vec<f64>), Infallible> {
-        let mut g = vec![0.0; x.len()];
-        Ok((self.evaluate(x, &mut g), g))
+    fn cost_and_gradient(&self, x: &V) -> Result<(f64, V), Infallible> {
+        let x = x.values();
+        let mut g = V::zeros(x.len());
+        Ok((self.evaluate(x, g.values_mut()), g))
     }
 }
 
@@ -147,11 +152,19 @@ struct Outcome {
     status: String,
 }
 
-fn basin_solve(
-    problem: &Workload,
+fn basin_solve<V>(
+    problem: &Workload<V>,
     limits: (u64, u64),
     record: &mut impl FnMut(f64),
-) -> Outcome {
+) -> Outcome
+where
+    V: BenchVector,
+    for<'a> Lbfgsb<V>: Solver<
+            &'a Workload<V>,
+            FirstOrderState<V>,
+            Error = ConstraintSolveError<Infallible>,
+        >,
+{
     let solver = Lbfgsb::new()
         .with_m_capacity(MEMORY)
         .with_absolute_projected_gradient_tolerance(
@@ -161,7 +174,10 @@ fn basin_solve(
     let mut stepper = Executor::new(
         problem,
         solver,
-        FirstOrderState::new(vec![3.0; problem.lower.len()]),
+        FirstOrderState::new(V::from_values(vec![
+            3.0;
+            problem.lower.values().len()
+        ])),
     )
     .max_iter(limits.0)
     .max_evaluations(basin::EvaluationKind::Cost, limits.1)
@@ -176,7 +192,7 @@ fn basin_solve(
         }
         if let StepOutcome::Stopped(report) = outcome {
             return Outcome {
-                point: stepper.state().param().clone(),
+                point: stepper.state().param().values().to_vec(),
                 cost: stepper.state().current_record().unwrap().cost.unwrap(),
                 iterations: stepper.iter(),
                 objective_calls: stepper.state().cost_evals() as usize,
@@ -192,13 +208,13 @@ fn basin_solve(
     }
 }
 
-fn native_solve(
-    problem: &Workload,
+fn native_solve<V: BenchVector>(
+    problem: &Workload<V>,
     limits: (u64, u64),
     record: &mut impl FnMut(f64),
 ) -> Outcome {
     let _guard = NATIVE.lock().unwrap();
-    let size = problem.lower.len();
+    let size = problem.lower.values().len();
     let n = c_long::try_from(size).unwrap();
     let m = MEMORY as c_long;
     let mut x = vec![3.0; size];
@@ -224,8 +240,8 @@ fn native_solve(
                 &n,
                 &m,
                 x.as_mut_ptr(),
-                problem.lower.as_ptr(),
-                problem.upper.as_ptr(),
+                problem.lower.values().as_ptr(),
+                problem.upper.values().as_ptr(),
                 nbd.as_ptr(),
                 &mut f,
                 g.as_mut_ptr(),
@@ -281,6 +297,10 @@ pub fn run(library: Library, n: usize) -> Run {
     run_logged(library, n, true)
 }
 
+pub fn run_basin(backend: Backend, n: usize) -> Run {
+    with_basin_backend!(backend, V => run_typed::<V>(Library::Basin, n, true, (MAX_ITERATIONS, MAX_EVALUATIONS)))
+}
+
 /// Disable intermediate samples when calibrating the uninstrumented solve size.
 pub fn run_logged(library: Library, n: usize, tracing: bool) -> Run {
     run_with_limits(library, n, tracing, (MAX_ITERATIONS, MAX_EVALUATIONS))
@@ -292,9 +312,26 @@ fn run_with_limits(
     tracing: bool,
     limits: (u64, u64),
 ) -> Run {
+    run_typed::<Vec<f64>>(library, n, tracing, limits)
+}
+
+fn run_typed<V>(
+    library: Library,
+    n: usize,
+    tracing: bool,
+    limits: (u64, u64),
+) -> Run
+where
+    V: BenchVector,
+    for<'a> Lbfgsb<V>: Solver<
+            &'a Workload<V>,
+            FirstOrderState<V>,
+            Error = ConstraintSolveError<Infallible>,
+        >,
+{
     let mut points = Vec::new();
     let start = Instant::now();
-    let problem = Workload::new(n);
+    let problem = Workload::<V>::new(n);
     let mut record = |cost| {
         if tracing {
             points.push((start.elapsed().as_nanos(), cost));
@@ -344,7 +381,7 @@ mod tests {
 
     #[test]
     fn objective_and_gradient_match_the_reference_formula() {
-        let problem = Workload::new(6);
+        let problem = Workload::<Vec<f64>>::new(6);
         let x = vec![1.3, 0.8, 1.1, -0.2, 1.4, 0.7];
         let mut g = vec![0.0; x.len()];
         let cost = problem.evaluate(&x, &mut g);
@@ -405,7 +442,7 @@ mod tests {
             assert_eq!(run.summary.objective_calls, 1);
             assert_eq!(run.summary.status, "MaxCostEvals");
         }
-        let problem = Workload::new(2);
+        let problem = Workload::<Vec<f64>>::new(2);
         assert_eq!(problem.violation(&[f64::NAN, 1.0]), f64::INFINITY);
         assert_eq!(
             problem.projected_gradient(&[1.0, 1.0], &[f64::NAN, 0.0]),

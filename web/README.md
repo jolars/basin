@@ -18,6 +18,12 @@ numerical safeguards can still produce different paths. These are comparisons of
 solver effectiveness, including implementation costs, rather than measurements
 of identical numerical work.
 
+Check one or more backends to overlay Basin runs with Vec, nalgebra, ndarray,
+or faer. The chart includes matching argmin runs where measured and uses the
+Vec reference if the selection has no argmin match. Argmin BFGS uses Vec or
+ndarray because the update requires vector outer products. The caption lists
+the backend and resolved version for each curve.
+
 For the convergence traces, each case warms up once. Each timestamp is the
 median at the corresponding sample across timing repetitions of the same
 deterministic run. The harness checks that numerical traces agree across
@@ -38,9 +44,8 @@ Objective gaps are floored at $10^{-16}$ for display, including small negative
 gaps allowed by constrained feasibility tolerances. Absolute times depend on the
 machine. The [committed results](src/lib/data/competitor-benchmarks.json) record
 the source revision, whether the working tree had local changes, the machine,
-compiler, dependency versions, thread settings, and repetition count.
-The benchmark runs each configured solver with its normal threading and
-inherits runtime thread overrides from the environment.
+compiler, dependency versions, thread settings, and repetition count. The
+convergence trace harness runs its configurations serially.
 
 From the repository root:
 

@@ -270,7 +270,9 @@ const g = computed(() => {
                 stroke-width="2"
                 :stroke-dasharray="line.dashed ? '5 3' : undefined"
                 :style="'stroke: ' + line.color"
-            ></path>
+            >
+                <title>{{ line.label }}</title>
+            </path>
         </template>
 
         <!-- Boxes follow the local slope and use open space along each curve. -->

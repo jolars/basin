@@ -108,8 +108,8 @@ report to distinguish convergence from a budget limit or a line-search failure.
 
 Basin and [argmin's BFGS](https://docs.rs/argmin/0.11.0/argmin/solver/quasinewton/struct.BFGS.html)
 {{ data.versions.argmin }} solve the same 100-variable chained Rosenbrock problem
-from the alternating start $(-1.2, 1, -1.2, 1, \ldots)$. Both use `Vec<f64>`,
-analytic gradients, and an identity initial inverse Hessian. The harness
+from the alternating start $(-1.2, 1, -1.2, 1, \ldots)$. Both use analytic
+gradients and an identity initial inverse Hessian. The harness
 disables Basin's default first-update rescaling to match argmin's unscaled
 identity seed.
 

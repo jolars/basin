@@ -255,11 +255,11 @@ tasks:
       Includes dense BFGS against argmin on 100-variable Rosenbrock with matched
       identity seeds and More-Thuente settings.
       Also compares standalone active CMA-ES against the Rust cmaes crate on
-      a rotated ellipsoid and Ackley, each with five fixed seeds.
-      Records convergence against wall-clock time, then wraps the traces with
-      compiler, revision, dependency versions, and machine metadata into
-      web/src/lib/data/competitor-benchmarks.json, which the
-      /benchmarks/competitors page imports.
+      a rotated ellipsoid and Ackley with the same fixed seed.
+      Measures Basin on Vec, nalgebra, ndarray, and faer, and measures argmin
+      with each backend available for its solver. The collector records the
+      backend versions and machine metadata in
+      web/src/lib/data/competitor-benchmarks.json for the solver pages.
 
       Timing-sensitive: run on an otherwise-idle machine and commit the
       regenerated JSON. Deliberately not wired into CI — shared runners are too

@@ -86,7 +86,7 @@ const chart = computed(() => {
                 <span
                     class="h-2 w-2"
                     :class="{ 'rounded-full': i % 2 === 0 }"
-                    :background-color="s.color"
+                    :style="{ backgroundColor: s.color }"
                 ></span>
                 {{ s.label }}
             </span>

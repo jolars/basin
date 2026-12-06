@@ -21,7 +21,10 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
     COMPETITOR_CASES as CASE_ORDER,
+    type CompetitorBackend,
+    DENSE_BACKENDS,
     LIBRARY_ORDER,
+    type Library,
     validateCompetitorResults,
 } from "../src/lib/data/competitors";
 
@@ -52,21 +55,34 @@ if (!existsSync(tracesFile)) {
     process.exit(1);
 }
 
-const results = validateCompetitorResults(
+const traces = validateCompetitorResults(
     JSON.parse(readFileSync(tracesFile, "utf8")),
 );
 
-// Deterministic order (curated case → library) so the committed JSON has a
-// stable diff.
-results.sort(
+const backendOrder: readonly CompetitorBackend[] = [
+    ...DENSE_BACKENDS,
+    "native",
+];
+traces.sort(
     (a, b) =>
         caseIndex(a.solver, a.problem) - caseIndex(b.solver, b.problem) ||
-        LIBRARY_ORDER.indexOf(a.library) - LIBRARY_ORDER.indexOf(b.library),
+        LIBRARY_ORDER.indexOf(a.library) - LIBRARY_ORDER.indexOf(b.library) ||
+        backendOrder.indexOf(a.backend ?? "native") -
+            backendOrder.indexOf(b.backend ?? "native"),
 );
 
 const packages = readFileSync(join(repoRoot, "Cargo.lock"), "utf8").split(
     "[[package]]",
 );
+function lockedVersion(name: string, prefix = "") {
+    for (const entry of packages) {
+        if (!entry.includes(`\nname = "${name}"\n`)) continue;
+        const version = entry.match(/\nversion = "([^"]+)"/)?.[1];
+        if (version?.startsWith(prefix)) return version;
+    }
+    throw new Error(`Missing locked version: ${name} ${prefix}`);
+}
+
 const versions = Object.fromEntries(
     [
         "basin",
@@ -78,21 +94,31 @@ const versions = Object.fromEntries(
         "lbfgsb",
         "cmaes",
         "levenberg-marquardt",
-        "nalgebra",
-        "nalgebra-cmaes",
-    ].map((name) => {
-        const packageName = name === "nalgebra-cmaes" ? "nalgebra" : name;
-        const entry = packages.find(
-            (p) =>
-                p.includes(`\nname = "${packageName}"\n`) &&
-                (name !== "nalgebra" || /\nversion = "0\.34\./.test(p)) &&
-                (name !== "nalgebra-cmaes" || /\nversion = "0\.33\./.test(p)),
-        );
-        const version = entry?.match(/\nversion = "([^"]+)"/)?.[1];
-        if (!version) throw new Error(`Missing locked version: ${name}`);
-        return [name, version];
-    }),
+    ].map((name) => [name, lockedVersion(name)]),
 );
+
+const backendVersions: Partial<
+    Record<Library, Partial<Record<CompetitorBackend, string>>>
+> = {
+    basin: {
+        nalgebra: lockedVersion("nalgebra", "0.35."),
+        ndarray: lockedVersion("ndarray", "0.17."),
+        faer: lockedVersion("faer", "0.24."),
+    },
+    argmin: {
+        nalgebra: lockedVersion("nalgebra", "0.34."),
+        ndarray: lockedVersion("ndarray", "0.16."),
+        faer: lockedVersion("faer", "0.23."),
+    },
+    gomez: { nalgebra: lockedVersion("nalgebra", "0.32.") },
+    "levenberg-marquardt": { nalgebra: lockedVersion("nalgebra", "0.34.") },
+    cmaes: { nalgebra: lockedVersion("nalgebra", "0.33.") },
+};
+const results = traces.map((trace) => {
+    const backendVersion =
+        trace.backend && backendVersions[trace.library]?.[trace.backend];
+    return backendVersion ? { ...trace, backendVersion } : trace;
+});
 const exec = promisify(execFile);
 const git = (...args: string[]) => exec("git", args, { cwd: repoRoot });
 const [compiler, revision, status] = await Promise.all([
@@ -133,6 +159,4 @@ const data = {
 mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, `${JSON.stringify(data, null, 2)}\n`);
 
-const expected = CASE_ORDER.reduce((acc, c) => acc + c.libraries.length, 0);
 console.log(`✓ wrote ${results.length} result(s) to ${outFile}`);
-if (results.length !== expected) throw new Error("Unexpected result count");

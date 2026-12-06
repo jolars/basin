@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BACKEND_LABELS } from "../src/lib/data/benchmarks";
 import {
     COMPETITOR_BENCHMARKS,
     COMPETITOR_CASES,
     LIBRARY_LABELS,
+    selectCompetitorResults,
 } from "../src/lib/data/competitors";
 import {
     type LineLabel,
@@ -38,22 +40,31 @@ function assertLayout(labels: LineLabel[], count: number) {
 }
 
 for (const c of COMPETITOR_CASES) {
-    test(`${c.solver}: all labels fit without overlap on measured competitor traces`, () => {
-        const rows = COMPETITOR_BENCHMARKS.results.filter(
-            (r) => r.solver === c.solver,
+    test(`${c.solver}/${c.problem}: default chart labels fit without overlap`, () => {
+        const backend =
+            c.solver === "lm" || c.solver === "cmaes" ? "nalgebra" : "vec";
+        const rows = selectCompetitorResults(
+            COMPETITOR_BENCHMARKS.results.filter(
+                (r) => r.solver === c.solver && r.problem === c.problem,
+            ),
+            [backend],
         );
         const points = rows.flatMap((r) => r.points);
-        const maxTime = Math.max(...points.map((p) => p.tNs));
+        const maxTime = Math.max(1, ...points.map((p) => p.tNs));
+        const timeUnit = 10 ** Math.floor(Math.log10(maxTime));
+        const timeLimit = Math.ceil(maxTime / timeUnit) * timeUnit;
         const logs = points.map((p) => Math.log10(p.subopt));
-        const low = Math.min(...logs);
-        const high = Math.max(...logs);
+        const low = Math.floor(Math.min(...logs));
+        const high = Math.max(Math.ceil(Math.max(...logs)), low + 1);
         const lines = rows.map((r) =>
             line(
-                LIBRARY_LABELS[r.library],
+                r.backend && r.backend !== "native"
+                    ? `${LIBRARY_LABELS[r.library]} ${BACKEND_LABELS[r.backend]}`
+                    : LIBRARY_LABELS[r.library],
                 r.points.map((p) => ({
                     x:
                         bounds.left +
-                        (p.tNs / maxTime) * (bounds.right - bounds.left),
+                        (p.tNs / timeLimit) * (bounds.right - bounds.left),
                     y:
                         bounds.bottom -
                         ((Math.log10(p.subopt) - low) / (high - low)) *

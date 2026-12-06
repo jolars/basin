@@ -98,11 +98,10 @@ observations at evenly spaced times in $[0,4]$, giving 4,096 residuals. For
 curve $k = 0,\ldots,15$, the true parameters are $a_k = 100\,000 + 1\,000k$ and
 $b_k = -1 - 0.02k$. Every pair starts at $(50\,000,-0.3)$.
 
-Both use nalgebra {{ data.versions.nalgebra }}, the same analytic Jacobian, column
-scaling, pivoted QR, and an initial scaled step-bound factor of 100. Although
-curves have separate parameters, the harness supplies a single dense Jacobian
-and both libraries solve the complete dense least-squares system. This tests the
-dense QR path, rather than a specialized solver that exploits the blocks.
+Both use the same analytic Jacobian, column scaling, pivoted QR, and an initial
+scaled step-bound factor of 100. Each curve has separate parameters. The harness
+supplies a single dense Jacobian and both libraries solve the complete dense
+least-squares system using their dense QR path.
 
 Function-reduction, orthogonality, and scaled-radius tolerances are 30 times
 `f64` machine epsilon, about $6.66 \times 10^{-15}$. Basin uses trust-region

@@ -232,8 +232,8 @@ $$
 
 Every coordinate starts at 3. Lower bounds alternate between 1 and $-100$,
 starting with 1, and every upper bound is 100. The all-ones vector attains
-$f^\star = 0$ on the box faces. Both implementations use `Vec<f64>`, fused
-analytic objective and gradient evaluations, and ten curvature pairs.
+$f^\star = 0$ on the box faces. Both implementations use fused analytic
+objective and gradient evaluations and ten curvature pairs.
 
 Both stop when the projected-gradient infinity norm reaches $10^{-8}$.
 The signed relative-reduction tolerance is zero (`factr = 0`), so a

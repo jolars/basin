@@ -1,25 +1,32 @@
 //! Dense BFGS on chained Rosenbrock with matched seeds and line-search settings.
 
+use std::convert::Infallible;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use argmin::core::observers::{Observe, ObserverMode};
-use argmin::core::{Error, KV, State as ArgminState};
+use argmin::core::{
+    Error, IterState, KV, Solver as ArgminSolver, State as ArgminState,
+};
 use argmin::solver::linesearch::MoreThuenteLineSearch;
 use argmin::solver::quasinewton::BFGS;
+use argmin_math::ArgminEye;
 use basin::problems::rosenbrock;
 use basin::solver::bfgs::InitialInverseHessian;
 use basin::{
-    Bfgs, DenseMatrix, Executor, FirstOrderState, MatrixIdentity, MoreThuente,
-    State, StepOutcome,
+    Bfgs, DenseBackend, Executor, FirstOrderState, MatrixIdentity, MoreThuente,
+    NormInfinity, Solver, State, StepOutcome,
 };
 
+use crate::backend::{Backend, BenchVector};
 use crate::convergence::{RosenbrockWorkload as Workload, Run, Summary};
+use crate::with_basin_backend;
 
 pub const DIMENSION: usize = 100;
 pub const TARGET: f64 = 1e-10;
 pub const MAX_ITERS: u64 = 10_000;
+pub const ARGMIN_BACKENDS: [Backend; 2] = [Backend::Vec, Backend::Ndarray];
 
 #[derive(Clone, Copy, Debug)]
 pub enum Library {
@@ -39,9 +46,11 @@ impl Library {
 /// Match argmin's identity model without Basin's optional first-update rescaling.
 struct UnscaledIdentity;
 
-impl InitialInverseHessian<Vec<f64>, DenseMatrix> for UnscaledIdentity {
-    fn initialize(&self, x: &Vec<f64>, _: &Vec<f64>) -> DenseMatrix {
-        DenseMatrix::identity(x.len())
+impl<V: BenchVector, M: MatrixIdentity> InitialInverseHessian<V, M>
+    for UnscaledIdentity
+{
+    fn initialize(&self, x: &V, _: &V) -> M {
+        M::identity(x.values().len())
     }
 }
 
@@ -73,7 +82,10 @@ impl Samples {
 
 struct Observer(Arc<Mutex<Samples>>);
 
-impl<I: ArgminState<Param = Vec<f64>, Float = f64>> Observe<I> for Observer {
+impl<I: ArgminState<Float = f64>> Observe<I> for Observer
+where
+    I::Param: BenchVector,
+{
     fn observe_init(
         &mut self,
         _: &str,
@@ -85,7 +97,7 @@ impl<I: ArgminState<Param = Vec<f64>, Float = f64>> Observe<I> for Observer {
 
     fn observe_iter(&mut self, state: &I, _: &KV) -> Result<(), Error> {
         self.0.lock().unwrap().record(
-            state.get_param().unwrap(),
+            state.get_param().unwrap().values(),
             state.get_cost(),
             state.get_iter(),
         );
@@ -93,7 +105,17 @@ impl<I: ArgminState<Param = Vec<f64>, Float = f64>> Observe<I> for Observer {
     }
 }
 
-fn basin_solve(problem: &Workload, n: usize, samples: &mut Samples) -> String {
+fn basin_solve<V>(
+    problem: &Workload<V>,
+    n: usize,
+    samples: &mut Samples,
+) -> String
+where
+    V: BenchVector + DenseBackend + NormInfinity,
+    V::Matrix: MatrixIdentity,
+    for<'a> Bfgs<V, f64, V::Matrix, MoreThuente, UnscaledIdentity>:
+        Solver<&'a Workload<V>, FirstOrderState<V>, Error = Infallible>,
+{
     let solver = Bfgs::with_line_search(
         MoreThuente::new()
             .with_sufficient_decrease_coefficient(1e-4)
@@ -106,7 +128,7 @@ fn basin_solve(problem: &Workload, n: usize, samples: &mut Samples) -> String {
     let mut stepper = Executor::new(
         problem,
         solver,
-        FirstOrderState::new(crate::nm::start(n)),
+        FirstOrderState::new(V::from_values(crate::nm::start(n))),
     )
     .max_iter(MAX_ITERS)
     .into_stepper()
@@ -114,7 +136,7 @@ fn basin_solve(problem: &Workload, n: usize, samples: &mut Samples) -> String {
     let status = loop {
         let state = stepper.state();
         samples.record(
-            state.param(),
+            state.param().values(),
             state.current_record().unwrap().cost.unwrap(),
             stepper.iter(),
         );
@@ -126,7 +148,7 @@ fn basin_solve(problem: &Workload, n: usize, samples: &mut Samples) -> String {
         if let StepOutcome::Stopped(report) = stepper.step().unwrap() {
             let state = stepper.state();
             samples.record(
-                state.param(),
+                state.param().values(),
                 state.current_record().unwrap().cost.unwrap(),
                 stepper.iter(),
             );
@@ -144,19 +166,24 @@ fn basin_solve(problem: &Workload, n: usize, samples: &mut Samples) -> String {
     status
 }
 
-fn argmin_solve(
-    problem: &Workload,
+fn argmin_solve<V, M>(
+    problem: &Workload<V>,
     n: usize,
     samples: Arc<Mutex<Samples>>,
-) -> String {
-    let search: MoreThuenteLineSearch<Vec<f64>, Vec<f64>, f64> =
-        MoreThuenteLineSearch::new()
-            .with_c(1e-4, 0.9)
-            .unwrap()
-            .with_width_tolerance(1e-10)
-            .unwrap()
-            .with_bounds(f64::EPSILON.sqrt(), 1e10)
-            .unwrap();
+) -> String
+where
+    V: BenchVector,
+    M: ArgminEye + Clone,
+    for<'a> BFGS<MoreThuenteLineSearch<V, V, f64>, f64>:
+        ArgminSolver<&'a Workload<V>, IterState<V, V, (), M, (), f64>>,
+{
+    let search: MoreThuenteLineSearch<V, V, f64> = MoreThuenteLineSearch::new()
+        .with_c(1e-4, 0.9)
+        .unwrap()
+        .with_width_tolerance(1e-10)
+        .unwrap()
+        .with_bounds(f64::EPSILON.sqrt(), 1e10)
+        .unwrap();
     let solver = BFGS::new(search)
         .with_tolerance_grad(0.0)
         .unwrap()
@@ -164,12 +191,8 @@ fn argmin_solve(
         .unwrap();
     let result = argmin::core::Executor::new(problem, solver)
         .configure(|s| {
-            s.param(crate::nm::start(n))
-                .inv_hessian(
-                    (0..n)
-                        .map(|i| (0..n).map(|j| f64::from(i == j)).collect())
-                        .collect::<Vec<Vec<f64>>>(),
-                )
+            s.param(V::from_values(crate::nm::start(n)))
+                .inv_hessian(M::eye(n))
                 .max_iters(MAX_ITERS)
                 .target_cost(TARGET)
         })
@@ -180,7 +203,7 @@ fn argmin_solve(
         Ok(result) => {
             let state = &result.state;
             samples.lock().unwrap().record(
-                state.get_param().unwrap(),
+                state.get_param().unwrap().values(),
                 state.get_cost(),
                 state.get_iter(),
             );
@@ -211,6 +234,58 @@ fn argmin_solve(
 /// Include construction, initialization, accepted-iterate sampling, and teardown.
 /// Independent objective checks do not contribute to callback counts or timing.
 pub fn run(library: Library, n: usize, tracing: bool) -> Run {
+    run_on_backend(library, Backend::Vec, n, tracing)
+}
+
+pub fn run_on_backend(
+    library: Library,
+    backend: Backend,
+    n: usize,
+    tracing: bool,
+) -> Run {
+    match library {
+        Library::Basin => {
+            with_basin_backend!(backend, V => run_with(n, tracing, |problem, mut samples| {
+                let status = basin_solve::<V>(problem, n, &mut samples);
+                (status, samples)
+            }))
+        }
+        Library::Argmin => match backend {
+            Backend::Vec => run_argmin::<Vec<f64>, Vec<Vec<f64>>>(n, tracing),
+            Backend::Ndarray => run_argmin::<
+                ndarray_reference::Array1<f64>,
+                ndarray_reference::Array2<f64>,
+            >(n, tracing),
+            // These argmin-math adapters implement matrix products, not vector outer products.
+            Backend::Nalgebra | Backend::Faer => panic!(
+                "argmin BFGS requires a backend with vector outer products"
+            ),
+        },
+    }
+}
+
+fn run_argmin<V, M>(n: usize, tracing: bool) -> Run
+where
+    V: BenchVector,
+    M: ArgminEye + Clone,
+    for<'a> BFGS<MoreThuenteLineSearch<V, V, f64>, f64>:
+        ArgminSolver<&'a Workload<V>, IterState<V, V, (), M, (), f64>>,
+{
+    run_with(n, tracing, |problem, samples| {
+        let samples = Arc::new(Mutex::new(samples));
+        let status = argmin_solve::<V, M>(problem, n, Arc::clone(&samples));
+        (
+            status,
+            Arc::try_unwrap(samples).ok().unwrap().into_inner().unwrap(),
+        )
+    })
+}
+
+fn run_with<V>(
+    n: usize,
+    tracing: bool,
+    solve: impl FnOnce(&Workload<V>, Samples) -> (String, Samples),
+) -> Run {
     assert!(n >= 2);
     let problem = Workload::default();
     let mut samples = Samples {
@@ -225,17 +300,7 @@ pub fn run(library: Library, n: usize, tracing: bool) -> Run {
     };
     let start = Instant::now();
     samples.start = start;
-    let (status, mut samples) = match library {
-        Library::Basin => (basin_solve(&problem, n, &mut samples), samples),
-        Library::Argmin => {
-            let samples = Arc::new(Mutex::new(samples));
-            let status = argmin_solve(&problem, n, Arc::clone(&samples));
-            (
-                status,
-                Arc::try_unwrap(samples).ok().unwrap().into_inner().unwrap(),
-            )
-        }
-    };
+    let (status, mut samples) = solve(&problem, samples);
     let elapsed = start.elapsed().as_nanos();
     let progress = samples.progress;
     samples.points.push((elapsed, progress.cost));

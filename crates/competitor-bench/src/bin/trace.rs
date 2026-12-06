@@ -31,9 +31,10 @@ use basin::{
     MoreThuente, NelderMead, Newuoa, PointState, SimplexProgress, Solver,
     State as BasinState, StepOutcome,
 };
+use competitor_bench::backend::{Backend, BenchVector};
 use competitor_bench::{
     ArgminProblem, GomezProblem, bfgs, cmaes, cobyla, convergence, lm, nm,
-    nonlinear_cg, slsqp,
+    nonlinear_cg, slsqp, with_argmin_backend, with_basin_backend,
 };
 use gomez::OptimizerDriver;
 
@@ -374,6 +375,7 @@ struct Trace {
     n: usize,
     f_opt: f64,
     library: &'static str,
+    backend: Option<Backend>,
     points: Vec<(u128, f64)>,
     violations: Vec<(u128, f64)>,
     summary: Option<convergence::Summary>,
@@ -383,8 +385,8 @@ fn print_traces(traces: &[Trace]) {
     let mut out = String::from("[\n");
     for (ti, t) in traces.iter().enumerate() {
         out.push_str(&format!(
-            "  {{\"solver\":\"{}\",\"problem\":\"{}\",\"n\":{},\"library\":\"{}\",\"points\":[",
-            t.solver, t.problem, t.n, t.library
+            "  {{\"solver\":\"{}\",\"problem\":\"{}\",\"n\":{},\"library\":\"{}\",\"backend\":\"{}\",\"points\":[",
+            t.solver, t.problem, t.n, t.library, t.backend.map_or("native", Backend::name)
         ));
         // Skip any non-finite point so the emitted JSON is always valid
         // (`finite_start` already handles argmin's leading +∞).
@@ -469,10 +471,12 @@ fn published_trace(
     problem: &'static str,
     f_opt: f64,
     library: &'static str,
+    backend: Option<Backend>,
     run: convergence::Run,
 ) -> Trace {
     eprintln!(
-        "{solver}/{library}: {:.3} ms, f={:.6e}, violation={:.3e}, calls={}, status={}, verified={}",
+        "{solver}/{library}/{}: {:.3} ms, f={:.6e}, violation={:.3e}, calls={}, status={}, verified={}",
+        backend.map_or("native", Backend::name),
         run.points.last().map_or(0.0, |p| p.0 as f64 / 1e6),
         run.summary.cost,
         run.summary.violation,
@@ -487,388 +491,399 @@ fn published_trace(
         n: run.summary.point.len(),
         f_opt,
         library,
+        backend,
         points: run.points,
         violations: run.violations,
         summary: Some(run.summary),
     }
 }
 
+fn simple_trace(
+    solver: &'static str,
+    problem: &'static str,
+    n: usize,
+    f_opt: f64,
+    library: &'static str,
+    backend: Option<Backend>,
+    points: Vec<(u128, f64)>,
+) -> Trace {
+    Trace {
+        seed: None,
+        solver,
+        problem,
+        n,
+        f_opt,
+        library,
+        backend,
+        points,
+        violations: Vec::new(),
+        summary: None,
+    }
+}
+
 fn nm_traces() -> Vec<Trace> {
-    let nm_f0 = rosenbrock(&nm_start());
-    vec![
-        // ---- Nelder-Mead (standard coeffs, identical initial simplex) ----
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "nm",
-            problem: "rosenbrock",
-            n: NM_N,
-            f_opt: F_OPT,
-            library: "basin",
-            points: median_reps(|| {
-                basin_trace(
-                    Executor::new(
-                        Rosenbrock::<Vec<f64>>::default(),
-                        NelderMead::new(),
-                        SimplexProgress::from_simplex(nm::initial_simplex(
-                            NM_N,
-                        )),
-                    ),
-                    MAX_ITERS,
-                )
-            }),
-        },
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "nm",
-            problem: "rosenbrock",
-            n: NM_N,
-            f_opt: F_OPT,
-            library: "argmin",
-            points: finite_start(
-                median_reps(|| {
-                    let simplex = nm::initial_simplex(NM_N);
-                    let nm = ArgminNelderMead::new(simplex)
-                        .with_sd_tolerance(0.0)
-                        .unwrap();
-                    let (obs, points) = observer();
-                    ArgminExecutor::new(
-                        ArgminProblem::new(rosenbrock, rosenbrock_gradient),
-                        nm,
-                    )
-                    .configure(|s| s.max_iters(MAX_ITERS).target_cost(1e-10))
-                    .add_observer(obs, ObserverMode::Always)
-                    .run()
-                    .unwrap();
-                    drain(&points)
-                }),
-                nm_f0,
+    let f0 = rosenbrock(&nm_start());
+    let mut traces = Vec::new();
+    for backend in Backend::ALL {
+        let basin = with_basin_backend!(backend, V => median_reps(|| {
+            let simplex = nm::initial_simplex(NM_N).into_iter().map(V::from_values).collect();
+            basin_trace(
+                Executor::new(
+                    Rosenbrock::<V>::default(),
+                    NelderMead::new(),
+                    SimplexProgress::from_simplex(simplex),
+                ),
+                MAX_ITERS,
+            )
+        }));
+        let argmin = with_argmin_backend!(backend, V => median_reps(|| {
+            let simplex = nm::initial_simplex(NM_N).into_iter().map(V::from_values).collect();
+            let solver = ArgminNelderMead::new(simplex).with_sd_tolerance(0.0).unwrap();
+            let (obs, points) = observer();
+            ArgminExecutor::new(ArgminProblem::<V>::new(rosenbrock, rosenbrock_gradient), solver)
+                .configure(|s| s.max_iters(MAX_ITERS).target_cost(1e-10))
+                .ctrlc(false)
+                .add_observer(obs, ObserverMode::Always)
+                .run()
+                .unwrap();
+            drain(&points)
+        }));
+        traces.extend([
+            simple_trace(
+                "nm",
+                "rosenbrock",
+                NM_N,
+                F_OPT,
+                "basin",
+                Some(backend),
+                basin,
             ),
-        },
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "nm",
-            problem: "rosenbrock",
-            n: NM_N,
-            f_opt: F_OPT,
-            library: "gomez",
-            points: median_reps(|| gomez_trace_nm(nm_f0)),
-        },
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "nm",
-            problem: "rosenbrock",
-            n: NM_N,
-            f_opt: F_OPT,
-            library: "nlopt",
-            points: median_reps(|| {
+            simple_trace(
+                "nm",
+                "rosenbrock",
+                NM_N,
+                F_OPT,
+                "argmin",
+                Some(backend),
+                finite_start(argmin, f0),
+            ),
+        ]);
+    }
+    traces.extend([
+        simple_trace(
+            "nm",
+            "rosenbrock",
+            NM_N,
+            F_OPT,
+            "gomez",
+            Some(Backend::Nalgebra),
+            median_reps(|| gomez_trace_nm(f0)),
+        ),
+        simple_trace(
+            "nm",
+            "rosenbrock",
+            NM_N,
+            F_OPT,
+            "nlopt",
+            None,
+            median_reps(|| {
                 nlopt_trace(
                     nlopt::Algorithm::Neldermead,
                     rosenbrock,
                     noop_grad,
-                    nm_f0,
-                )
-            }),
-        },
-    ]
-}
-
-fn main() {
-    assert!(
-        !cfg!(feature = "parallel") && !cfg!(feature = "basin-latest"),
-        "Publish competitor traces with the default, serial nalgebra 0.34 configuration"
-    );
-    if std::env::args().nth(1).as_deref() == Some("--nm") {
-        print_traces(&nm_traces());
-        return;
-    }
-    if std::env::args().nth(1).as_deref() == Some("--cmaes") {
-        print_traces(&cmaes_traces());
-        return;
-    }
-    if std::env::args().nth(1).as_deref() == Some("--bfgs") {
-        print_traces(&bfgs_traces());
-        return;
-    }
-    if std::env::args().nth(1).as_deref() == Some("--nonlinear-cg") {
-        print_traces(&nonlinear_cg_traces());
-        return;
-    }
-    assert!(
-        cfg!(feature = "lbfgsb-reference"),
-        "Enable --features lbfgsb-reference to generate the complete published dataset"
-    );
-    #[cfg(feature = "lbfgsb-reference")]
-    if std::env::args().nth(1).as_deref() == Some("--lbfgsb") {
-        print_traces(&lbfgsb_traces());
-        return;
-    }
-    // Cost at the shared start, used to give argmin's curve a finite t = 0.
-    let f0 = rosenbrock(&start());
-
-    let mut traces = vec![
-        // ---- gradient descent (steepest + More-Thuente) ----
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "gd",
-            problem: "rosenbrock",
-            n: N,
-            f_opt: F_OPT,
-            library: "basin",
-            points: median_reps(|| {
-                basin_trace(
-                    Executor::new(
-                        Rosenbrock::<Vec<f64>>::default(),
-                        GradientDescent::with_line_search(MoreThuente::new()),
-                        FirstOrderState::new(start()),
-                    ),
-                    MAX_ITERS,
-                )
-            }),
-        },
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "gd",
-            problem: "rosenbrock",
-            n: N,
-            f_opt: F_OPT,
-            library: "argmin",
-            points: finite_start(
-                median_reps(|| {
-                    let ls: MoreThuenteLineSearch<Vec<f64>, Vec<f64>, f64> =
-                        MoreThuenteLineSearch::new();
-                    let (obs, points) = observer();
-                    ArgminExecutor::new(
-                        ArgminProblem::new(rosenbrock, rosenbrock_gradient),
-                        SteepestDescent::new(ls),
-                    )
-                    .configure(|s| {
-                        s.param(start()).max_iters(MAX_ITERS).target_cost(1e-10)
-                    })
-                    .add_observer(obs, ObserverMode::Always)
-                    .run()
-                    .unwrap();
-                    drain(&points)
-                }),
-                f0,
-            ),
-        },
-        // ---- L-BFGS (limited memory m = 10, More-Thuente) ----
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "lbfgs",
-            problem: "rosenbrock",
-            n: N,
-            f_opt: F_OPT,
-            library: "basin",
-            points: median_reps(|| {
-                basin_trace(
-                    Executor::new(
-                        Rosenbrock::<Vec<f64>>::default(),
-                        Lbfgs::new().with_absolute_gradient_l2_tolerance(None),
-                        FirstOrderState::new(start()),
-                    ),
-                    MAX_ITERS,
-                )
-            }),
-        },
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "lbfgs",
-            problem: "rosenbrock",
-            n: N,
-            f_opt: F_OPT,
-            library: "argmin",
-            points: finite_start(
-                median_reps(|| {
-                    let ls: MoreThuenteLineSearch<Vec<f64>, Vec<f64>, f64> =
-                        MoreThuenteLineSearch::new();
-                    let lbfgs: ArgminLBFGS<_, Vec<f64>, Vec<f64>, f64> =
-                        ArgminLBFGS::new(ls, 10)
-                            .with_tolerance_grad(0.0)
-                            .unwrap()
-                            .with_tolerance_cost(0.0)
-                            .unwrap();
-                    let (obs, points) = observer();
-                    ArgminExecutor::new(
-                        ArgminProblem::new(rosenbrock, rosenbrock_gradient),
-                        lbfgs,
-                    )
-                    .configure(|s| {
-                        s.param(start()).max_iters(MAX_ITERS).target_cost(1e-10)
-                    })
-                    .add_observer(obs, ObserverMode::Always)
-                    .run()
-                    .unwrap();
-                    drain(&points)
-                }),
-                f0,
-            ),
-        },
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "lbfgs",
-            problem: "rosenbrock",
-            n: N,
-            f_opt: F_OPT,
-            library: "nlopt",
-            points: median_reps(|| {
-                nlopt_trace(
-                    nlopt::Algorithm::Lbfgs,
-                    rosenbrock,
-                    rosenbrock_gradient,
                     f0,
                 )
             }),
-        },
-        // ---- NEWUOA (Powell's model-based DFO): same algorithm, two
-        //      implementations: basin vs nlopt's `LN_NEWUOA`, matched
-        //      ρ_beg/ρ_end and `npt = 2n+1`, on Styblinski–Tang at n = 30 from the
-        //      origin. Both run to natural ρ-convergence (not the iter cap). ----
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "newuoa",
-            problem: "styblinski",
-            n: N_ST,
-            f_opt: st_fopt(N_ST),
-            library: "basin",
-            points: median_reps(|| {
+        ),
+    ]);
+    traces
+}
+
+fn first_order_traces() -> Vec<Trace> {
+    let f0 = rosenbrock(&start());
+    let mut traces = Vec::new();
+    for backend in Backend::ALL {
+        let (gd, lbfgs) = with_basin_backend!(backend, V => (
+            median_reps(|| {
                 basin_trace(
                     Executor::new(
-                        StyblinskiTang::<Vec<f64>>::default(),
+                        Rosenbrock::<V>::default(),
+                        GradientDescent::with_line_search(MoreThuente::new()),
+                        FirstOrderState::new(V::from_values(start())),
+                    ),
+                    MAX_ITERS,
+                )
+            }),
+            median_reps(|| {
+                basin_trace(
+                    Executor::new(
+                        Rosenbrock::<V>::default(),
+                        Lbfgs::new().with_absolute_gradient_l2_tolerance(None),
+                        FirstOrderState::new(V::from_values(start())),
+                    ),
+                    MAX_ITERS,
+                )
+            }),
+        ));
+        let (argmin_gd, argmin_lbfgs) = with_argmin_backend!(backend, V => (
+            median_reps(|| {
+                let (obs, points) = observer();
+                ArgminExecutor::new(
+                    ArgminProblem::<V>::new(rosenbrock, rosenbrock_gradient),
+                    SteepestDescent::new(MoreThuenteLineSearch::<V, V, f64>::new()),
+                )
+                .configure(|s| s.param(V::from_values(start())).max_iters(MAX_ITERS).target_cost(1e-10))
+                .ctrlc(false)
+                .add_observer(obs, ObserverMode::Always)
+                .run()
+                .unwrap();
+                drain(&points)
+            }),
+            median_reps(|| {
+                let solver = ArgminLBFGS::new(MoreThuenteLineSearch::<V, V, f64>::new(), 10)
+                    .with_tolerance_grad(0.0).unwrap()
+                    .with_tolerance_cost(0.0).unwrap();
+                let (obs, points) = observer();
+                ArgminExecutor::new(ArgminProblem::<V>::new(rosenbrock, rosenbrock_gradient), solver)
+                    .configure(|s| s.param(V::from_values(start())).max_iters(MAX_ITERS).target_cost(1e-10))
+                    .ctrlc(false)
+                    .add_observer(obs, ObserverMode::Always)
+                    .run()
+                    .unwrap();
+                drain(&points)
+            }),
+        ));
+        traces.extend([
+            simple_trace(
+                "gd",
+                "rosenbrock",
+                N,
+                F_OPT,
+                "basin",
+                Some(backend),
+                gd,
+            ),
+            simple_trace(
+                "gd",
+                "rosenbrock",
+                N,
+                F_OPT,
+                "argmin",
+                Some(backend),
+                finite_start(argmin_gd, f0),
+            ),
+            simple_trace(
+                "lbfgs",
+                "rosenbrock",
+                N,
+                F_OPT,
+                "basin",
+                Some(backend),
+                lbfgs,
+            ),
+            simple_trace(
+                "lbfgs",
+                "rosenbrock",
+                N,
+                F_OPT,
+                "argmin",
+                Some(backend),
+                finite_start(argmin_lbfgs, f0),
+            ),
+        ]);
+    }
+    traces.push(simple_trace(
+        "lbfgs",
+        "rosenbrock",
+        N,
+        F_OPT,
+        "nlopt",
+        None,
+        median_reps(|| {
+            nlopt_trace(
+                nlopt::Algorithm::Lbfgs,
+                rosenbrock,
+                rosenbrock_gradient,
+                f0,
+            )
+        }),
+    ));
+    traces
+}
+
+fn newuoa_traces() -> Vec<Trace> {
+    let f_opt = st_fopt(N_ST);
+    let mut traces: Vec<_> = Backend::ALL
+        .into_iter()
+        .map(|backend| {
+            let points = with_basin_backend!(backend, V => median_reps(|| {
+                basin_trace(
+                    Executor::new(
+                        StyblinskiTang::<V>::default(),
                         Newuoa::new()
                             .with_initial_radius(ST_RHO_BEG)
                             .with_final_radius(ST_RHO_END),
-                        PointState::new(st_start()),
+                        PointState::new(V::from_values(st_start())),
                     ),
                     ST_BUDGET,
                 )
-            }),
-        },
-        Trace {
-            seed: None,
-            violations: Vec::new(),
-            summary: None,
-            solver: "newuoa",
-            problem: "styblinski",
-            n: N_ST,
-            f_opt: st_fopt(N_ST),
-            library: "nlopt",
-            points: median_reps(|| {
-                nlopt_newuoa_trace(styblinski_tang(&st_start()))
-            }),
-        },
-    ];
+            }));
+            simple_trace(
+                "newuoa",
+                "styblinski",
+                N_ST,
+                f_opt,
+                "basin",
+                Some(backend),
+                points,
+            )
+        })
+        .collect();
+    traces.push(simple_trace(
+        "newuoa",
+        "styblinski",
+        N_ST,
+        f_opt,
+        "nlopt",
+        None,
+        median_reps(|| nlopt_newuoa_trace(styblinski_tang(&st_start()))),
+    ));
+    traces
+}
 
-    traces.extend(nm_traces());
-    traces.extend(bfgs_traces());
-    traces.extend(nonlinear_cg_traces());
-
-    for library in [
-        slsqp::Library::Basin,
-        slsqp::Library::Slsqp,
-        slsqp::Library::Nlopt,
-    ] {
-        let n = 100;
-        let run = convergence::median_run(
-            || {
-                let result = slsqp::run_constrained(library, n);
-                let verified = result.verify_constrained();
-                let violation = (result.x.iter().map(|v| v * v).sum::<f64>()
-                    / n as f64
-                    - 0.5625)
-                    .max(0.0);
-                convergence::Run {
-                    points: result.points,
-                    violations: result.violations,
-                    summary: convergence::Summary {
-                        point: result.x,
-                        cost: result.cost,
-                        violation,
-                        iterations: result.iterations,
-                        projected_gradient: None,
-                        objective_calls: result.cost_evals,
-                        residual_calls: 0,
-                        jacobian_calls: 0,
-                        gradient_calls: result.gradient_evals,
-                        constraint_calls: result.constraint_evals,
-                        status: result.status,
-                        verified,
-                    },
-                }
-            },
-            REPS,
-        );
-        traces.push(published_trace(
-            "slsqp",
-            "constrained_quadratic",
-            n as f64 / 16.0,
-            library.name(),
-            run,
-        ));
-    }
-
-    for library in [lm::Library::Basin, lm::Library::Reference] {
-        traces.push(published_trace(
-            "lm",
-            "exp_fit",
-            0.0,
-            library.name(),
-            convergence::median_run(|| lm::run(library), REPS),
-        ));
-    }
-    for library in [
-        cobyla::Library::Basin,
-        cobyla::Library::Reference,
-        cobyla::Library::Nlopt,
-    ] {
-        traces.push(published_trace(
-            "cobyla",
-            "quadratic_30d",
-            30.0 / 16.0,
-            library.name(),
-            convergence::median_run(
-                || cobyla::Case::QuadraticNd(30).trace(library),
+fn slsqp_traces() -> Vec<Trace> {
+    let n = 100;
+    Backend::ALL
+        .into_iter()
+        .map(|backend| (slsqp::Library::Basin, Some(backend)))
+        .chain([(slsqp::Library::Slsqp, None), (slsqp::Library::Nlopt, None)])
+        .map(|(library, backend)| {
+            let run = convergence::median_run(
+                || {
+                    let result = slsqp::run_constrained_on_backend(
+                        library,
+                        backend.unwrap_or(Backend::Vec),
+                        n,
+                    );
+                    let verified = result.verify_constrained();
+                    let violation =
+                        (result.x.iter().map(|v| v * v).sum::<f64>()
+                            / n as f64
+                            - 0.5625)
+                            .max(0.0);
+                    convergence::Run {
+                        points: result.points,
+                        violations: result.violations,
+                        summary: convergence::Summary {
+                            point: result.x,
+                            cost: result.cost,
+                            violation,
+                            iterations: result.iterations,
+                            projected_gradient: None,
+                            objective_calls: result.cost_evals,
+                            residual_calls: 0,
+                            jacobian_calls: 0,
+                            gradient_calls: result.gradient_evals,
+                            constraint_calls: result.constraint_evals,
+                            status: result.status,
+                            verified,
+                        },
+                    }
+                },
                 REPS,
-            ),
-        ));
-    }
-    #[cfg(feature = "lbfgsb-reference")]
-    traces.extend(lbfgsb_traces());
-    traces.extend(cmaes_traces());
-    print_traces(&traces);
+            );
+            published_trace(
+                "slsqp",
+                "constrained_quadratic",
+                n as f64 / 16.0,
+                library.name(),
+                backend,
+                run,
+            )
+        })
+        .collect()
+}
+
+fn lm_traces() -> Vec<Trace> {
+    let mut traces: Vec<_> = Backend::ALL
+        .into_iter()
+        .map(|backend| {
+            published_trace(
+                "lm",
+                "exp_fit",
+                0.0,
+                "basin",
+                Some(backend),
+                convergence::median_run(|| lm::run_basin(backend), REPS),
+            )
+        })
+        .collect();
+    traces.push(published_trace(
+        "lm",
+        "exp_fit",
+        0.0,
+        "levenberg-marquardt",
+        Some(Backend::Nalgebra),
+        convergence::median_run(|| lm::run(lm::Library::Reference), REPS),
+    ));
+    traces
+}
+
+fn cobyla_traces() -> Vec<Trace> {
+    let case = cobyla::Case::QuadraticNd(30);
+    Backend::ALL
+        .into_iter()
+        .map(|backend| (cobyla::Library::Basin, Some(backend)))
+        .chain([
+            (cobyla::Library::Reference, None),
+            (cobyla::Library::Nlopt, None),
+        ])
+        .map(|(library, backend)| {
+            published_trace(
+                "cobyla",
+                "quadratic_30d",
+                30.0 / 16.0,
+                library.name(),
+                backend,
+                convergence::median_run(
+                    || {
+                        case.trace_on_backend(
+                            library,
+                            backend.unwrap_or(Backend::Vec),
+                        )
+                    },
+                    REPS,
+                ),
+            )
+        })
+        .collect()
 }
 
 fn bfgs_traces() -> Vec<Trace> {
-    [bfgs::Library::Basin, bfgs::Library::Argmin]
+    Backend::ALL
         .into_iter()
-        .map(|library| {
+        .map(|backend| (bfgs::Library::Basin, backend))
+        .chain(
+            bfgs::ARGMIN_BACKENDS
+                .into_iter()
+                .map(|backend| (bfgs::Library::Argmin, backend)),
+        )
+        .map(|(library, backend)| {
             published_trace(
                 "bfgs",
                 "rosenbrock",
                 0.0,
                 library.name(),
+                Some(backend),
                 convergence::median_run(
-                    || bfgs::run(library, bfgs::DIMENSION, true),
+                    || {
+                        bfgs::run_on_backend(
+                            library,
+                            backend,
+                            bfgs::DIMENSION,
+                            true,
+                        )
+                    },
                     REPS,
                 ),
             )
@@ -879,16 +894,19 @@ fn bfgs_traces() -> Vec<Trace> {
 fn nonlinear_cg_traces() -> Vec<Trace> {
     [nonlinear_cg::Library::Basin, nonlinear_cg::Library::Argmin]
         .into_iter()
-        .map(|library| {
+        .flat_map(|library| Backend::ALL.map(|backend| (library, backend)))
+        .map(|(library, backend)| {
             published_trace(
                 "nonlinear_cg",
                 "rosenbrock",
                 0.0,
                 library.name(),
+                Some(backend),
                 convergence::median_run(
                     || {
-                        nonlinear_cg::run(
+                        nonlinear_cg::run_on_backend(
                             library,
+                            backend,
                             nonlinear_cg::DIMENSION,
                             true,
                         )
@@ -903,40 +921,106 @@ fn nonlinear_cg_traces() -> Vec<Trace> {
 #[cfg(feature = "lbfgsb-reference")]
 fn lbfgsb_traces() -> Vec<Trace> {
     use competitor_bench::lbfgsb::{self, Library};
-    [Library::Basin, Library::Reference]
+
+    let mut traces: Vec<_> = Backend::ALL
         .into_iter()
-        .map(|library| {
+        .map(|backend| {
             published_trace(
                 "lbfgsb",
                 "extended_rosenbrock",
                 0.0,
-                library.name(),
+                "basin",
+                Some(backend),
                 convergence::median_run(
-                    || lbfgsb::run(library, lbfgsb::DIMENSION),
+                    || lbfgsb::run_basin(backend, lbfgsb::DIMENSION),
                     REPS,
                 ),
             )
         })
-        .collect()
+        .collect();
+    traces.push(published_trace(
+        "lbfgsb",
+        "extended_rosenbrock",
+        0.0,
+        "lbfgsb",
+        None,
+        convergence::median_run(
+            || lbfgsb::run(Library::Reference, lbfgsb::DIMENSION),
+            REPS,
+        ),
+    ));
+    traces
 }
 
 fn cmaes_traces() -> Vec<Trace> {
     let mut traces = Vec::new();
     for case in [cmaes::Case::RotatedEllipsoid, cmaes::Case::Ackley] {
-        for library in [cmaes::Library::Basin, cmaes::Library::Reference] {
+        for backend in Backend::ALL {
+            let run = convergence::median_run(
+                || cmaes::run_basin(backend, case, cmaes::SEED),
+                REPS,
+            );
             let mut trace = published_trace(
                 "cmaes",
                 case.name(),
                 0.0,
-                library.name(),
-                convergence::median_run(
-                    || cmaes::run(library, case, cmaes::SEED),
-                    REPS,
-                ),
+                "basin",
+                Some(backend),
+                run,
             );
             trace.seed = Some(cmaes::SEED);
             traces.push(trace);
         }
+        let run = convergence::median_run(
+            || cmaes::run(cmaes::Library::Reference, case, cmaes::SEED),
+            REPS,
+        );
+        let mut trace = published_trace(
+            "cmaes",
+            case.name(),
+            0.0,
+            "cmaes",
+            Some(Backend::Nalgebra),
+            run,
+        );
+        trace.seed = Some(cmaes::SEED);
+        traces.push(trace);
     }
     traces
+}
+
+fn main() {
+    assert!(
+        !cfg!(feature = "parallel"),
+        "Publish competitor traces with serial execution"
+    );
+    faer::set_global_parallelism(faer::Par::Seq);
+    faer_reference::set_global_parallelism(faer_reference::Par::Seq);
+    let traces = match std::env::args().nth(1).as_deref() {
+        Some("--nm") => nm_traces(),
+        Some("--cmaes") => cmaes_traces(),
+        Some("--bfgs") => bfgs_traces(),
+        Some("--nonlinear-cg") => nonlinear_cg_traces(),
+        #[cfg(feature = "lbfgsb-reference")]
+        Some("--lbfgsb") => lbfgsb_traces(),
+        _ => {
+            assert!(
+                cfg!(feature = "lbfgsb-reference"),
+                "Enable --features lbfgsb-reference to generate the complete published dataset"
+            );
+            let mut traces = first_order_traces();
+            traces.extend(nm_traces());
+            traces.extend(bfgs_traces());
+            traces.extend(nonlinear_cg_traces());
+            traces.extend(newuoa_traces());
+            traces.extend(slsqp_traces());
+            traces.extend(lm_traces());
+            traces.extend(cobyla_traces());
+            #[cfg(feature = "lbfgsb-reference")]
+            traces.extend(lbfgsb_traces());
+            traces.extend(cmaes_traces());
+            traces
+        }
+    };
+    print_traces(&traces);
 }

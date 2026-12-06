@@ -1,19 +1,26 @@
 //! Nonlinear conjugate gradient with Polak–Ribière+ on chained Rosenbrock.
 
+use std::convert::Infallible;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use argmin::core::observers::{Observe, ObserverMode};
-use argmin::core::{Error, KV, State as ArgminState};
+use argmin::core::{
+    Error, IterState, KV, Solver as ArgminSolver, State as ArgminState,
+};
 use argmin::solver::conjugategradient::{
     NonlinearConjugateGradient, beta::PolakRibierePlus,
 };
 use argmin::solver::linesearch::MoreThuenteLineSearch;
 use basin::problems::rosenbrock;
-use basin::{CgUpdate, Executor, MoreThuente, NonlinearCg};
+use basin::{
+    CgUpdate, Executor, FirstOrderState, MoreThuente, NonlinearCg, Solver,
+};
 
+use crate::backend::{Backend, BenchVector};
 use crate::convergence::{RosenbrockWorkload as Workload, Run, Summary};
+use crate::{with_argmin_backend, with_basin_backend};
 
 pub const DIMENSION: usize = 100;
 pub const TARGET: f64 = 1e-10;
@@ -56,7 +63,7 @@ impl Samples {
 
 struct Observer(Arc<Mutex<Samples>>);
 
-impl<I: ArgminState<Param = Vec<f64>, Float = f64>> Observe<I> for Observer {
+impl<I: ArgminState<Float = f64>> Observe<I> for Observer {
     fn observe_init(
         &mut self,
         _: &str,
@@ -76,11 +83,16 @@ impl<I: ArgminState<Param = Vec<f64>, Float = f64>> Observe<I> for Observer {
     }
 }
 
-fn basin_solve(
-    problem: &Workload,
+fn basin_solve<V>(
+    problem: &Workload<V>,
     n: usize,
     samples: Option<&Arc<Mutex<Samples>>>,
-) -> (String, Option<Progress>) {
+) -> (String, Option<Progress>)
+where
+    V: BenchVector,
+    for<'a> NonlinearCg<MoreThuente, V>:
+        Solver<&'a Workload<V>, FirstOrderState<V>, Error = Infallible>,
+{
     let solver = NonlinearCg::with_line_search(
         MoreThuente::new()
             .with_sufficient_decrease_coefficient(1e-4)
@@ -90,9 +102,13 @@ fn basin_solve(
             .stpmax(1e10),
     )
     .with_update(CgUpdate::PolakRibierePlus);
-    let mut exec = Executor::from_start(problem, solver, crate::nm::start(n))
-        .max_iter(MAX_ITERS)
-        .target_objective(TARGET);
+    let mut exec = Executor::from_start(
+        problem,
+        solver,
+        V::from_values(crate::nm::start(n)),
+    )
+    .max_iter(MAX_ITERS)
+    .target_objective(TARGET);
     if let Some(samples) = samples {
         use basin::State;
         let samples = Arc::clone(samples);
@@ -118,19 +134,28 @@ fn basin_solve(
         problem.gradients.load(Ordering::Relaxed)
     );
     let progress = Progress {
-        point: result.param().clone(),
+        point: result.param().values().to_vec(),
         cost: result.current_record().unwrap().cost.unwrap(),
         iterations: result.iter(),
     };
     (format!("{:?}", result.report.code()), Some(progress))
 }
 
-fn argmin_solve(
-    problem: &Workload,
+fn argmin_solve<V>(
+    problem: &Workload<V>,
     n: usize,
     samples: Option<&Arc<Mutex<Samples>>>,
-) -> (String, Option<Progress>) {
-    let search = MoreThuenteLineSearch::new()
+) -> (String, Option<Progress>)
+where
+    V: BenchVector,
+    for<'a> NonlinearConjugateGradient<
+        V,
+        MoreThuenteLineSearch<V, V, f64>,
+        PolakRibierePlus,
+        f64,
+    >: ArgminSolver<&'a Workload<V>, IterState<V, V, (), (), (), f64>>,
+{
+    let search = MoreThuenteLineSearch::<V, V, f64>::new()
         .with_c(1e-4, CURVATURE)
         .unwrap()
         .with_width_tolerance(1e-10)
@@ -141,7 +166,7 @@ fn argmin_solve(
         NonlinearConjugateGradient::new(search, PolakRibierePlus::new());
     let mut exec = argmin::core::Executor::new(problem, solver)
         .configure(|s| {
-            s.param(crate::nm::start(n))
+            s.param(V::from_values(crate::nm::start(n)))
                 .max_iters(MAX_ITERS)
                 .target_cost(TARGET)
         })
@@ -154,7 +179,7 @@ fn argmin_solve(
         Ok(result) => {
             let state = &result.state;
             let progress = Progress {
-                point: state.get_param().unwrap().clone(),
+                point: state.get_param().unwrap().values().to_vec(),
                 cost: state.get_cost(),
                 iterations: state.get_iter(),
             };
@@ -188,6 +213,34 @@ fn argmin_solve(
 /// Include construction, initialization, accepted-iterate sampling, and teardown.
 /// Independent objective checks do not contribute to callback counts or timing.
 pub fn run(library: Library, n: usize, tracing: bool) -> Run {
+    run_on_backend(library, Backend::Vec, n, tracing)
+}
+
+pub fn run_on_backend(
+    library: Library,
+    backend: Backend,
+    n: usize,
+    tracing: bool,
+) -> Run {
+    match library {
+        Library::Basin => {
+            with_basin_backend!(backend, V => run_with(n, tracing, basin_solve::<V>))
+        }
+        Library::Argmin => {
+            with_argmin_backend!(backend, V => run_with(n, tracing, argmin_solve::<V>))
+        }
+    }
+}
+
+fn run_with<V>(
+    n: usize,
+    tracing: bool,
+    solve: impl FnOnce(
+        &Workload<V>,
+        usize,
+        Option<&Arc<Mutex<Samples>>>,
+    ) -> (String, Option<Progress>),
+) -> Run {
     assert!(n >= 2);
     let problem = Workload::default();
     let start = Instant::now();
@@ -198,10 +251,7 @@ pub fn run(library: Library, n: usize, tracing: bool) -> Run {
             iterations: 0,
         }))
     });
-    let (status, returned) = match library {
-        Library::Basin => basin_solve(&problem, n, samples.as_ref()),
-        Library::Argmin => argmin_solve(&problem, n, samples.as_ref()),
-    };
+    let (status, returned) = solve(&problem, n, samples.as_ref());
     let samples = samples.map(|samples| {
         Arc::try_unwrap(samples).ok().unwrap().into_inner().unwrap()
     });

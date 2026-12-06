@@ -3,22 +3,25 @@
 //! Both solvers use scaled trust regions and pivoted QR. Basin's damping
 //! search, acceptance rules, and numerical safeguards still differ from MINPACK.
 
-use std::{cell::RefCell, convert::Infallible, rc::Rc};
+use std::{cell::RefCell, convert::Infallible, marker::PhantomData, rc::Rc};
 
 use basin::{
-    EvaluationKind, Executor, Jacobian, LevenbergMarquardt, LmDamping,
-    PointState, Residual,
+    DenseMatrixFromFn, EvaluationKind, Executor, FactorizePivotedQr, Jacobian,
+    LevenbergMarquardt, LevenbergMarquardtQr, LmDamping, PointState, Residual,
+    Solver,
 };
 use levenberg_marquardt::LeastSquaresProblem;
 use nalgebra::{DMatrix, DVector, Dyn, Owned};
 
 use crate::LM_DEFAULT_TOL;
+use crate::backend::{Backend, BenchVector};
 use crate::convergence::{Log, Run, Summary};
+use crate::with_basin_backend;
 
 #[cfg(not(feature = "basin-latest"))]
-use nalgebra::{DMatrix as BasinMatrix, DVector as BasinVector};
+use nalgebra::DVector as BasinVector;
 #[cfg(feature = "basin-latest")]
-use nalgebra_latest::{DMatrix as BasinMatrix, DVector as BasinVector};
+use nalgebra_latest::DVector as BasinVector;
 
 /// Sixteen exponential response curves, each with an amplitude and decay rate.
 pub const CURVES: usize = 16;
@@ -82,44 +85,45 @@ impl Library {
     }
 }
 
-struct BasinFit {
+struct BasinFit<V> {
     log: Rc<RefCell<Log>>,
     residual_calls: std::cell::Cell<usize>,
     jacobian_calls: std::cell::Cell<usize>,
+    vector: PhantomData<V>,
 }
 
-impl basin::Constraints for &BasinFit {
+impl<V> basin::Constraints for &BasinFit<V> {
     type Set = basin::NoConstraints;
     fn constraints(&self) -> basin::NoConstraints {
         basin::NoConstraints::EMPTY
     }
 }
 
-impl Residual for &BasinFit {
-    type Param = BasinVector<f64>;
-    type Output = BasinVector<f64>;
+impl<V: BenchVector> Residual for &BasinFit<V> {
+    type Param = V;
+    type Output = V;
     type Error = Infallible;
 
     fn residual(&self, x: &Self::Param) -> Result<Self::Output, Infallible> {
         self.residual_calls.set(self.residual_calls.get() + 1);
-        let residual = BasinVector::from_vec(Fit::residuals_at(x.as_slice()));
+        let residual = Fit::residuals_at(x.values());
         self.log.borrow_mut().record(
             0.5 * residual.iter().map(|r| r * r).sum::<f64>(),
-            x.as_slice(),
+            x.values(),
         );
-        Ok(residual)
+        Ok(V::from_values(residual))
     }
 }
 
-impl Jacobian for &BasinFit {
-    type Jacobian = BasinMatrix<f64>;
+impl<V: BenchVector + DenseMatrixFromFn> Jacobian for &BasinFit<V> {
+    type Jacobian = V::Matrix;
     fn jacobian(&self, x: &Self::Param) -> Result<Self::Jacobian, Infallible> {
         self.jacobian_calls.set(self.jacobian_calls.get() + 1);
-        Ok(BasinMatrix::from_vec(
-            CURVES * OBSERVATIONS,
-            2 * CURVES,
-            Fit::jacobian_at(x.as_slice()),
-        ))
+        let rows = CURVES * OBSERVATIONS;
+        let jacobian = Fit::jacobian_at(x.values());
+        Ok(V::dense_from_fn(rows, 2 * CURVES, |row, col| {
+            jacobian[col * rows + row]
+        }))
     }
 }
 
@@ -161,11 +165,25 @@ impl LeastSquaresProblem<f64, Dyn, Dyn> for ReferenceFit {
 }
 
 pub fn run(library: Library) -> Run {
+    run_with::<BasinVector<f64>>(library)
+}
+
+pub fn run_basin(backend: Backend) -> Run {
+    with_basin_backend!(backend, V => run_with::<V>(Library::Basin))
+}
+
+fn run_with<V>(library: Library) -> Run
+where
+    V: BenchVector + DenseMatrixFromFn,
+    V::Matrix: FactorizePivotedQr<V>,
+    for<'a> LevenbergMarquardtQr<V, V::Matrix>:
+        Solver<&'a BasinFit<V>, PointState<V>, Error = Infallible>,
+{
     // Fixture preparation stays outside both clocks; construction and solver
     // initialization stay inside. Both adapters retain every residual trial.
     let basin_model = Fit::new();
     let reference_model = Fit::new();
-    let start = BasinVector::from_vec(basin_model.point.clone());
+    let start = V::from_values(basin_model.point);
     let log = Rc::new(RefCell::new(Log::new()));
     let (point, cost, residual_calls, jacobian_calls, status) = match library {
         Library::Basin => {
@@ -173,8 +191,9 @@ pub fn run(library: Library) -> Run {
                 log: Rc::clone(&log),
                 residual_calls: 0.into(),
                 jacobian_calls: 0.into(),
+                vector: PhantomData,
             };
-            let solver = LevenbergMarquardt::new()
+            let solver = LevenbergMarquardt::<V, V::Matrix>::new()
                 .with_damping(LmDamping::TrustRegion)
                 .with_initial_step_bound(STEP_BOUND)
                 .with_absolute_gradient_infinity_tolerance(None)
@@ -192,7 +211,7 @@ pub fn run(library: Library) -> Run {
                 .run()
                 .unwrap();
             (
-                result.param().as_slice().to_vec(),
+                result.param().values().to_vec(),
                 result.current_record().unwrap().cost.unwrap(),
                 model.residual_calls.get(),
                 model.jacobian_calls.get(),

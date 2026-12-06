@@ -6,14 +6,20 @@
 //! Basin also evaluates each mean; the reference evaluates only the population.
 
 use std::convert::Infallible;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use basin::{CmaEs, CostFunction, Executor, PopulationProgress, StepOutcome};
+use basin::{
+    CmaEs, CostFunction, DenseBackend, Executor, PopulationProgress, Solver,
+    StepOutcome, VectorLen,
+};
 
 pub mod refresh;
 
+use crate::backend::{Backend, BenchVector};
 use crate::convergence::{Run, Summary};
+use crate::with_basin_backend;
 
 #[cfg(not(feature = "basin-latest"))]
 use nalgebra::{DMatrix as BasinMatrix, DVector as BasinVector};
@@ -152,13 +158,15 @@ impl basin::Constraints for &Workload {
     }
 }
 
-impl CostFunction for &Workload {
-    type Param = BasinVector<f64>;
+struct BasinWorkload<'a, V>(&'a Workload, PhantomData<V>);
+
+impl<V: BenchVector> CostFunction for BasinWorkload<'_, V> {
+    type Param = V;
     type Output = f64;
     type Error = Infallible;
 
     fn cost(&self, x: &Self::Param) -> Result<f64, Infallible> {
-        Ok(self.evaluate(x.as_slice()))
+        Ok(self.0.evaluate(x.values()))
     }
 }
 
@@ -169,24 +177,34 @@ struct Outcome {
     status: String,
 }
 
-fn basin_solve(
+fn basin_solve<V>(
     problem: &Workload,
     seed: u64,
     config: Configuration,
     record: &mut impl FnMut(f64),
-) -> Outcome {
-    let solver = CmaEs::<BasinVector<f64>, BasinMatrix<f64>>::new(seed, SIGMA)
+) -> Outcome
+where
+    V: BenchVector + DenseBackend + VectorLen,
+    for<'a> CmaEs<V, V::Matrix>:
+        Solver<BasinWorkload<'a, V>, PopulationProgress<V>, Error = Infallible>,
+{
+    let solver = CmaEs::<V, V::Matrix>::new(seed, SIGMA)
         .with_lambda(POPULATION)
         .with_eigen_update_period(config.eigen_update_period)
         .with_absolute_distribution_size_tolerance(None);
-    let state = PopulationProgress::from_point(BasinVector::from_element(
-        problem.weights.len(),
-        3.0,
-    ));
-    let mut stepper = Executor::new(problem, solver, state)
-        .max_iter((config.generations.unwrap_or(MAX_GENERATIONS) - 1) as u64)
-        .into_stepper()
-        .unwrap();
+    let state = PopulationProgress::from_point(V::from_values(vec![
+        3.0;
+        problem
+            .weights
+            .len()
+    ]));
+    let mut stepper =
+        Executor::new(BasinWorkload(problem, PhantomData), solver, state)
+            .max_iter(
+                (config.generations.unwrap_or(MAX_GENERATIONS) - 1) as u64,
+            )
+            .into_stepper()
+            .unwrap();
     let status = loop {
         let (_, cost) = stepper.state().best().unwrap();
         record(cost);
@@ -204,7 +222,7 @@ fn basin_solve(
     assert_eq!(stepper.counts().cost_evals as usize, problem.calls());
     let (point, cost) = stepper.state().best().unwrap();
     Outcome {
-        point: point.as_slice().to_vec(),
+        point: point.values().to_vec(),
         cost,
         // Initialization samples the first population before any iteration.
         generations: stepper.iter() as usize + 1,
@@ -286,9 +304,31 @@ pub fn run_logged(
     run_configured(library, case, seed, Configuration::default(), tracing)
 }
 
+pub fn run_basin(backend: Backend, case: Case, seed: u64) -> Run {
+    run_with(
+        Library::Basin,
+        Some(backend),
+        case,
+        seed,
+        Configuration::default(),
+        true,
+    )
+}
+
 /// Run a target solve or a fixed number of generations without publishing data.
 pub fn run_configured(
     library: Library,
+    case: Case,
+    seed: u64,
+    config: Configuration,
+    tracing: bool,
+) -> Run {
+    run_with(library, None, case, seed, config, tracing)
+}
+
+fn run_with(
+    library: Library,
+    backend: Option<Backend>,
     case: Case,
     seed: u64,
     config: Configuration,
@@ -307,9 +347,13 @@ pub fn run_configured(
             points.push((start.elapsed().as_nanos(), cost));
         }
     };
-    let outcome = match library {
-        Library::Basin => basin_solve(&problem, seed, config, &mut record),
-        Library::Reference => {
+    let outcome = match (library, backend) {
+        (Library::Basin, Some(backend)) => with_basin_backend!(backend, V =>
+            basin_solve::<V>(&problem, seed, config, &mut record)),
+        (Library::Basin, None) => {
+            basin_solve::<BasinVector<f64>>(&problem, seed, config, &mut record)
+        }
+        (Library::Reference, _) => {
             reference_solve(&problem, seed, config, &mut record)
         }
     };

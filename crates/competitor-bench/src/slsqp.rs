@@ -9,13 +9,20 @@ pub mod workloads;
 
 use std::cell::RefCell;
 use std::convert::Infallible;
+use std::marker::PhantomData;
 use std::rc::Rc;
 use std::time::Instant;
 
 use basin::problems::{rosenbrock, rosenbrock_gradient};
 use basin::{
-    CostFunction, CountsMirror, Executor, Gradient, Problem,
-    SelectedFirstOrderState, Slsqp, Solver, State, TerminationCode,
+    CostFunction, CountsMirror, DenseMatrixFromFn, Executor, Gradient,
+    MatrixIndex, Problem, SelectedFirstOrderState, Slsqp, Solver, State,
+    TerminationCode, VectorIndex, VectorLen,
+};
+
+use crate::{
+    backend::{Backend, BenchVector},
+    with_basin_backend,
 };
 
 pub const START: [f64; 2] = [-1.2, 1.0];
@@ -98,9 +105,9 @@ struct Log {
 }
 
 #[derive(Clone)]
-struct Objective(Rc<RefCell<Log>>, bool);
+struct Objective<V = Vec<f64>>(Rc<RefCell<Log>>, bool, PhantomData<V>);
 
-impl basin::Constraints for Objective {
+impl<V> basin::Constraints for Objective<V> {
     type Set = basin::ConstraintSet<
         basin::NoBounds,
         basin::NoLinearConstraints,
@@ -145,60 +152,59 @@ fn ball_value(x: &[f64], g: Option<&mut [f64]>) -> f64 {
     x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64 - 0.5625
 }
 
-impl basin::NonlinearInequalityValues for Objective {
-    type Param = Vec<f64>;
+impl<V: BenchVector> basin::NonlinearInequalityValues for Objective<V> {
+    type Param = V;
     type Values = Vec<f64>;
     type Error = Infallible;
     fn nonlinear_inequalities(
         &self,
-        x: &Vec<f64>,
+        x: &V,
     ) -> Result<Vec<f64>, basin::ConstraintSolveError<Infallible>> {
         Ok(if self.1 {
-            vec![ball(x, None, &mut self.clone())]
+            self.0.borrow_mut().constraint_evals += 1;
+            vec![ball_value(x.values(), None)]
         } else {
             vec![]
         })
     }
 }
 
-impl basin::ConstraintJacobian for Objective {
-    type Param = Vec<f64>;
-    type Jacobian = basin::DenseMatrix;
+impl<V: BenchVector + DenseMatrixFromFn> basin::ConstraintJacobian
+    for Objective<V>
+{
+    type Param = V;
+    type Jacobian = V::Matrix;
     type Error = Infallible;
     fn constraint_jacobian(
         &self,
-        x: &Vec<f64>,
+        x: &V,
     ) -> Result<Self::Jacobian, basin::ConstraintSolveError<Infallible>> {
-        Ok(basin::DenseMatrix::from_row_slice(
-            usize::from(self.1),
-            x.len(),
-            &if self.1 {
-                x.iter().map(|v| 2.0 * v / x.len() as f64).collect()
-            } else {
-                vec![]
-            },
-        ))
+        let x = x.values();
+        Ok(V::dense_from_fn(usize::from(self.1), x.len(), |_, j| {
+            2.0 * x[j] / x.len() as f64
+        }))
     }
 }
-impl CostFunction for Objective {
-    type Param = Vec<f64>;
+impl<V: BenchVector> CostFunction for Objective<V> {
+    type Param = V;
     type Output = f64;
     type Error = Infallible;
 
     fn cost(&self, x: &Self::Param) -> Result<f64, Infallible> {
-        Ok(self.evaluate(x, None))
+        Ok(self.evaluate(x.values(), None))
     }
 }
 
-impl Gradient for Objective {
-    type Gradient = Vec<f64>;
+impl<V: BenchVector> Gradient for Objective<V> {
+    type Gradient = V;
 
-    fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
-        let mut g = vec![0.0; x.len()];
+    fn gradient(&self, x: &V) -> Result<V, Infallible> {
+        let x = x.values();
+        let mut g = V::zeros(x.len());
         if self.1 {
-            quadratic_gradient(x, &mut g);
+            quadratic_gradient(x, g.values_mut());
         } else {
-            rosenbrock_gradient(x, &mut g);
+            rosenbrock_gradient(x, g.values_mut());
         }
         self.0.borrow_mut().gradient_evals += 1;
         Ok(g)
@@ -209,7 +215,7 @@ fn callback(x: &[f64], g: Option<&mut [f64]>, obj: &mut Objective) -> f64 {
     obj.evaluate(x, g)
 }
 
-impl Objective {
+impl<V> Objective<V> {
     fn evaluate(&self, x: &[f64], g: Option<&mut [f64]>) -> f64 {
         let f = if self.1 { quadratic(x) } else { rosenbrock(x) };
         let mut log = self.0.borrow_mut();
@@ -270,14 +276,51 @@ fn manual(
 }
 
 pub fn run(library: Library) -> Run {
-    run_case(library, 2, false)
+    run_case(library, Backend::Vec, 2, false)
 }
 
 pub fn run_constrained(library: Library, n: usize) -> Run {
-    run_case(library, n, true)
+    run_constrained_on_backend(library, Backend::Vec, n)
 }
 
-fn run_case(library: Library, n: usize, constrained: bool) -> Run {
+pub fn run_constrained_on_backend(
+    library: Library,
+    backend: Backend,
+    n: usize,
+) -> Run {
+    run_case(library, backend, n, true)
+}
+
+fn basin_solve<V>(
+    obj: Objective,
+    start: Vec<f64>,
+) -> (Vec<f64>, f64, u64, TerminationCode)
+where
+    V: BenchVector + DenseMatrixFromFn + VectorIndex + VectorLen,
+    V::Matrix: MatrixIndex,
+{
+    let result = Executor::new(
+        Objective::<V>(obj.0, obj.1, PhantomData),
+        Slsqp::new().with_absolute_accuracy_tolerance(ACCURACY),
+        SelectedFirstOrderState::new(V::from_values(start)),
+    )
+    .max_iter(BUDGET as u64)
+    .run()
+    .unwrap();
+    (
+        result.param().values().to_vec(),
+        result.current_record().unwrap().cost.unwrap(),
+        result.iter(),
+        result.report.code(),
+    )
+}
+
+fn run_case(
+    library: Library,
+    backend: Backend,
+    n: usize,
+    constrained: bool,
+) -> Run {
     let start = if constrained {
         (0..n).map(|i| 0.3 + 0.4 * i as f64 / n as f64).collect()
     } else {
@@ -297,27 +340,28 @@ fn run_case(library: Library, n: usize, constrained: bool) -> Run {
         constraint_evals: 0,
         trials: Vec::new(),
     }));
-    let obj = Objective(Rc::clone(&log), constrained);
+    let obj = Objective(Rc::clone(&log), constrained, PhantomData);
     let mut iterations = None;
     let (x, cost, status, converged) = match library {
         Library::Basin | Library::BasinManual => {
-            let (state, reason) = if matches!(library, Library::BasinManual) {
-                manual(obj, start.clone())
-            } else {
-                let result = Executor::new(
-                    obj,
-                    Slsqp::new().with_absolute_accuracy_tolerance(ACCURACY),
-                    SelectedFirstOrderState::new(start.clone()),
+            let (point, cost, iter, reason) = if matches!(
+                library,
+                Library::BasinManual
+            ) {
+                let (state, reason) = manual(obj, start);
+                (
+                    state.param().clone(),
+                    state.current_record().unwrap().cost.unwrap(),
+                    state.iter(),
+                    reason,
                 )
-                .max_iter(BUDGET as u64)
-                .run()
-                .unwrap();
-                (result.state, result.report.code())
+            } else {
+                with_basin_backend!(backend, V => basin_solve::<V>(obj, start))
             };
-            iterations = Some(state.iter());
+            iterations = Some(iter);
             (
-                state.param().clone(),
-                state.current_record().unwrap().cost.unwrap(),
+                point,
+                cost,
                 format!("{reason:?}"),
                 reason == TerminationCode::SolverConverged,
             )

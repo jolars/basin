@@ -30,6 +30,7 @@
 //! comparisons to confirm the solvers reach the same optimum in
 //! comparable work before the timings are trusted.
 
+pub mod backend;
 pub mod bfgs;
 pub mod bounded_fit;
 pub mod cmaes;
@@ -59,23 +60,30 @@ use levenberg_marquardt::LeastSquaresProblem;
 use nalgebra::storage::Owned;
 use nalgebra::{DMatrix, DVector, Dyn};
 
+use crate::backend::BenchVector;
+
 /// argmin-side adapter wrapping a pair of basin raw functions (a cost
 /// `fn(&[f64]) -> f64` and a gradient `fn(&[f64], &mut [f64])`) into
-/// argmin's [`CostFunction`] + [`Gradient`] on the `Vec<f64>` backend.
+/// argmin's [`CostFunction`] and [`Gradient`] traits.
 /// One type covers every problem in basin's corpus, so the argmin side
 /// computes exactly the same math basin does.
-pub struct ArgminProblem {
+pub struct ArgminProblem<V = Vec<f64>> {
     cost: fn(&[f64]) -> f64,
     grad: fn(&[f64], &mut [f64]),
+    vector: PhantomData<V>,
 }
 
-impl ArgminProblem {
+impl<V> ArgminProblem<V> {
     pub fn new(cost: fn(&[f64]) -> f64, grad: fn(&[f64], &mut [f64])) -> Self {
-        Self { cost, grad }
+        Self {
+            cost,
+            grad,
+            vector: PhantomData,
+        }
     }
 }
 
-impl basin::Constraints for ArgminProblem {
+impl<V> basin::Constraints for ArgminProblem<V> {
     type Set = basin::NoConstraints;
     fn constraints(
         &self,
@@ -83,20 +91,21 @@ impl basin::Constraints for ArgminProblem {
         basin::ConstraintSet::new()
     }
 }
-impl CostFunction for ArgminProblem {
-    type Param = Vec<f64>;
+impl<V: BenchVector> CostFunction for ArgminProblem<V> {
+    type Param = V;
     type Output = f64;
-    fn cost(&self, p: &Vec<f64>) -> Result<f64, Error> {
-        Ok((self.cost)(p))
+    fn cost(&self, p: &V) -> Result<f64, Error> {
+        Ok((self.cost)(p.values()))
     }
 }
 
-impl Gradient for ArgminProblem {
-    type Param = Vec<f64>;
-    type Gradient = Vec<f64>;
-    fn gradient(&self, p: &Vec<f64>) -> Result<Vec<f64>, Error> {
-        let mut g = vec![0.0; p.len()];
-        (self.grad)(p, &mut g);
+impl<V: BenchVector> Gradient for ArgminProblem<V> {
+    type Param = V;
+    type Gradient = V;
+    fn gradient(&self, p: &V) -> Result<V, Error> {
+        let p = p.values();
+        let mut g = V::zeros(p.len());
+        (self.grad)(p, g.values_mut());
         Ok(g)
     }
 }
