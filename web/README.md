@@ -153,21 +153,27 @@ are Rastrigin on `[-5.12, 5.12]^5` and Rosenbrock on `[-5, 5]^10`. Seeds
 0 through 31 generate paired uniform populations of 40 candidates. Seeds
 32 through 63 drive the solvers' respective random streams.
 
+Basin sorts the population and repairs donor coordinates before crossover.
+Optibo keeps population order and repairs trial coordinates after crossover
+in normalized coordinates.
+
 The 40,000-call budget includes the initial population. Both optibo
 dispersion tolerances are zero, so it can still stop when all population
-costs are identical. The trace retains every run's actual call count, stop
-reason, and first call reaching an objective gap of `1e-2`. The curves
-carry each finished run's final gap forward and show the median across all
-seeds at each sampled budget.
+costs are identical. The results retain every run's actual call count, stop
+reason, and first call reaching an objective gap of `1e-2`.
 
 The harness checks that both implementations evaluate the same initial
 population and that all evaluations are finite and feasible. It checks each
-returned point against the lowest observed objective. After one traced solve
-per seed, it times five untraced solves in alternating library order and
-checks that they reproduce the traced result. Timing includes solver
-construction, copying the supplied population, and solving. Published times
-take the median across seed pairs where both solvers use the full budget,
-using the median of the five repetitions for each seed.
+returned point against the lowest observed objective. For each seed, it
+times five solves in alternating library order and records the best objective
+and elapsed time after initialization and each generation. Timing includes
+solver construction and copying the supplied population. The harness
+checks the timed runs against the independently verified objective trace.
+
+The plot uses the median timestamp of the five repetitions at each
+generation. At each plotted time after all runs have initialized, it shows
+the median of the latest best gaps across the 32 seeds and carries each
+finished run's final gap forward.
 
 Choose an available CPU in place of 7 for the timed run.
 

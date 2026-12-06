@@ -129,20 +129,11 @@ not enforce additional linear or nonlinear constraints.
 ## Benchmarks
 
 Basin and [optibo 0.2.0](https://crates.io/crates/optibo/0.2.0) run
-`DE/rand/1/bin` on 5-variable Rastrigin and 10-variable Rosenbrock. Both use
-serial double-precision evaluation, 40 candidates, `F = 0.8`, and `CR = 0.9`.
-Each of the 32 seed pairs starts from the same population and gets up to
-40,000 objective evaluations, including initialization.
-
-Basin sorts the population and repairs donor coordinates before crossover.
-Optibo keeps population order and repairs trial coordinates after crossover
-in normalized coordinates. The two libraries use different random number
-generators.
+`DE/rand/1/bin` with the same initial populations across 32 paired seeds.
+The plots show the median best objective gap over time and carry each
+finished run's final gap forward.
 
 <DifferentialEvolutionFigure />
-
-Optibo stopped early on 30 of the 32 Rastrigin runs when the population costs
-became identical. The curves carry each finished run's final gap forward.
 
 [Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#differential-evolution)
 

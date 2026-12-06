@@ -1,7 +1,6 @@
 //! Compare serial differential evolution at a common objective budget.
 
 use std::convert::Infallible;
-use std::hint::black_box;
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -10,9 +9,12 @@ use std::{fs, io};
 use basin::problems::{rastrigin, rosenbrock};
 use basin::{
     BoxBounds, ConstraintDescription, ConstraintSet, Constraints, CostFunction,
-    De, DeCrossover, DeMutation, EvaluationKind, Executor, PopulationProgress,
+    De, DeCrossover, DeMutation, EvaluationKind, Executor, ObservationEvent,
+    ObserverMode, PopulationProgress, State,
 };
-use optibo::de::{Config, Initialization, Mutation, Strategy, minimize};
+use optibo::de::{
+    Config, Control, Initialization, Mutation, Strategy, minimize_with_callback,
+};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::Serialize;
 
@@ -20,6 +22,7 @@ const POPULATION_SIZE: usize = 40;
 const BUDGET: usize = 40_000;
 const SEEDS: u64 = 32;
 const REPETITIONS: usize = 5;
+const PLOT_INTERVALS: u128 = 125;
 const MUTATION: f64 = 0.8;
 const CROSSOVER: f64 = 0.9;
 const TARGET_GAP: f64 = 1e-2;
@@ -113,6 +116,7 @@ impl Library {
         population: &[Vec<f64>],
         seed: u64,
         cost: impl Fn(&[f64]) -> f64 + Sync,
+        mut publish: impl FnMut(f64),
     ) -> Outcome {
         match self {
             Self::Basin => {
@@ -131,6 +135,20 @@ impl Library {
                     PopulationProgress::from_population(population.to_vec()),
                 )
                 .max_evaluations(EvaluationKind::Cost, BUDGET as u64)
+                .into_scoped()
+                .observe_solver(
+                    |state, _, event| {
+                        if matches!(
+                            event,
+                            ObservationEvent::Init | ObservationEvent::Iter
+                        ) {
+                            publish(
+                                state.current_record().unwrap().cost.unwrap(),
+                            );
+                        }
+                    },
+                    ObserverMode::Always,
+                )
                 .run()
                 .unwrap();
                 let best = result.selected_record().expect("Basin incumbent");
@@ -142,7 +160,7 @@ impl Library {
                 }
             }
             Self::Optibo => {
-                let result = minimize(
+                let result = minimize_with_callback(
                     &vec![(-case.bound, case.bound); case.dimension],
                     &Config {
                         strategy: Strategy::Rand1Bin,
@@ -159,6 +177,10 @@ impl Library {
                         parallel: false,
                     },
                     cost,
+                    |progress| {
+                        publish(progress.fun);
+                        Control::Continue
+                    },
                 )
                 .unwrap();
                 Outcome {
@@ -179,7 +201,6 @@ struct Trial {
     stop: String,
     calls_to_target: Option<usize>,
     final_gap: f64,
-    median_solve_ns: u128,
 }
 
 fn traced_solve(
@@ -189,17 +210,23 @@ fn traced_solve(
     seed: u64,
 ) -> (Outcome, Vec<f64>) {
     let costs = Mutex::new(Vec::with_capacity(BUDGET));
-    let outcome = library.solve(case, population, seed + SEEDS, |point| {
-        case.check_point(point);
-        let cost = (case.cost)(point);
-        assert!(cost.is_finite());
-        let mut costs = costs.lock().unwrap();
-        if let Some(initial) = population.get(costs.len()) {
-            assert_eq!(point, initial);
-        }
-        costs.push(cost);
-        cost
-    });
+    let outcome = library.solve(
+        case,
+        population,
+        seed + SEEDS,
+        |point| {
+            case.check_point(point);
+            let cost = (case.cost)(point);
+            assert!(cost.is_finite());
+            let mut costs = costs.lock().unwrap();
+            if let Some(initial) = population.get(costs.len()) {
+                assert_eq!(point, initial);
+            }
+            costs.push(cost);
+            cost
+        },
+        |_| {},
+    );
     let costs = costs.into_inner().unwrap();
     assert_eq!(outcome.calls, costs.len());
     assert!((POPULATION_SIZE..=BUDGET).contains(&outcome.calls));
@@ -227,11 +254,10 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 #[derive(Serialize)]
 struct Series {
     library: Library,
-    points: Vec<(usize, f64)>,
+    points: Vec<(u128, f64)>,
     target_hits: usize,
     median_calls_to_target: Option<f64>,
     median_final_gap: f64,
-    median_full_budget_ns: Option<f64>,
     trials: Vec<Trial>,
 }
 
@@ -240,15 +266,11 @@ struct Comparison {
     name: &'static str,
     dimension: usize,
     bound: f64,
-    full_budget_pairs: usize,
     results: [Series; 2],
 }
 
 fn compare(case: &Case) -> Comparison {
     let libraries = [Library::Basin, Library::Optibo];
-    let sample_calls: Vec<_> = std::iter::once(POPULATION_SIZE)
-        .chain((400..=BUDGET).step_by(400))
-        .collect();
     let mut trials = [Vec::new(), Vec::new()];
     let mut runs = [Vec::new(), Vec::new()];
     for seed in 0..SEEDS {
@@ -259,23 +281,39 @@ fn compare(case: &Case) -> Comparison {
             traced[0].1[..POPULATION_SIZE],
             traced[1].1[..POPULATION_SIZE]
         );
-        let mut times = [[0; REPETITIONS]; 2];
+        let expected = traced.each_ref().map(|(_, costs)| {
+            costs
+                .chunks_exact(POPULATION_SIZE)
+                .scan(f64::INFINITY, |best, batch| {
+                    *best = batch.iter().copied().fold(*best, f64::min);
+                    Some(*best)
+                })
+                .collect::<Vec<_>>()
+        });
+        let mut timings = [Vec::new(), Vec::new()];
         for repetition in 0..REPETITIONS {
             let first = (seed as usize + repetition) % 2;
             for index in [first, 1 - first] {
+                let mut points = Vec::with_capacity(expected[index].len());
                 let start = Instant::now();
-                let outcome = black_box(libraries[index].solve(
+                let outcome = libraries[index].solve(
                     case,
                     &population,
                     seed + SEEDS,
                     case.cost,
-                ));
-                times[index][repetition] = start.elapsed().as_nanos();
+                    |gap| points.push((start.elapsed().as_nanos(), gap)),
+                );
                 assert_eq!(outcome, traced[index].0);
+                assert!(
+                    points
+                        .iter()
+                        .map(|&(_, gap)| gap)
+                        .eq(expected[index].iter().copied())
+                );
+                timings[index].push(points);
             }
         }
         for (index, (outcome, costs)) in traced.into_iter().enumerate() {
-            times[index].sort_unstable();
             trials[index].push(Trial {
                 seed,
                 calls: outcome.calls,
@@ -285,40 +323,48 @@ fn compare(case: &Case) -> Comparison {
                     .position(|&cost| cost <= TARGET_GAP)
                     .map(|i| i + 1),
                 final_gap: outcome.cost,
-                median_solve_ns: times[index][REPETITIONS / 2],
             });
-            let best: Vec<_> = costs
-                .into_iter()
-                .scan(f64::INFINITY, |best, cost| {
-                    *best = best.min(cost);
-                    Some(*best)
-                })
-                .collect();
             runs[index].push(
-                sample_calls
+                expected[index]
                     .iter()
-                    .map(|&calls| best[calls.min(best.len()) - 1])
+                    .enumerate()
+                    .map(|(i, &gap)| {
+                        let mut times =
+                            std::array::from_fn::<_, REPETITIONS, _>(|r| {
+                                timings[index][r][i].0
+                            });
+                        times.sort_unstable();
+                        (times[REPETITIONS / 2], gap)
+                    })
                     .collect::<Vec<_>>(),
             );
         }
     }
-    let full_budget_pairs: Vec<_> = (0..SEEDS as usize)
-        .filter(|&i| trials.iter().all(|rows| rows[i].calls == BUDGET))
-        .collect();
+    // Sample both libraries only after every seed has an initialized incumbent.
+    let all_runs = runs.iter().flatten();
+    let start = all_runs.clone().map(|run| run[0].0).max().unwrap();
+    let end = all_runs.map(|run| run.last().unwrap().0).max().unwrap();
     let results = std::array::from_fn(|index| {
         let trials = std::mem::take(&mut trials[index]);
         let hits: Vec<_> = trials
             .iter()
             .filter_map(|trial| trial.calls_to_target.map(|calls| calls as f64))
             .collect();
-        let points = sample_calls
-            .iter()
-            .enumerate()
-            .map(|(i, &calls)| {
-                let gap =
-                    median(runs[index].iter().map(|run| run[i]).collect())
-                        .unwrap();
-                (calls, gap)
+        let points = (0..=PLOT_INTERVALS)
+            .map(|i| {
+                let elapsed = start + (end - start) * i / PLOT_INTERVALS;
+                let gap = median(
+                    runs[index]
+                        .iter()
+                        .map(|run| {
+                            let seen = run
+                                .partition_point(|&(time, _)| time <= elapsed);
+                            run[seen - 1].1
+                        })
+                        .collect(),
+                )
+                .unwrap();
+                (elapsed, gap)
             })
             .collect();
         Series {
@@ -330,12 +376,6 @@ fn compare(case: &Case) -> Comparison {
                 trials.iter().map(|trial| trial.final_gap).collect(),
             )
             .unwrap(),
-            median_full_budget_ns: median(
-                full_budget_pairs
-                    .iter()
-                    .map(|&i| trials[i].median_solve_ns as f64)
-                    .collect(),
-            ),
             trials,
         }
     });
@@ -343,7 +383,6 @@ fn compare(case: &Case) -> Comparison {
         name: case.name,
         dimension: case.dimension,
         bound: case.bound,
-        full_budget_pairs: full_budget_pairs.len(),
         results,
     }
 }
