@@ -21,3 +21,7 @@ Browse other problem families and backend comparisons in the [benchmark index](.
 ## Trust-region Steihaug
 
 [Two- and 32-variable Rosenbrock against argmin](../../solvers/trust-region/trust-region-newton/#steihaug-against-argmin)
+
+## Trust-region dogleg
+
+[Two- and 32-variable Rosenbrock against argmin](../../solvers/trust-region/trust-region-newton/#dogleg-against-argmin)

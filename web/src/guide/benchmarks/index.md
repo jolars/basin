@@ -9,6 +9,7 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 - [BFGS](../solvers/quasi-newton/bfgs/#benchmarks)
 - [L-BFGS](../solvers/quasi-newton/l-bfgs/#benchmarks)
 - [Trust-region Steihaug](../solvers/trust-region/trust-region-newton/#steihaug-against-argmin)
+- [Trust-region dogleg](../solvers/trust-region/trust-region-newton/#dogleg-against-argmin)
 
 ## Constrained optimization
 

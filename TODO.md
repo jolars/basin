@@ -239,7 +239,9 @@ compatibility and numerical behavior still need verification.
   - [x] **Compare trust-region Steihaug against argmin.** The
     [benchmark](web/src/guide/solvers/trust-region/trust-region-newton/index.md#steihaug-against-argmin)
     uses a common objective target on two- and 32-variable Rosenbrock.
-  - [ ] **Compare trust-region dogleg against argmin.**
+  - [x] **Compare trust-region dogleg against argmin.** The
+    [benchmark](web/src/guide/solvers/trust-region/trust-region-newton/index.md#dogleg-against-argmin)
+    uses a common objective target on two- and 32-variable Rosenbrock.
   - [x] **Compare particle swarm against argmin.** Use paired starting swarms
     and matched boundary handling on shifted Ackley and a rotated ellipsoid.
   - [x] **Compare Gauss-Newton against argmin.** Use a common RSS target on

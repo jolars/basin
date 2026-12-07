@@ -182,6 +182,46 @@ taskset -c 7 target/release/verify_steihaug
 taskset -c 7 target/release/verify_steihaug --matched-cg
 ```
 
+### Dogleg against argmin
+
+Basin and argmin 0.11.0 solve Rosenbrock with analytic gradients and exact
+Hessians in `f64` using nalgebra 0.34.2. The two-variable run starts at
+`[-1.2, 1]`, and the 32-variable run starts at zero. Both start with radius 1,
+cap it at 100, and accept a reduction ratio above 0.125. The executors use
+an objective target of $10^{-10}$ and a limit of 1,000 outer iterations.
+Basin's early gradient stop is disabled.
+
+Basin solves the Newton system by Cholesky and falls back to a Cauchy step if
+factorization fails. Argmin computes the Newton step with an explicit Hessian
+inverse. Basin retries rejected trials within an outer iteration and forms the
+Hessian when the next step needs it. Argmin starts a new outer iteration after
+each trial and evaluates the Hessian at every accepted point.
+[Argmin's dogleg source](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/dogleg.rs.html)
+and [trust-region driver](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/trustregion_method.rs.html)
+
+| Variables | Solver | Objective calls | Gradient calls | Hessian calls | Final objective | Median time (25th–75th percentile) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | Basin | 25 | 22 | 21 | 6.57e-14 | 2.97 µs (2.94–2.99 µs) |
+| 2 | argmin | 25 | 22 | 22 | 8.07e-16 | 10.80 µs (10.77–10.82 µs) |
+| 32 | Basin | 78 | 65 | 64 | 3.94e-11 | 222.19 µs (221.92–223.03 µs) |
+| 32 | argmin | 82 | 63 | 63 | 1.47e-12 | 1243.65 µs (1243.07–1244.69 µs) |
+
+All four runs reach the target and return parameters within $10^{-4}$ of 1
+in every coordinate. The verifier checks the objective at each returned point
+outside the timed runs. Timing includes executor setup, callbacks, and teardown.
+After warm-up, the benchmark runs 25 paired batches of 128 fresh solves per
+solver in alternating order. It uses Rust 1.89.0 and the workspace release
+profile on one logical CPU of an AMD Ryzen 7 8700G.
+
+From the repository root in the development shell, choose an available CPU in
+place of `7` for the timed run.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_dogleg_argmin
+target/release/verify_dogleg_argmin --verify-only
+taskset -c 7 target/release/verify_dogleg_argmin
+```
+
 ### Powell dogleg
 
 The Powell dogleg comparison uses the first published start for BoxBOD, one of
