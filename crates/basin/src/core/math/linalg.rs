@@ -213,6 +213,19 @@ pub trait RegularizedQrSolve<V, F: super::Scalar = f64> {
         diagonal: &V,
         rank_tolerance: Option<F>,
     ) -> Result<V, QrSolveError>;
+
+    /// Solve with the same contract as [`solve_regularized`](Self::solve_regularized),
+    /// allowing the factorization to reuse temporary storage across calls.
+    /// Fixed-size array and nalgebra factorizations retain damping scratch.
+    /// The default delegates to `solve_regularized`.
+    fn solve_regularized_reusing(
+        &mut self,
+        mu: F,
+        diagonal: &V,
+        rank_tolerance: Option<F>,
+    ) -> Result<V, QrSolveError> {
+        self.solve_regularized(mu, diagonal, rank_tolerance)
+    }
 }
 
 /// Failure of a pivoted-QR factorization or regularized solve.

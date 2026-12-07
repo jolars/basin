@@ -19,11 +19,12 @@ fn qr<const R: usize, const N: usize>(run: &Run) {
     let b: [f64; R] = from_fn(|i| a[i].iter().zip(x).map(|(a, x)| a * x).sum());
     let na = SMatrix::<f64, R, N>::from_fn(|i, j| a[i][j]);
     let nb = SVector::from(b);
-    let array_qr = a.factorize_pivoted_qr(&b).unwrap();
-    let nalgebra_qr = na.factorize_pivoted_qr(&nb).unwrap();
+    let mut array_qr = a.factorize_pivoted_qr(&b).unwrap();
+    let mut nalgebra_qr = na.factorize_pivoted_qr(&nb).unwrap();
     let diagonal = [1.0; N];
     let nd = SVector::from(diagonal);
-    for mu in [0.0, 0.25] {
+    let dampings = [0.0625, 0.25, 1.0, 4.0];
+    for mu in std::iter::once(0.0).chain(dampings) {
         let solution = array_qr.solve_regularized(mu, &diagonal, None).unwrap();
         let other = nalgebra_qr.solve_regularized(mu, &nd, None).unwrap();
         assert_eq!(&solution, other.as_slice());
@@ -73,6 +74,43 @@ fn qr<const R: usize, const N: usize>(run: &Run) {
             );
         });
     }
+
+    // Prime the reusable buffers outside the timed batches and verify that
+    // changing damping does not change the result relative to a fresh solve.
+    for mu in dampings {
+        let expected = array_qr.solve_regularized(mu, &diagonal, None).unwrap();
+        assert_eq!(
+            array_qr
+                .solve_regularized_reusing(mu, &diagonal, None)
+                .unwrap(),
+            expected,
+        );
+        assert_eq!(
+            nalgebra_qr
+                .solve_regularized_reusing(mu, &nd, None)
+                .unwrap()
+                .as_slice(),
+            &expected,
+        );
+    }
+    run.kernel(&format!("qr/{R}x{N}/array/retries"), || {
+        for mu in black_box(dampings) {
+            black_box(
+                array_qr
+                    .solve_regularized_reusing(mu, &diagonal, None)
+                    .unwrap(),
+            );
+        }
+    });
+    run.kernel(&format!("qr/{R}x{N}/nalgebra/retries"), || {
+        for mu in black_box(dampings) {
+            black_box(
+                nalgebra_qr
+                    .solve_regularized_reusing(mu, &nd, None)
+                    .unwrap(),
+            );
+        }
+    });
 }
 
 pub(super) fn cosine_basis<const N: usize>() -> [[f64; N]; N] {

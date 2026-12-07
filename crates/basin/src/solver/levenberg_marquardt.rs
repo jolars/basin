@@ -902,7 +902,7 @@ impl<V, J, F: Scalar, R, C> LevenbergMarquardt<V, J, F, R, C> {
                 model
             }
         };
-        let a = match a {
+        let mut a = match a {
             Ok(a) => a,
             Err(error) => {
                 if let Some(trace) = &mut self.trace {
@@ -1094,7 +1094,8 @@ impl<V, J, F: Scalar, R, C> LevenbergMarquardt<V, J, F, R, C> {
                 gradient_norm,
                 |mu| {
                     model_solves += 1;
-                    let result = Model::solve(&a, &g, &d, mu, rank_tolerance);
+                    let result =
+                        Model::solve(&mut a, &g, &d, mu, rank_tolerance);
                     if let Some(trace) = &mut self.trace {
                         if let Some(index) = last_solve {
                             trace.observations[index].damping_after = Some(mu);
@@ -1127,7 +1128,7 @@ impl<V, J, F: Scalar, R, C> LevenbergMarquardt<V, J, F, R, C> {
             let mut attempts = 0;
             loop {
                 model_solves += 1;
-                let result = Model::solve(&a, &g, &d, mu, rank_tolerance);
+                let result = Model::solve(&mut a, &g, &d, mu, rank_tolerance);
                 if let Some(trace) = &mut self.trace {
                     let mut row = LeastSquaresObservation::model(
                         state.current_record().unwrap().cost.unwrap(),
@@ -1581,7 +1582,7 @@ trait LinearModel<M, V, F: Scalar, R> {
     fn diagonal(cache: &Self::Cache) -> V;
     // Only rank loss can be repaired by increasing damping on the QR route.
     fn solve(
-        cache: &Self::Cache,
+        cache: &mut Self::Cache,
         g: &V,
         d: &V,
         mu: F,
@@ -1604,7 +1605,7 @@ where
         cache.diagonal()
     }
     fn solve(
-        cache: &G,
+        cache: &mut G,
         g: &V,
         d: &V,
         mu: F,
@@ -1636,19 +1637,21 @@ where
         cache.column_norms_squared()
     }
     fn solve(
-        cache: &Self::Cache,
+        cache: &mut Self::Cache,
         _: &V,
         d: &V,
         mu: F,
         tolerance: Option<F>,
     ) -> Result<V, ModelSolveError> {
-        cache.solve_regularized(mu, d, tolerance).map_err(|e| {
-            if e == QrSolveError::RankDeficient {
-                ModelSolveError::Retry
-            } else {
-                ModelSolveError::Failed
-            }
-        })
+        cache
+            .solve_regularized_reusing(mu, d, tolerance)
+            .map_err(|e| {
+                if e == QrSolveError::RankDeficient {
+                    ModelSolveError::Retry
+                } else {
+                    ModelSolveError::Failed
+                }
+            })
     }
 }
 
@@ -1676,6 +1679,8 @@ where
 /// reusing the factorization, until the attempt limit yields `SolverFailed`.
 /// Trust-region damping uses rank loss to bound the parameter search, retaining
 /// a feasible regularized step if available and otherwise yielding `SolverFailed`.
+/// Fixed-size array and nalgebra factorizations reuse damping scratch across
+/// attempts with the same model.
 /// Non-finite factorization or solve arithmetic yields `SolverFailed`
 /// immediately. Problem callback errors propagate unchanged. No truncated
 /// solution or normal-equation fallback is used.

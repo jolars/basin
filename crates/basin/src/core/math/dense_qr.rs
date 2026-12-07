@@ -72,6 +72,31 @@ impl<F: Scalar> QrFactorization<F> {
         diagonal: &[F],
         rank_tolerance: Option<F>,
     ) -> Result<Vec<F>, QrSolveError> {
+        self.solve_with(mu, diagonal, rank_tolerance, &mut Vec::new(), || {
+            vec![F::zero(); self.norms.len()]
+        })
+    }
+
+    pub(super) fn solve_fixed<const N: usize>(
+        &self,
+        mu: F,
+        diagonal: &[F],
+        rank_tolerance: Option<F>,
+        scratch: &mut Vec<F>,
+    ) -> Result<[F; N], QrSolveError> {
+        self.solve_with(mu, diagonal, rank_tolerance, scratch, || {
+            [F::zero(); N]
+        })
+    }
+
+    fn solve_with<V: AsMut<[F]>>(
+        &self,
+        mu: F,
+        diagonal: &[F],
+        rank_tolerance: Option<F>,
+        scratch: &mut Vec<F>,
+        output: impl FnOnce() -> V,
+    ) -> Result<V, QrSolveError> {
         let n = self.norms.len();
         assert_eq!(diagonal.len(), n, "QR damping diagonal length mismatch");
         let tolerance = rank_tolerance.unwrap_or_else(|| {
@@ -91,12 +116,17 @@ impl<F: Scalar> QrFactorization<F> {
             return Err(QrSolveError::InvalidRegularization);
         }
         if mu == F::zero() {
-            return self.solve_undamped(tolerance);
+            return self.solve_undamped(tolerance, output);
         }
-        let mut r = self.r.clone();
-        let mut rhs = self.qtb.clone();
-        let mut scales = vec![F::zero(); n];
-        let mut damping = vec![F::zero(); n];
+        scratch.resize(self.r.len() + 4 * n, F::zero());
+        let (r, vectors) = scratch.split_at_mut(self.r.len());
+        let (rhs, vectors) = vectors.split_at_mut(n);
+        let (scales, vectors) = vectors.split_at_mut(n);
+        let (damping, row) = vectors.split_at_mut(n);
+        // Every attempt starts from the retained factor, including retries
+        // after a failure that partially updated scratch.
+        r.copy_from_slice(&self.r);
+        rhs.copy_from_slice(&self.qtb);
         for j in 0..n {
             let original = self.permutation[j];
             let reg = mu.sqrt() * diagonal[original].sqrt();
@@ -115,7 +145,6 @@ impl<F: Scalar> QrFactorization<F> {
         }
         // Equilibration changes variables, not the regularization objective.
         // Eliminating one diagonal row at a time avoids an (m+n)-row refactor.
-        let mut row = vec![F::zero(); n];
         for j in 0..n {
             row.fill(F::zero());
             row[j] = damping[j];
@@ -138,13 +167,14 @@ impl<F: Scalar> QrFactorization<F> {
                 }
             }
         }
-        if r.iter().chain(&rhs).any(|x| !x.is_finite()) {
+        if r.iter().chain(rhs.iter()).any(|x| !x.is_finite()) {
             return Err(QrSolveError::NonFinite);
         }
         if (0..n).any(|j| r[j * n + j].abs() <= tolerance) {
             return Err(QrSolveError::RankDeficient);
         }
-        let mut x = vec![F::zero(); n];
+        let mut solution = output();
+        let x = solution.as_mut();
         for j in (0..n).rev() {
             let mut value = rhs[j];
             for k in j + 1..n {
@@ -156,10 +186,14 @@ impl<F: Scalar> QrFactorization<F> {
         if x.iter().any(|x| !x.is_finite()) {
             return Err(QrSolveError::NonFinite);
         }
-        Ok(x)
+        Ok(solution)
     }
 
-    fn solve_undamped(&self, tolerance: F) -> Result<Vec<F>, QrSolveError> {
+    fn solve_undamped<V: AsMut<[F]>>(
+        &self,
+        tolerance: F,
+        output: impl FnOnce() -> V,
+    ) -> Result<V, QrSolveError> {
         let n = self.norms.len();
         if self.norms.contains(&F::zero())
             || (0..n).any(|j| {
@@ -171,7 +205,8 @@ impl<F: Scalar> QrFactorization<F> {
         }
         // The undamped factor already is triangular. Apply the same column
         // scaling during substitution without copying or rotating the factor.
-        let mut x = vec![F::zero(); n];
+        let mut solution = output();
+        let x = solution.as_mut();
         for j in (0..n).rev() {
             let original = self.permutation[j];
             let mut value = self.qtb[j];
@@ -188,7 +223,7 @@ impl<F: Scalar> QrFactorization<F> {
         if x.iter().any(|x| !x.is_finite()) {
             return Err(QrSolveError::NonFinite);
         }
-        Ok(x)
+        Ok(solution)
     }
 }
 
@@ -404,5 +439,44 @@ mod tests {
     #[test]
     fn f64_undamped_solve_preserves_scaling_rank_and_validation() {
         check_undamped_solve::<f64>();
+    }
+
+    fn check_damped_retries<F: Scalar>() {
+        let num = |x| F::from_f64(x).unwrap();
+        let qr = factorize(
+            3,
+            2,
+            [1., 0., 2., 0., 3., 0.].map(num).to_vec(),
+            &[2., 4., 6.].map(num),
+        )
+        .unwrap();
+        let mut scratch = Vec::new();
+        let diagonal = [num(2.), F::one()];
+        for mu in [0.125, 1., 4.].map(num) {
+            // The first column is scaled before discovering that the second
+            // is undamped and zero. The retry must start from the original R.
+            assert_eq!(
+                qr.solve_fixed::<2>(
+                    mu,
+                    &[num(2.), F::zero()],
+                    None,
+                    &mut scratch
+                ),
+                Err(QrSolveError::RankDeficient)
+            );
+            let x = qr
+                .solve_fixed::<2>(mu, &diagonal, None, &mut scratch)
+                .unwrap();
+            assert_eq!(x.as_slice(), qr.solve(mu, &diagonal, None).unwrap());
+            let expected = num(28.) / (num(14.) + num(2.) * mu);
+            assert!((x[0] - expected).abs() <= num(16.) * F::epsilon());
+            assert_eq!(x[1], F::zero());
+        }
+    }
+
+    #[test]
+    fn damped_retries_reset_partial_scratch() {
+        check_damped_retries::<f32>();
+        check_damped_retries::<f64>();
     }
 }

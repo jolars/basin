@@ -282,9 +282,31 @@ impl<F: Scalar, D: Dim, S: Storage<F, D, Const<C>>, const C: usize>
 }
 
 /// Pivoted QR with a compile-time solution dimension.
-pub struct FixedQrFactorization<F: Scalar, const N: usize>(
-    super::QrFactorization<F>,
-);
+pub struct FixedQrFactorization<F: Scalar, const N: usize> {
+    factor: super::QrFactorization<F>,
+    scratch: Vec<F>,
+}
+
+fn factorize_fixed_qr<
+    F: Scalar,
+    R: Dim,
+    const C: usize,
+    S: Storage<F, R, Const<C>>,
+>(
+    matrix: &Matrix<F, R, Const<C>, S>,
+    b: &[F],
+) -> Result<FixedQrFactorization<F, C>, super::QrSolveError> {
+    let rows = matrix.nrows();
+    let mut packed = Vec::with_capacity(rows * C);
+    for i in 0..rows {
+        packed.extend((0..C).map(|j| matrix[(i, j)]));
+    }
+    let factor = super::dense_qr::factorize(rows, C, packed, b)?;
+    Ok(FixedQrFactorization {
+        factor,
+        scratch: Vec::new(),
+    })
+}
 
 impl<F: Scalar, const R: usize, const C: usize>
     super::FactorizePivotedQr<SVector<F, C>, F, SVector<F, R>>
@@ -296,11 +318,7 @@ impl<F: Scalar, const R: usize, const C: usize>
         &self,
         b: &SVector<F, R>,
     ) -> Result<Self::Factorization, super::QrSolveError> {
-        let rows = (0..R)
-            .flat_map(|i| (0..C).map(move |j| self[(i, j)]))
-            .collect();
-        super::dense_qr::factorize(R, C, rows, b.as_slice())
-            .map(FixedQrFactorization)
+        factorize_fixed_qr(self, b.as_slice())
     }
 }
 
@@ -315,11 +333,7 @@ impl<F: Scalar, const R: usize, const C: usize>
         b: &SVector<F, R>,
     ) -> Result<Self::Factorization, super::QrSolveError> {
         assert_eq!(self.nrows(), R, "pivoted QR shape mismatch");
-        let rows = (0..R)
-            .flat_map(|i| (0..C).map(move |j| self[(i, j)]))
-            .collect();
-        super::dense_qr::factorize(R, C, rows, b.as_slice())
-            .map(FixedQrFactorization)
+        factorize_fixed_qr(self, b.as_slice())
     }
 }
 
@@ -333,11 +347,7 @@ impl<F: Scalar, const C: usize>
         &self,
         b: &DVector<F>,
     ) -> Result<Self::Factorization, super::QrSolveError> {
-        let rows = (0..self.nrows())
-            .flat_map(|i| (0..C).map(move |j| self[(i, j)]))
-            .collect();
-        super::dense_qr::factorize(self.nrows(), C, rows, b.as_slice())
-            .map(FixedQrFactorization)
+        factorize_fixed_qr(self, b.as_slice())
     }
 }
 
@@ -345,7 +355,7 @@ impl<F: Scalar, const N: usize> super::RegularizedQrSolve<SVector<F, N>, F>
     for FixedQrFactorization<F, N>
 {
     fn column_norms_squared(&self) -> SVector<F, N> {
-        SVector::from_column_slice(&self.0.norms_squared())
+        SVector::from_column_slice(&self.factor.norms_squared())
     }
 
     fn solve_regularized(
@@ -354,9 +364,20 @@ impl<F: Scalar, const N: usize> super::RegularizedQrSolve<SVector<F, N>, F>
         diagonal: &SVector<F, N>,
         tolerance: Option<F>,
     ) -> Result<SVector<F, N>, super::QrSolveError> {
-        self.0
-            .solve(mu, diagonal.as_slice(), tolerance)
-            .map(|x| SVector::from_column_slice(&x))
+        self.factor
+            .solve_fixed(mu, diagonal.as_slice(), tolerance, &mut Vec::new())
+            .map(SVector::from)
+    }
+
+    fn solve_regularized_reusing(
+        &mut self,
+        mu: F,
+        diagonal: &SVector<F, N>,
+        tolerance: Option<F>,
+    ) -> Result<SVector<F, N>, super::QrSolveError> {
+        self.factor
+            .solve_fixed(mu, diagonal.as_slice(), tolerance, &mut self.scratch)
+            .map(SVector::from)
     }
 }
 

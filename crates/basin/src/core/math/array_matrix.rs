@@ -164,9 +164,10 @@ impl<F: Scalar, const N: usize> LinearSolveSpd<[F; N]> for [[F; N]; N] {
 
 /// Retained pivoted QR factorization with a fixed solution dimension.
 #[derive(Clone, Debug)]
-pub struct ArrayQrFactorization<const N: usize, F: Scalar = f64>(
-    QrFactorization<F>,
-);
+pub struct ArrayQrFactorization<const N: usize, F: Scalar = f64> {
+    factor: QrFactorization<F>,
+    scratch: Vec<F>,
+}
 
 impl<F: Scalar, const R: usize, const C: usize>
     FactorizePivotedQr<[F; C], F, [F; R]> for [[F; C]; R]
@@ -177,8 +178,12 @@ impl<F: Scalar, const R: usize, const C: usize>
         &self,
         b: &[F; R],
     ) -> Result<Self::Factorization, QrSolveError> {
-        super::dense_qr::factorize(R, C, self.as_flattened().to_vec(), b)
-            .map(ArrayQrFactorization)
+        let factor =
+            super::dense_qr::factorize(R, C, self.as_flattened().to_vec(), b)?;
+        Ok(ArrayQrFactorization {
+            factor,
+            scratch: Vec::new(),
+        })
     }
 }
 
@@ -186,7 +191,7 @@ impl<F: Scalar, const N: usize> RegularizedQrSolve<[F; N], F>
     for ArrayQrFactorization<N, F>
 {
     fn column_norms_squared(&self) -> [F; N] {
-        self.0
+        self.factor
             .norms_squared()
             .try_into()
             .expect("fixed QR column count")
@@ -198,9 +203,18 @@ impl<F: Scalar, const N: usize> RegularizedQrSolve<[F; N], F>
         diagonal: &[F; N],
         tolerance: Option<F>,
     ) -> Result<[F; N], QrSolveError> {
-        self.0
-            .solve(mu, diagonal, tolerance)
-            .map(|x| x.try_into().expect("fixed QR solution dimension"))
+        self.factor
+            .solve_fixed(mu, diagonal, tolerance, &mut Vec::new())
+    }
+
+    fn solve_regularized_reusing(
+        &mut self,
+        mu: F,
+        diagonal: &[F; N],
+        tolerance: Option<F>,
+    ) -> Result<[F; N], QrSolveError> {
+        self.factor
+            .solve_fixed(mu, diagonal, tolerance, &mut self.scratch)
     }
 }
 

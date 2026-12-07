@@ -82,6 +82,46 @@ Givens row, and the solution. A factorization occurs per model and damping
 retries reuse it, so the frequency of retries determines how these costs
 accumulate in LM.
 
+### Fixed-size pivoted QR follow-up
+
+Nalgebra now reserves the full row-packing buffer before copying the
+Jacobian. Native arrays and fixed-size nalgebra factors keep one scratch
+buffer for positive damping and return the solution in inline storage.
+Levenberg–Marquardt uses the same buffer for repeated attempts with a model.
+Each damped solve copies the retained factor and transformed right-hand side
+back into scratch before it applies scaling and rotations.
+
+The baseline uses `8b42dda` with the retry benchmark and the default
+`RegularizedQrSolve::solve_regularized_reusing` method added. The default
+calls the ordinary solve. Build timing and allocation binaries as above
+with `--features nalgebra_v0_35,problems`, then run `--bench qr/` on CPU 6.
+There are eight timed sweeps per revision, alternating which build goes first,
+with 11 measured batches of 2,048 calls per sweep. Each retry sequence solves
+with damping `0.0625`, `0.25`, `1`, and `4` after warming the scratch outside
+the timer. The single damped solve measures a fresh scratch allocation.
+
+Times are median nanoseconds with interquartile ranges. Requests and bytes
+cover one factorization, one solve, or one four-solve sequence as labeled.
+
+| Shape, backend, phase | Before ns (IQR) | After ns (IQR) | Requests, bytes before | Requests, bytes after |
+| --- | ---: | ---: | ---: | ---: |
+| 5 × 2 nalgebra factor | 169 (167–170) | 116 (115–118) | 8, 368 | 6, 224 |
+| 16 × 8 nalgebra factor | 1,495 (1,492–1,501) | 1,378 (1,376–1,381) | 10, 2,880 | 6, 1,920 |
+| 5 × 2 nalgebra damped solve | 113 (113–115) | 107 (103–124) | 6, 112 | 1, 96 |
+| 16 × 8 nalgebra damped solve | 808 (805–814) | 788 (787–790) | 6, 832 | 1, 768 |
+| 5 × 2 nalgebra four retries | 443 (441–447) | 341 (339–459) | 24, 448 | 0, 0 |
+| 16 × 8 nalgebra four retries | 3,249 (3,242–3,262) | 3,126 (3,123–3,132) | 24, 3,328 | 0, 0 |
+| 5 × 2 array four retries | 450 (450–452) | 338 (336–383) | 24, 448 | 0, 0 |
+| 16 × 8 array four retries | 3,226 (3,220–3,238) | 3,118 (3,114–3,124) | 24, 3,328 | 0, 0 |
+
+Array factorization still makes six requests. Its median rises from 110 to
+116 ns at 5 × 2 and from 1,355 to 1,361 ns at 16 × 8. Undamped solves for
+both carriers now make zero requests. The 5 × 2 nalgebra retry times have
+overlapping interquartile ranges. On both shapes, the fixed backends
+produce identical solutions, and a scratch-backed solve exactly matches a
+fresh solve. The audit checks regularized stationarity to `1e-10` at every
+damping value, including zero.
+
 ## Symmetric eigen and CMA-ES
 
 Each kernel sees the same symmetric positive definite covariance. A discrete

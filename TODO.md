@@ -265,9 +265,10 @@ tests already cover fixed parameter and residual lengths.
   `8 × 8` `f64` matrices after the
   [paired-seed comparison](crates/basin/benches/small_dense/README.md#fixed-size-nalgebra-cma-es-follow-up)
   reached all targets and cut median solve times by 43–55%.
-- [ ] **Reduce allocation in fixed-size pivoted QR.** Pre-size nalgebra's
-  row-packing buffer and measure reuse of the damped solve's scratch across
-  retries. Time factorization and the damped solve separately.
+- [x] **Reduce allocation in fixed-size pivoted QR.** Pre-size nalgebra's
+  row-packing buffer and reuse scratch across damping retries. The
+  [benchmark](crates/basin/benches/small_dense/README.md#fixed-size-pivoted-qr-follow-up)
+  measures factorization and damping separately.
 - [ ] **Reuse least-squares scratch in SLSQP's QP solve.** Compare allocations
   and time on unconstrained and box-constrained problems and on linear
   inequalities with different active sets.
