@@ -152,41 +152,60 @@ taskset -c 7 target/release/verify_pso > target/pso-benchmarks.json &&
 
 ### Differential evolution
 
-The harness compares Basin and optibo 0.2.0 with serial `f64` evaluations,
-deferred `DE/rand/1/bin` updates, `F = 0.8`, and `CR = 0.9`. The two cases
-are Rastrigin on `[-5.12, 5.12]^5` and Rosenbrock on `[-5, 5]^10`. Seeds
-0 through 31 generate paired uniform populations of 40 candidates. Seeds
-32 through 63 drive the solvers' respective random streams.
+The harness compares Basin, optibo 0.2.0, and math-differential-evolution
+0.3.3 with serial `f64` evaluations and deferred `DE/rand/1/bin` updates.
+Each uses fixed `F = 0.8` and `CR = 0.9` without local polishing. Basin and
+optibo use `Vec<f64>`, and math-differential-evolution uses `ndarray::Array1<f64>`.
+The two cases are Rastrigin on `[-5.12, 5.12]^5` and Rosenbrock on `[-5, 5]^10`.
 
-Basin sorts the population and repairs donor coordinates before crossover.
-Optibo keeps population order and repairs trial coordinates after crossover
-in normalized coordinates.
+For seeds 0 through 31, the harness runs the math-differential-evolution
+initializer with zero generations to obtain each uniform population of 40
+candidates. Basin and optibo receive those same members and use seeds 32
+through 63 for their trial proposals. The harness checks the coordinates and
+evaluation order of all 40 initial members during each audited solve.
 
-The 40,000-call budget includes the initial population. Both optibo
-dispersion tolerances are zero, so it can still stop when all population
-costs are identical. The results retain every run's actual call count, stop
-reason, and first call reaching an objective gap of `1e-2`.
+Basin sorts the population and resamples out-of-bounds donor coordinates
+before crossover. Optibo keeps population order and resamples out-of-bounds
+trial coordinates after crossover in normalized coordinates.
+Math-differential-evolution clips trials to the box after crossover. The
+comparison measures the performance of each library with its own trial
+generation and repair rules.
 
-The harness checks that both implementations evaluate the same initial
-population and that all evaluations are finite and feasible. It checks each
-returned point against the lowest observed objective. For each seed, it
-times five solves in alternating library order and records the best objective
-and elapsed time after initialization and each generation. Timing includes
-solver construction and copying the supplied population. The harness
-checks the timed runs against the independently verified objective trace.
+The 40,000-call budget includes the initial population and up to 999
+generations. Zero dispersion tolerances let either reference stop early if
+the population costs become identical. The harness audits one solve per
+seed and library and records the actual objective calls, the stop reason,
+and the first call reaching an objective gap of `1e-2`. It checks that all
+audited evaluations are finite and feasible and that each returned point
+attains the lowest observed objective.
 
-The plot uses the median timestamp of the five repetitions at each
-generation. At each plotted time after all runs have initialized, it shows
-the median of the latest best gaps across the 32 seeds and carries each
-finished run's final gap forward.
+For each seed the harness times five additional solves, rotating the library
+order. It checks the returned points, call counts, and generation traces.
+Timing includes solver construction and initialization, including generating
+or copying the starting population. Math-differential-evolution orders its
+donors by iterating over a randomized `HashSet`, so runs with the same seed
+can follow different trajectories. Starting after the first generation of
+every timed run, the plot takes the median of the latest best gaps across
+all 160 timed runs per library. It carries each finished run's final gap
+forward.
 
-Choose an available CPU in place of 7 for the timed run.
+The opt-in reference enables ndarray BLAS and uses Rayon to build trial
+vectors even with parallel objective evaluation disabled. The harness
+starts one Rayon worker. Use the development shell's LP64 OpenBLAS with one
+BLAS thread and choose an available logical CPU in place of 7.
 
 ```sh
-cargo build --locked --release -p competitor-bench --bin verify_de
-taskset -c 7 target/release/verify_de > target/de-benchmarks.json &&
+cargo rustc --locked --release -p competitor-bench --features math-de-reference \
+  --bin verify_de -- -L "native=$OPENBLAS_LP64_LIB" -l dylib=openblas
+OPENBLAS_NUM_THREADS=1 AUTOEQ_DE_TIMING=0 \
+  LD_LIBRARY_PATH="$OPENBLAS_LP64_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  taskset -c 7 target/release/verify_de > target/de-benchmarks.json &&
   mv target/de-benchmarks.json web/src/lib/data/de-benchmarks.json
 ```
+
+For a two-library run with Basin and optibo, build `verify_de` with the
+default features and run it without OpenBLAS. This run uses populations
+sampled by the harness.
 
 ### BOBYQA
 

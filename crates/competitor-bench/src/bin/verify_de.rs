@@ -1,7 +1,9 @@
 //! Compare serial differential evolution at a common objective budget.
 
+use std::cell::RefCell;
 use std::convert::Infallible;
 use std::process::Command;
+use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::Instant;
 use std::{fs, io};
@@ -12,14 +14,18 @@ use basin::{
     De, DeCrossover, DeMutation, EvaluationKind, Executor, ObservationEvent,
     ObserverMode, PopulationProgress, State,
 };
+#[cfg(feature = "math-de-reference")]
+use math_audio_differential_evolution as math_de;
 use optibo::de::{
     Config, Control, Initialization, Mutation, Strategy, minimize_with_callback,
 };
+#[cfg(not(feature = "math-de-reference"))]
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::Serialize;
 
 const POPULATION_SIZE: usize = 40;
 const BUDGET: usize = 40_000;
+const GENERATIONS: usize = BUDGET / POPULATION_SIZE - 1;
 const SEEDS: u64 = 32;
 const REPETITIONS: usize = 5;
 const PLOT_INTERVALS: u128 = 125;
@@ -50,6 +56,25 @@ const CASES: [Case; 2] = [
 ];
 
 impl Case {
+    #[cfg(feature = "math-de-reference")]
+    fn initial_population(&self, seed: u64) -> Vec<Vec<f64>> {
+        // Share the reference's native seeded population before evolution.
+        assert_eq!(POPULATION_SIZE % self.dimension, 0);
+        let initialized = solve_math_de(self, seed, 0, self.cost, |_| {});
+        assert_eq!(initialized.nfev, POPULATION_SIZE);
+        assert_eq!(
+            initialized.population.dim(),
+            (POPULATION_SIZE, self.dimension)
+        );
+        initialized
+            .population
+            .rows()
+            .into_iter()
+            .map(|row| row.to_vec())
+            .collect()
+    }
+
+    #[cfg(not(feature = "math-de-reference"))]
     fn initial_population(&self, seed: u64) -> Vec<Vec<f64>> {
         let mut rng = StdRng::seed_from_u64(seed);
         (0..POPULATION_SIZE)
@@ -99,7 +124,17 @@ enum Library {
     Basin,
     #[serde(rename = "optibo")]
     Optibo,
+    #[cfg(feature = "math-de-reference")]
+    #[serde(rename = "math-differential-evolution")]
+    MathDifferentialEvolution,
 }
+
+const LIBRARIES: &[Library] = &[
+    Library::Basin,
+    Library::Optibo,
+    #[cfg(feature = "math-de-reference")]
+    Library::MathDifferentialEvolution,
+];
 
 #[derive(Debug, PartialEq)]
 struct Outcome {
@@ -109,6 +144,16 @@ struct Outcome {
     stop: String,
 }
 
+impl Outcome {
+    fn check(&self, case: &Case) {
+        assert!((POPULATION_SIZE..=BUDGET).contains(&self.calls));
+        assert_eq!(self.calls % POPULATION_SIZE, 0);
+        case.check_point(&self.point);
+        assert!(self.cost.is_finite());
+        assert_eq!(self.cost, (case.cost)(&self.point));
+    }
+}
+
 impl Library {
     fn solve(
         self,
@@ -116,7 +161,7 @@ impl Library {
         population: &[Vec<f64>],
         seed: u64,
         cost: impl Fn(&[f64]) -> f64 + Sync,
-        mut publish: impl FnMut(f64),
+        mut publish: impl FnMut(f64) + 'static,
     ) -> Outcome {
         match self {
             Self::Basin => {
@@ -126,7 +171,7 @@ impl Library {
                         upper: vec![case.bound; case.dimension],
                         cost,
                     },
-                    De::new(seed)
+                    De::new(seed + SEEDS)
                         .with_pop_size(POPULATION_SIZE)
                         .with_mutation(DeMutation::Rand1)
                         .with_crossover(DeCrossover::Binomial)
@@ -138,10 +183,7 @@ impl Library {
                 .into_scoped()
                 .observe_solver(
                     |state, _, event| {
-                        if matches!(
-                            event,
-                            ObservationEvent::Init | ObservationEvent::Iter
-                        ) {
+                        if event == ObservationEvent::Iter {
                             publish(
                                 state.current_record().unwrap().cost.unwrap(),
                             );
@@ -165,20 +207,22 @@ impl Library {
                     &Config {
                         strategy: Strategy::Rand1Bin,
                         population_size: POPULATION_SIZE,
-                        max_generations: BUDGET / POPULATION_SIZE - 1,
+                        max_generations: GENERATIONS,
                         max_evaluations: BUDGET,
                         mutation: Mutation::Fixed(MUTATION),
                         crossover: CROSSOVER,
                         tol: 0.0,
                         atol: 0.0,
-                        seed,
+                        seed: seed + SEEDS,
                         init: Initialization::Population(population.to_vec()),
                         initial_guess: None,
                         parallel: false,
                     },
                     cost,
                     |progress| {
-                        publish(progress.fun);
+                        if progress.generations > 0 {
+                            publish(progress.fun);
+                        }
                         Control::Continue
                     },
                 )
@@ -190,8 +234,52 @@ impl Library {
                     stop: format!("{:?}", result.termination),
                 }
             }
+            #[cfg(feature = "math-de-reference")]
+            Self::MathDifferentialEvolution => {
+                let result =
+                    solve_math_de(case, seed, GENERATIONS, cost, publish);
+                Outcome {
+                    point: result.x.to_vec(),
+                    cost: result.fun,
+                    calls: result.nfev,
+                    stop: result.message,
+                }
+            }
         }
     }
+}
+
+#[cfg(feature = "math-de-reference")]
+fn solve_math_de(
+    case: &Case,
+    seed: u64,
+    generations: usize,
+    cost: impl Fn(&[f64]) -> f64 + Sync,
+    mut publish: impl FnMut(f64) + 'static,
+) -> math_de::DEReport {
+    let config = math_de::DEConfigBuilder::new()
+        .maxiter(generations)
+        .popsize(POPULATION_SIZE / case.dimension)
+        .tol(0.0)
+        .atol(0.0)
+        .strategy(math_de::Strategy::Rand1Bin)
+        .mutation(math_de::Mutation::Factor(MUTATION))
+        .recombination(CROSSOVER)
+        .init(math_de::Init::Random)
+        .seed(seed)
+        .enable_parallel(false)
+        .callback(Box::new(move |progress| {
+            publish(progress.fun);
+            math_de::CallbackAction::Continue
+        }))
+        .build()
+        .unwrap();
+    math_de::differential_evolution(
+        &|point| cost(point.as_slice().unwrap()),
+        &vec![(-case.bound, case.bound); case.dimension],
+        config,
+    )
+    .unwrap()
 }
 
 #[derive(Serialize)]
@@ -213,7 +301,7 @@ fn traced_solve(
     let outcome = library.solve(
         case,
         population,
-        seed + SEEDS,
+        seed,
         |point| {
             case.check_point(point);
             let cost = (case.cost)(point);
@@ -228,11 +316,8 @@ fn traced_solve(
         |_| {},
     );
     let costs = costs.into_inner().unwrap();
+    outcome.check(case);
     assert_eq!(outcome.calls, costs.len());
-    assert!((POPULATION_SIZE..=BUDGET).contains(&outcome.calls));
-    assert_eq!(outcome.calls % POPULATION_SIZE, 0);
-    case.check_point(&outcome.point);
-    assert_eq!(outcome.cost, (case.cost)(&outcome.point));
     assert_eq!(
         outcome.cost,
         costs.iter().copied().fold(f64::INFINITY, f64::min)
@@ -266,21 +351,18 @@ struct Comparison {
     name: &'static str,
     dimension: usize,
     bound: f64,
-    results: [Series; 2],
+    results: [Series; LIBRARIES.len()],
 }
 
 fn compare(case: &Case) -> Comparison {
-    let libraries = [Library::Basin, Library::Optibo];
-    let mut trials = [Vec::new(), Vec::new()];
-    let mut runs = [Vec::new(), Vec::new()];
+    let mut trials = [const { Vec::new() }; LIBRARIES.len()];
+    let mut runs = [const { Vec::new() }; LIBRARIES.len()];
     for seed in 0..SEEDS {
         let population = case.initial_population(seed);
-        let traced = libraries
-            .map(|library| traced_solve(library, case, &population, seed));
-        assert_eq!(
-            traced[0].1[..POPULATION_SIZE],
-            traced[1].1[..POPULATION_SIZE]
-        );
+        let traced =
+            std::array::from_fn::<_, { LIBRARIES.len() }, _>(|index| {
+                traced_solve(LIBRARIES[index], case, &population, seed)
+            });
         let expected = traced.each_ref().map(|(_, costs)| {
             costs
                 .chunks_exact(POPULATION_SIZE)
@@ -288,29 +370,46 @@ fn compare(case: &Case) -> Comparison {
                     *best = batch.iter().copied().fold(*best, f64::min);
                     Some(*best)
                 })
+                .skip(1) // The reference callback starts after the first generation.
                 .collect::<Vec<_>>()
         });
-        let mut timings = [Vec::new(), Vec::new()];
         for repetition in 0..REPETITIONS {
-            let first = (seed as usize + repetition) % 2;
-            for index in [first, 1 - first] {
-                let mut points = Vec::with_capacity(expected[index].len());
+            let first = (seed as usize + repetition) % LIBRARIES.len();
+            for offset in 0..LIBRARIES.len() {
+                let index = (first + offset) % LIBRARIES.len();
+                let points =
+                    Rc::new(RefCell::new(Vec::with_capacity(GENERATIONS)));
+                let timed_points = Rc::clone(&points);
                 let start = Instant::now();
-                let outcome = libraries[index].solve(
+                let outcome = LIBRARIES[index].solve(
                     case,
                     &population,
-                    seed + SEEDS,
+                    seed,
                     case.cost,
-                    |gap| points.push((start.elapsed().as_nanos(), gap)),
+                    move |gap| {
+                        timed_points
+                            .borrow_mut()
+                            .push((start.elapsed().as_nanos(), gap))
+                    },
                 );
-                assert_eq!(outcome, traced[index].0);
-                assert!(
-                    points
-                        .iter()
-                        .map(|&(_, gap)| gap)
-                        .eq(expected[index].iter().copied())
-                );
-                timings[index].push(points);
+                let points = Rc::into_inner(points).unwrap().into_inner();
+                outcome.check(case);
+                assert_eq!(outcome.calls, (points.len() + 1) * POPULATION_SIZE);
+                assert_eq!(points.last().unwrap().1, outcome.cost);
+                assert!(points.iter().all(|&(_, gap)| gap.is_finite()));
+                assert!(points.windows(2).all(|pair| pair[0].1 >= pair[1].1));
+                // Math-differential-evolution takes donor order from a randomized HashSet.
+                if matches!(LIBRARIES[index], Library::Basin | Library::Optibo)
+                {
+                    assert_eq!(outcome, traced[index].0);
+                    assert!(
+                        points
+                            .iter()
+                            .map(|&(_, gap)| gap)
+                            .eq(expected[index].iter().copied())
+                    );
+                }
+                runs[index].push(points);
             }
         }
         for (index, (outcome, costs)) in traced.into_iter().enumerate() {
@@ -324,23 +423,9 @@ fn compare(case: &Case) -> Comparison {
                     .map(|i| i + 1),
                 final_gap: outcome.cost,
             });
-            runs[index].push(
-                expected[index]
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &gap)| {
-                        let mut times =
-                            std::array::from_fn::<_, REPETITIONS, _>(|r| {
-                                timings[index][r][i].0
-                            });
-                        times.sort_unstable();
-                        (times[REPETITIONS / 2], gap)
-                    })
-                    .collect::<Vec<_>>(),
-            );
         }
     }
-    // Sample both libraries only after every seed has an initialized incumbent.
+    // Sample after every run has reported its first generation.
     let all_runs = runs.iter().flatten();
     let start = all_runs.clone().map(|run| run[0].0).max().unwrap();
     let end = all_runs.map(|run| run.last().unwrap().0).max().unwrap();
@@ -368,7 +453,7 @@ fn compare(case: &Case) -> Comparison {
             })
             .collect();
         Series {
-            library: libraries[index],
+            library: LIBRARIES[index],
             points,
             target_hits: hits.len(),
             median_calls_to_target: median(hits),
@@ -408,6 +493,8 @@ fn environment() -> serde_json::Value {
         "cpu": field("/proc/cpuinfo", "model name"),
         "cpu_affinity": field("/proc/self/status", "Cpus_allowed_list"),
         "threads": 1,
+        "rayon_workers": cfg!(feature = "math-de-reference").then_some(1),
+        "openblas_num_threads": std::env::var("OPENBLAS_NUM_THREADS").ok(),
     })
 }
 
@@ -415,6 +502,8 @@ fn environment() -> serde_json::Value {
 struct Benchmark {
     strategy: &'static str,
     optibo_version: &'static str,
+    #[cfg(feature = "math-de-reference")]
+    math_differential_evolution_version: &'static str,
     population_size: usize,
     budget: usize,
     mutation: f64,
@@ -426,9 +515,17 @@ struct Benchmark {
 }
 
 fn main() -> Result<(), serde_json::Error> {
+    #[cfg(feature = "math-de-reference")]
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build_global()
+        .expect("one Rayon worker for the reference's trial generation");
+
     let benchmark = Benchmark {
         strategy: "DE/rand/1/bin",
         optibo_version: "0.2.0",
+        #[cfg(feature = "math-de-reference")]
+        math_differential_evolution_version: "0.3.3",
         population_size: POPULATION_SIZE,
         budget: BUDGET,
         mutation: MUTATION,

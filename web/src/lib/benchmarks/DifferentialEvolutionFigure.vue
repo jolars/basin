@@ -3,11 +3,17 @@ import ConvergenceChart from "#lib/ConvergenceChart.vue";
 import { LIBRARY_COLORS } from "#lib/data/competitors.ts";
 import data from "#lib/data/de-benchmarks.json";
 
+const colors: Record<string, string> = {
+    Basin: LIBRARY_COLORS.basin,
+    optibo: "#14b8a6",
+    "math-differential-evolution": LIBRARY_COLORS.nlopt,
+};
+
 const charts = data.comparisons.map((comparison) => ({
     ...comparison,
     series: comparison.results.map((result) => ({
         label: result.library,
-        color: result.library === "Basin" ? LIBRARY_COLORS.basin : "#14b8a6",
+        color: colors[result.library],
         dashed: result.library === "optibo",
         points: result.points.map(([tNs, gap]) => ({
             tNs,
@@ -28,7 +34,7 @@ const charts = data.comparisons.map((comparison) => ({
                 xScale="linear"
                 yLabel="median best objective gap"
                 :series="chart.series"
-                :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for Basin and optibo differential evolution`"
+                :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for ${chart.series.map((series) => series.label).join(', ')}`"
             />
         </figure>
     </div>

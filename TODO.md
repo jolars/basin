@@ -342,16 +342,17 @@ compatibility and numerical behavior still need verification.
   Its forward-backward splitting solver uses the same update on a rectangle.
   The [benchmark](web/src/guide/solvers/first-order/projected-gradient-descent/index.md#benchmarks)
   matches the iterates and reports the evaluation work of each implementation.
-- [ ] **Evaluate Rust differential-evolution competitors.**
+- [x] **Compare classical differential evolution with
+  `math-differential-evolution`.** The
+  [benchmark](web/src/guide/solvers/global-and-stochastic/de/index.md#benchmarks)
+  compares Basin, optibo, and
   [`math-differential-evolution`
   0.3.3](https://docs.rs/math-differential-evolution/0.3.3/math_audio_differential_evolution/)
-  exposes classical strategies, binomial and exponential crossover, seeded
-  runs, deferred updates, and SHADE/L-SHADE variants. Start with matched
-  `rand/1/bin`, fixed mutation and crossover settings, population sizes, and
-  no local polishing. Check initialization and bound repair in source. Its
-  released manifest enables ndarray BLAS and Rayon, so establish the link
-  provider and serial thread settings during preflight. Treat adaptive DE
-  and population reduction as separate effectiveness comparisons. The older
+  on Rastrigin and Rosenbrock with paired initial populations and a common
+  objective budget.
+- [ ] **Evaluate adaptive differential-evolution competitors.** Compare
+  SHADE and L-SHADE separately to measure the effects of parameter adaptation
+  and population reduction. The older
   [`differential-evolution`
   crate](https://docs.rs/differential-evolution/0.2.2/differential_evolution/)
   is another self-adaptive candidate if its seed and precision controls fit

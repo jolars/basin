@@ -20,7 +20,7 @@ Browse other problem families and backend comparisons in the [benchmark index](.
 
 ## Differential evolution
 
-[Rastrigin and Rosenbrock against optibo across 32 seeds](../../solvers/global-and-stochastic/de/#benchmarks)
+[Rastrigin and Rosenbrock against optibo and math-differential-evolution across 32 seeds](../../solvers/global-and-stochastic/de/#benchmarks)
 
 ## Particle swarm
 

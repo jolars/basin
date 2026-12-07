@@ -128,10 +128,15 @@ not enforce additional linear or nonlinear constraints.
 
 ## Benchmarks
 
-Basin and [optibo 0.2.0](https://crates.io/crates/optibo/0.2.0) run
-`DE/rand/1/bin` with the same initial populations across 32 paired seeds.
-The plots show the median best objective gap over time and carry each
-finished run's final gap forward.
+Basin and both references run `DE/rand/1/bin` with the same initial
+populations across 32 paired seeds and a budget of 40,000 objective
+evaluations. The references are [optibo 0.2.0](https://crates.io/crates/optibo/0.2.0)
+and [math-differential-evolution 0.3.3](https://docs.rs/math-differential-evolution/0.3.3/math_audio_differential_evolution/).
+
+Each implementation uses its own bound repair rules. Math-differential-evolution
+can vary between runs with the same seed because donor order depends on a
+randomized hash set. The plots show the median best objective gap over five
+runs per seed and carry each finished run's final gap forward.
 
 <DifferentialEvolutionFigure />
 
