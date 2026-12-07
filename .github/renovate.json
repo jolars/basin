@@ -56,9 +56,17 @@
         "nalgebra-sparse",
         "nalgebra-lapack",
         "ndarray",
-        "faer"
+        "faer",
+        "faer-traits"
       ],
       "enabled": false
+    },
+    {
+      "description": "Keep the benchmark RNG compatible with Argmin's rand 0.9",
+      "matchManagers": ["cargo"],
+      "matchFileNames": ["crates/competitor-bench/Cargo.toml"],
+      "matchPackageNames": ["rand"],
+      "allowedVersions": "<0.10.0"
     },
     {
       "matchManagers": ["npm"],
