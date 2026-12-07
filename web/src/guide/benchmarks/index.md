@@ -8,6 +8,7 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 - [Nonlinear conjugate gradient](../solvers/first-order/nonlinear-cg/#benchmarks)
 - [BFGS](../solvers/quasi-newton/bfgs/#benchmarks)
 - [L-BFGS](../solvers/quasi-newton/l-bfgs/#benchmarks)
+- [Trust-region Steihaug](../solvers/trust-region/trust-region-newton/#steihaug-against-argmin)
 
 ## Constrained optimization
 
@@ -31,5 +32,5 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 
 - [Gauss–Newton](../solvers/nonlinear-least-squares/gauss-newton/#benchmarks)
 - [Levenberg–Marquardt](../solvers/nonlinear-least-squares/levenberg-marquardt/#benchmarks)
-- [Powell dogleg](../solvers/trust-region/trust-region-newton/#benchmarks)
+- [Powell dogleg](../solvers/trust-region/trust-region-newton/#powell-dogleg)
 - [Trust-region reflective](../solvers/nonlinear-least-squares/trust-region-reflective/#benchmarks)

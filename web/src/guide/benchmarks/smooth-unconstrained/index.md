@@ -17,3 +17,7 @@ Browse other problem families and backend comparisons in the [benchmark index](.
 ## L-BFGS
 
 [100-variable Rosenbrock against argmin and NLopt](../../solvers/quasi-newton/l-bfgs/#benchmarks)
+
+## Trust-region Steihaug
+
+[Two- and 32-variable Rosenbrock against argmin](../../solvers/trust-region/trust-region-newton/#steihaug-against-argmin)

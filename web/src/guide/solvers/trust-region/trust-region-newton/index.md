@@ -126,6 +126,49 @@ cost.
 
 ## Benchmarks
 
+### Steihaug against argmin
+
+Basin and argmin 0.11.0 solve the same Rosenbrock problem with analytic
+gradients and exact Hessians in `f64` using nalgebra 0.34.2. The
+two-variable run starts at `[-1.2, 1]`, and the 32-variable run starts at
+zero. Both executors use an objective target of $10^{-10}$ and a limit of
+1,000 outer iterations. The verifier recomputes the objective at the returned
+point and checks that every coordinate is within $10^{-4}$ of 1.
+
+Both start with radius 1, cap it at 100, accept a reduction ratio above
+0.125, and cap conjugate gradient at the problem dimension. Basin uses an
+adaptive inner residual tolerance and retries rejected steps within an outer
+iteration. Argmin uses a fixed relative inner tolerance of $10^{-9}$ and
+starts a new outer iteration after each trial. The runs use the common
+objective stop with Basin's early gradient stop disabled.
+[Argmin's Steihaug source](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/steihaug.rs.html)
+
+| Variables | Solver | Objective calls | Gradient calls | Hessian calls | Final objective | Median time (25th–75th percentile) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | Basin | 29 | 26 | 25 | 6.34e-12 | 3.80 µs (3.77–3.82 µs) |
+| 2 | argmin | 25 | 22 | 22 | 6.57e-14 | 16.16 µs (16.03–16.25 µs) |
+| 32 | Basin | 158 | 137 | 136 | 1.31e-11 | 225.09 µs (224.94–225.32 µs) |
+| 32 | argmin | 104 | 87 | 87 | 1.80e-11 | 475.95 µs (475.65–476.37 µs) |
+
+Both solvers reach the objective target and pass the parameter check on both
+starts.
+
+Timings use 25 paired batches of 128 fresh solves per solver, with alternating
+order after warm-up. They include executor setup, callbacks, and teardown.
+Verification runs separately. The benchmark uses Rust 1.89.0 and the workspace
+release profile on one logical CPU of an AMD Ryzen 7 8700G.
+
+From the repository root in the development shell, choose an available CPU in
+place of `7` for the timed run.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_steihaug
+target/release/verify_steihaug --verify-only
+taskset -c 7 target/release/verify_steihaug
+```
+
+### Powell dogleg
+
 The Powell dogleg comparison uses the first published start for BoxBOD, one of
 the 27 NIST Statistical Reference Datasets for nonlinear regression. All three
 configurations use the same residuals and analytic Jacobian, with `f64` and

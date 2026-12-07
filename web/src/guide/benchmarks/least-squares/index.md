@@ -12,7 +12,7 @@ Browse other problem families and backend comparisons in the [benchmark index](.
 
 ## Powell dogleg on NIST least squares
 
-[Powell dogleg on BoxBOD against the Rust dogleg crate](../../solvers/trust-region/trust-region-newton/#benchmarks)
+[Powell dogleg on BoxBOD against the Rust dogleg crate](../../solvers/trust-region/trust-region-newton/#powell-dogleg)
 
 ## Trust-region reflective
 
