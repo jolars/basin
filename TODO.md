@@ -257,6 +257,24 @@ tests already cover fixed parameter and residual lengths.
   pivoted QR and reflective trust-region phases, compares CMA-ES eigen kernels
   on identical covariances, and separates the effect of parameter storage from
   internal work in SLSQP and the Powell solvers.
+- [ ] **Try the small interior step before SVD in two-column nalgebra TRF.**
+  Keep the SVD fallback for steps outside the trust region or when the
+  interior solve fails. Compare the wide- and tight-radius fits for solution
+  quality, evaluation counts, time, and allocations.
+- [ ] **Evaluate nalgebra's native fixed eigensolver for CMA-ES.** Compare
+  kernels on identical covariances, then measure time and evaluations to the
+  same objective target over paired seeds. Eigenvector signs and ordering can
+  change the search path.
+- [ ] **Reduce allocation in fixed-size pivoted QR.** Pre-size nalgebra's
+  row-packing buffer and measure reuse of the damped solve's scratch across
+  retries. Time factorization and the damped solve separately.
+- [ ] **Reuse least-squares scratch in SLSQP's QP solve.** Compare allocations
+  and time on unconstrained and box-constrained problems and on linear
+  inequalities with different active sets.
+- [ ] **Reuse geometry and model-update buffers in the Powell solvers.**
+  Measure at fixed interpolation sizes where applicable. Match objective
+  evaluation counts and check BOBYQA's model rescue counts before comparing
+  time.
 
 ### Finite-difference performance
 
