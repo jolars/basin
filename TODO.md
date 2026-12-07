@@ -8,92 +8,6 @@ capabilities that help downstream integrations. Preserve Basin 1.x APIs and
 behavior, the default WASM build, and honest backend support. Validate new
 numerical work against analytic cases and reference implementations.
 
-### Priority additions
-
-- [x] **Implement SLSQP.** Add a dense, pure-Rust solver for smooth objectives
-  with box bounds, nonlinear equalities, and nonlinear inequalities. Add
-  compatible problem-side interfaces for nonlinear equalities and constraint
-  Jacobians, with analytic derivatives and finite-difference adapters.
-  Preserve the default WASM build and validate every supported backend
-  against analytic cases and SciPy/NLopt reference results, including
-  feasibility, stationarity, rank-deficient constraints, and failure
-  handling.
-- [x] **Make finite differences respect box bounds.** Add an opt-in path that
-  adjusts probe directions and step sizes near bounds, including fixed
-  coordinates and narrow intervals. Forwarding bounds alone does not keep
-  the current probes feasible. Cover gradients and Jacobians first, with
-  tests for objectives defined only inside their bounds.
-- [x] **Add gradient and Jacobian checkers.** Compare analytic derivatives with
-  finite differences using scale-aware error reports and optional
-  directional checks. Reuse the bound-aware probe machinery when bounds are
-  supplied, and distinguish non-finite evaluations from derivative
-  mismatches.
-- [x] **Add robust nonlinear least squares.** Added `RobustLeastSquares` with
-  squared, Huber, soft-L1, Cauchy, arctangent, and custom losses and a
-  residual scale. All five NLLS solvers use the robust objective, gradient,
-  and safeguarded local model, with `f32` and `f64` support on their
-  existing backends. Outlier-contaminated fits agree with [SciPy's
-  least-squares
-  API](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.least_squares.html).
-- [x] **Support rectangular least squares with fixed-size nalgebra types.** The
-  backend can multiply and factor a rectangular `SMatrix`. Generalize the
-  shared evaluation code and solver workspaces so `SVector<F, N>` parameters
-  can pair with `SVector<F, M>` residuals, an `SMatrix<F, M, N>` Jacobian,
-  and an `SMatrix<F, N, N>` Gram matrix. Cover Gauss–Newton, both LM routes,
-  bounded LM, trust-region reflective, and the trust-region Gauss–Newton
-  model, including robust loss. Preserve existing constructors, type
-  inference, custom matrix implementations, evaluation counts, and
-  checkpoint continuation.
-- [x] **Integrate fixed-size types with finite-difference Jacobians.** Let
-  `FiniteDiff` and `BoundedFiniteDiff` accept distinct parameter and
-  residual types. For fixed-size nalgebra parameters, use a matrix with
-  dynamic rows and fixed columns. Verify that the least-squares drivers
-  consume those Jacobians with fixed-size parameters. Test analytic and
-  numerical rectangular fits for `f32` and `f64` where supported, and check
-  all four nalgebra releases individually and with their features enabled
-  together.
-- [x] **Add full trust-region-reflective least squares.** Added
-  `TrustRegionReflective` with Coleman-Li scaling, an explicit radius,
-  reflected-step selection, a rank-aware dense SVD solve, and
-  fixed-coordinate elimination. All four dense backends support `f32` and
-  `f64`; active bounds and rank deficiency are covered by analytic and SciPy
-  1.16.2 comparisons. The bounded-LM solver is named
-  `BoundedLevenbergMarquardt` in Basin 2.0 and `Trf` in Basin 1.x. The
-  large-scale path remains a follow-up below.
-- [x] **Improve full TRF termination at the floating-point cost floor.** Found
-  during the [Navette
-  integration](https://github.com/opticsWolf/Navette/issues/2) and
-  reproduced directly in Basin 1.14.0 with the `Vec<f64>` backend, using
-  both an analytic Jacobian and central `BoundedFiniteDiff`. Minimize
-  `r(x) = [x[0] - 0.3, x[1] - 0.7, 2]` from `[0, 1]` in the unit box, with
-  absolute scaled gradient tolerance `1e-10`, relative cost-change tolerance
-  `1e-12`, relative step tolerance `1e-12`, and 200 iterations. TRF returned
-  `SolverFailed` after four completed iterations at approximately
-  `[0.2999999969867295, 0.7000000030132705]`, with objective
-  `0.5 * ||r||^2 = 2`. Further cost reductions round to zero, and the
-  observed stopping checks cannot inspect the rejected trials inside the
-  solver's loop. SciPy 1.18.1 TRF stops on `xtol` on the same problem.
-  Removing the constant residual or loosening the gradient tolerance to
-  `1e-8` lets Basin converge. TRF now reports `NumericalNoProgress` when a
-  finite equal-cost rejection is followed by a contracted trial that changes
-  no parameter. It retains the last accepted point without claiming
-  stationarity. Regression tests cover analytic and central
-  finite-difference Jacobians, both controls, all dense backends with `f32`
-  and `f64`, and genuine failures.
-- [x] **Implement nonlinear conjugate gradient.** Added `NonlinearCg` with
-  selectable Hager–Zhang (default) and Polak–Ribière+ updates, pluggable
-  line searches, and optional periodic restarts. All four dense backends
-  support `f32` and `f64`; tests cover analytic PR+ updates, descent
-  safeguards, ill-conditioned problems, and Hager–Zhang's CG_DESCENT C 1.2
-  reference results. This is distinct from Steihaug's linear trust-region
-  CG.
-- [x] **Implement DIRECT.** Added original `Direct` for deterministic global
-  optimization over finite box bounds, with fixed-coordinate elimination,
-  documented rectangle selection and trisection, and exact checkpoint
-  support. All four dense backends support `f32` and `f64`. Solution quality
-  and evaluation counts are checked against SciPy 1.16.2's original DIRECT
-  on Styblinski–Tang 2D and 6D and translated Ackley 6D.
-
 ### Follow-up candidates
 
 - [ ] **Define support for changing analytic residual rows.**
@@ -336,53 +250,9 @@ compatibility and numerical behavior still need verification.
   - [x] **Compare DIRECT against NLopt.** Benchmark `GN_DIRECT` on
     Styblinski–Tang and shifted Ackley with a common objective-evaluation
     budget.
-  - [x] **Compare augmented Lagrangian methods against NLopt.** Use L-BFGS
-    inner solves on an equality-constrained quadratic and count all nested
+  - [x] **Compare augmented Lagrangian methods against NLopt.** Use L-BFGS inner
+    solves on an equality-constrained quadratic and count all nested
     evaluations.
-
-### Additional Rust packages
-
-- [x] **Compare fixed-step projected gradient with `optimization_engine`.**
-  Its forward-backward splitting solver uses the same update on a rectangle.
-  The [benchmark](web/src/guide/solvers/first-order/projected-gradient-descent/index.md#benchmarks)
-  matches the iterates and reports the evaluation work of each implementation.
-- [x] **Compare classical differential evolution with
-  `math-differential-evolution`.** The
-  [benchmark](web/src/guide/solvers/global-and-stochastic/de/index.md#benchmarks)
-  compares Basin, optibo, and
-  [`math-differential-evolution`
-  0.3.3](https://docs.rs/math-differential-evolution/0.3.3/math_audio_differential_evolution/)
-  on Rastrigin and Rosenbrock with paired initial populations and a common
-  objective budget.
-- [ ] **Evaluate adaptive differential-evolution competitors.** Compare
-  SHADE and L-SHADE separately to measure the effects of parameter adaptation
-  and population reduction. The older
-  [`differential-evolution`
-  crate](https://docs.rs/differential-evolution/0.2.2/differential_evolution/)
-  is another self-adaptive candidate if its seed and precision controls fit
-  reproducible comparisons.
-
-### Algorithm gaps to revisit after comparisons
-
-Most immediate gaps are in benchmark coverage. Within this shortlist, no
-matching reference has been verified for Basin's full TRF, LINCOA, or MADS;
-comparisons with other algorithms should be labeled as solver effectiveness.
-Keep existing correctness fixtures separate from the in-scope benchmark
-contestants. The existing solver backlog already tracks sparse iterative TRF,
-Jacobian coloring, COBYQA, general sparse constrained optimization, and dogbox.
-Potential additions motivated by Rust competitors are CMA-ES restart policies,
-adaptive DE, PANOC, least-squares-specific dogleg, and OWL-QN. Promote these
-only when workloads show useful coverage beyond existing methods. These are
-investigation leads, not measured performance findings or commitments to new
-production solvers.
-
-- [ ] **Revisit automatic CMA-ES eigen refresh.** Compare a deterministic
-  cadence against period 1 using the known failure case and fresh workloads
-  across seeds, conditioning, dimensions, populations, backends, precisions,
-  and solver variants. Set target attainment, evaluation limits, and timing
-  criteria before the comparison. If adopted, retain the explicit period
-  override and exact continuation, and document how lagged sampling axes
-  affect seeded trajectories, TolX, and diagnostics.
 
 ## General design
 
