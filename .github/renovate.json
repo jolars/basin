@@ -44,15 +44,10 @@
     },
     {
       "matchManagers": ["cargo", "github-actions", "npm"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "matchIsBreaking": false,
+      "matchUpdateTypes": ["major", "minor", "patch"],
       "automerge": true,
       "assignees": ["jolars"],
       "assignAutomerge": false
-    },
-    {
-      "matchIsBreaking": true,
-      "dependencyDashboardApproval": true
     },
     {
       "matchManagers": ["cargo"],
