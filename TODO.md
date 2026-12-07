@@ -261,10 +261,10 @@ tests already cover fixed parameter and residual lengths.
   The [wide- and tight-radius comparison](crates/basin/benches/small_dense/README.md#two-column-trf-follow-up)
   measures the shortcut and SVD fallback at the same solution quality and
   evaluation counts.
-- [ ] **Evaluate nalgebra's native fixed eigensolver for CMA-ES.** Compare
-  kernels on identical covariances, then measure time and evaluations to the
-  same objective target over paired seeds. Eigenvector signs and ordering can
-  change the search path.
+- [x] **Evaluate nalgebra's native fixed eigensolver for CMA-ES.** Adopt it for
+  `8 × 8` `f64` matrices after the
+  [paired-seed comparison](crates/basin/benches/small_dense/README.md#fixed-size-nalgebra-cma-es-follow-up)
+  reached all targets and cut median solve times by 43–55%.
 - [ ] **Reduce allocation in fixed-size pivoted QR.** Pre-size nalgebra's
   row-packing buffer and measure reuse of the damped solve's scratch across
   retries. Time factorization and the damped solve separately.

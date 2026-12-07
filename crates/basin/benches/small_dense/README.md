@@ -87,10 +87,10 @@ accumulate in LM.
 Each kernel sees the same symmetric positive definite covariance. A discrete
 cosine basis rotates a geometric spectrum with condition number 10 or
 `1e6`. The audit checks positive eigenvalues, orthogonality below `1e-10`,
-and relative reconstruction error below `1e-8`. The production fixed array
-and fixed nalgebra adapters both call Basin's Jacobi routine. Nalgebra's
-native fixed and dynamic versions use its symmetric eigen implementation
-at `1e-10` and iteration cap `max(30n, 64)`.
+and relative reconstruction error below `1e-8`. In the original profile,
+the fixed array and fixed nalgebra adapters both call Basin's Jacobi
+routine. Nalgebra's native fixed and dynamic versions use its symmetric
+eigen implementation at `1e-10` and iteration cap `max(30n, 64)`.
 
 Timings are median microseconds with batch ranges. Each column gives the
 moderate spectrum followed by the ill-conditioned spectrum.
@@ -130,6 +130,52 @@ Median teardown times are 0.035 and 0.046 µs, with zero allocation requests.
 Kernel equivalence here concerns the reconstructed covariance. Eigenvector
 signs and ordering can change the mapping from the seeded draws to search
 points, so a change of kernel would require a separate seeded solver audit.
+
+### Fixed-size nalgebra CMA-ES follow-up
+
+Basin's `SMatrix<f64, 8, 8>` adapter now tries nalgebra's fixed-size QR
+eigensolver with machine epsilon and a cap of 240 iterations. It uses
+Jacobi if the native solver fails or produces nonfinite factors. The benchmarks
+compare this adapter with the Jacobi adapter at `4fedc5e`, using the same
+`SVector` and `SMatrix` types in both builds. To reproduce, use the three
+`small_dense` Rust sources from this change in both worktrees. Build the timing
+and allocation binaries as above with `--features nalgebra_v0_35,problems`
+and run `--bench eigen/8/` and `--bench cmaes-target/` on CPU 6. The comparison
+uses the compiler, nalgebra version, and machine listed above.
+
+Each side ran six timed sweeps, alternating which build went first, with
+11 measured batches per sweep. On the same two covariance matrices, the
+adapter passes the orthogonality and reconstruction audits. The table gives
+median microseconds and interquartile ranges for 66 batches of 2,048 calls.
+Allocation requests per decomposition fall from seven (2,048 bytes) to zero
+on both covariances.
+
+| Covariance | Jacobi µs (IQR) | Native µs (IQR) |
+| --- | ---: | ---: |
+| Condition 10 | 5.134 (5.131–5.138) | 1.988 (1.984–1.992) |
+| Condition `1e6` | 5.140 (5.137–5.147) | 1.633 (1.630–1.637) |
+
+CMA-ES starts at `[3; 8]` with sigma 2, evaluates 12 samples and the mean per
+generation, and refreshes the eigendecomposition after each covariance
+update. Each workload uses seeds 0 through 31 and stops at objective `1e-8`
+or a budget of 100,000 calls rounded down to a whole generation. Both builds
+reach the target on all 32 seeds for every workload. The audit recomputes the
+objective at the returned incumbent and checks the stop code and budget.
+
+For each seed, solve time is the median of 66 runs, including initialization
+and teardown. The table gives the median and interquartile range across
+seeds. The changes are medians of the per-seed percentages, with the full
+range shown for objective calls.
+
+| Workload | Jacobi µs (IQR) | Native µs (IQR) | Time change | Median calls, Jacobi → native | Call change (range) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rotated ellipsoid, condition `1e2` | 835 (804–878) | 409 (388–432) | −50.5% | 1,748.5 → 1,742 | +1.1% (−11.9% to +12.4%) |
+| Rotated ellipsoid, condition `1e6` | 1,587 (1,525–1,624) | 727 (685–765) | −54.8% | 3,263 → 3,250 | −1.4% (−16.4% to +17.2%) |
+| Ackley | 1,383 (1,340–1,435) | 792 (771–810) | −43.2% | 2,730 → 2,710.5 | −0.7% (−11.2% to +9.6%) |
+
+The native adapter is faster on every seed in this comparison. Eigenvector
+order and signs change the search path, so individual seeds can take more
+or fewer objective calls.
 
 ## Trust-region reflective
 

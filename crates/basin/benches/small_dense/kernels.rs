@@ -75,10 +75,8 @@ fn qr<const R: usize, const N: usize>(run: &Run) {
     }
 }
 
-// Rotate a known positive spectrum by a discrete cosine basis. Every
-// implementation receives the same entries, independent of CMA-ES trajectory.
-fn covariance<const N: usize>(decades: f64) -> [[f64; N]; N] {
-    let basis: [[f64; N]; N] = from_fn(|i| {
+pub(super) fn cosine_basis<const N: usize>() -> [[f64; N]; N] {
+    from_fn(|i| {
         let scale = (if i == 0 { 1.0 } else { 2.0 } / N as f64).sqrt();
         from_fn(|j| {
             scale
@@ -86,7 +84,13 @@ fn covariance<const N: usize>(decades: f64) -> [[f64; N]; N] {
                     / N as f64)
                     .cos()
         })
-    });
+    })
+}
+
+// Rotate a known positive spectrum by a discrete cosine basis. Every
+// implementation receives the same entries, independent of CMA-ES trajectory.
+fn covariance<const N: usize>(decades: f64) -> [[f64; N]; N] {
+    let basis = cosine_basis::<N>();
     let spectrum: [f64; N] =
         from_fn(|i| 10_f64.powf(-decades * i as f64 / (N - 1) as f64));
     from_fn(|i| {

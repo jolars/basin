@@ -106,6 +106,7 @@ impl Run {
     fn solver<P, S, So>(
         &self,
         name: &str,
+        batch: usize,
         initialize: impl Fn() -> Stepper<P, S, So>,
     ) where
         S: State<Float = f64> + CountsMirror,
@@ -118,7 +119,6 @@ impl Run {
         match self.mode {
             Mode::Check => {}
             Mode::Measure => {
-                let batch = 128;
                 let mut runs = Vec::with_capacity(batch);
                 for round in 0..=11 {
                     phase(name, "initialize", round, batch, || {
@@ -138,7 +138,7 @@ impl Run {
                 }
             }
             Mode::Profile => repeat(|| {
-                for _ in 0..128 {
+                for _ in 0..batch {
                     let mut run = initialize();
                     first_step(&mut run);
                     finish(&mut run);

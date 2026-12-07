@@ -468,6 +468,16 @@ impl<F: Scalar, const N: usize> SymmetricEigen<SVector<F, N>>
     for SMatrix<F, N, N>
 {
     fn try_eigh(&self) -> Result<(Self, SVector<F, N>), SymmetricEigenError> {
+        // The native routine requires dimension arithmetic and RealField.
+        // Specialize the measured shape without tightening the trait bounds.
+        if let Some(factors) = (self as &dyn Any)
+            .downcast_ref::<SMatrix<f64, 8, 8>>()
+            .and_then(try_eigh_8)
+        {
+            return Ok(*(&factors as &dyn Any)
+                .downcast_ref()
+                .expect("factors match the input scalar and shape"));
+        }
         let rows = (0..N)
             .flat_map(|i| (0..N).map(move |j| self[(i, j)]))
             .collect::<Vec<_>>();
@@ -480,6 +490,24 @@ impl<F: Scalar, const N: usize> SymmetricEigen<SVector<F, N>>
             })
             .ok_or(SymmetricEigenError::Failed)
     }
+}
+
+fn try_eigh_8(
+    matrix: &SMatrix<f64, 8, 8>,
+) -> Option<(SMatrix<f64, 8, 8>, SVector<f64, 8>)> {
+    // Nalgebra scales using the whole matrix. Mirror the authoritative lower
+    // triangle so entries above the diagonal cannot affect that scaling.
+    let symmetric =
+        SMatrix::<f64, 8, 8>::from_fn(|i, j| matrix[(i.max(j), i.min(j))]);
+    if !symmetric.iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    let eig = nalgebra::SymmetricEigen::try_new(symmetric, f64::EPSILON, 240)?;
+    eig.eigenvectors
+        .iter()
+        .chain(eig.eigenvalues.iter())
+        .all(|x| x.is_finite())
+        .then_some((eig.eigenvectors, eig.eigenvalues))
 }
 
 // Numerical differentiation knows the parameter dimension statically but
@@ -1667,6 +1695,31 @@ mod tests {
                 ));
             }
         }
+    }
+
+    #[test]
+    fn fixed_symmetric_eigen_uses_lower_triangle() {
+        let expected = SMatrix::<f64, 8, 8>::from_fn(|i, j| {
+            if i == j {
+                2.0 + i as f64
+            } else {
+                1.0 / (i.abs_diff(j) + 1) as f64
+            }
+        });
+        let lower =
+            SMatrix::from_fn(
+                |i, j| {
+                    if i >= j { expected[(i, j)] } else { f64::MAX }
+                },
+            );
+        let (basis, eigenvalues) =
+            try_eigh_8(&lower).expect("fixed native eigendecomposition");
+        assert_eq!(lower.try_eigh().unwrap(), (basis, eigenvalues));
+        let identity = SMatrix::<f64, 8, 8>::identity();
+        assert!((basis.transpose() * basis - identity).norm() < 1e-12);
+        let reconstructed =
+            basis * SMatrix::from_diagonal(&eigenvalues) * basis.transpose();
+        assert!((reconstructed - expected).norm() / expected.norm() < 1e-12);
     }
 
     #[test]

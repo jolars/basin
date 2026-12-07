@@ -102,7 +102,7 @@ fn trf_backend<V, R, M, const ROWS: usize, const N: usize>(
             TerminationCode::GradientTolerance
                 | TerminationCode::SolverConverged
         ));
-        run.solver(&name, initialize);
+        run.solver(&name, 128, initialize);
     }
 }
 
@@ -222,7 +222,7 @@ where
                 assert!((outcome.cost - actual).abs() < 1e-12);
                 assert!(outcome.iterations > 0 && outcome.iterations < 500);
                 assert_eq!(outcome.stop, TerminationCode::SolverConverged);
-                run.solver(&name, initialize);
+                run.solver(&name, 128, initialize);
                 outcomes.push(outcome);
             }
         }};
@@ -331,7 +331,93 @@ fn cmaes<const N: usize>(run: &Run) {
     assert_eq!(outcome.counts.cost_evals, 61 * 13);
     assert!(outcome.cost < 0.05);
     assert_eq!(outcome.cost, cost.cost(&outcome.point).unwrap());
-    run.solver(&name, initialize);
+    run.solver(&name, 128, initialize);
+}
+
+#[cfg(feature = "problems")]
+fn cmaes_targets(run: &Run) {
+    const N: usize = 8;
+    const TARGET: f64 = 1e-8;
+    const POPULATION: usize = 12;
+    const CALLS_PER_GENERATION: u64 = POPULATION as u64 + 1;
+    const MAX_GENERATIONS: u64 = 100_000 / CALLS_PER_GENERATION;
+
+    enum Objective<'a> {
+        Ellipsoid {
+            axes: &'a [[f64; N]; N],
+            weights: [f64; N],
+        },
+        Ackley,
+    }
+
+    impl CostFunction for Objective<'_> {
+        type Param = SVector<f64, N>;
+        type Output = f64;
+        type Error = Infallible;
+
+        fn cost(&self, x: &Self::Param) -> Result<f64, Infallible> {
+            Ok(match self {
+                Self::Ellipsoid { axes, weights } => axes
+                    .iter()
+                    .zip(weights)
+                    .map(|(axis, weight)| {
+                        let projection =
+                            axis.iter().zip(x).map(|(a, x)| a * x).sum::<f64>();
+                        weight * projection * projection
+                    })
+                    .sum(),
+                Self::Ackley => basin::problems::ackley(x.as_slice()),
+            })
+        }
+    }
+
+    let axes = super::kernels::cosine_basis::<N>();
+    let ellipsoid = |decades: f64| Objective::Ellipsoid {
+        axes: &axes,
+        weights: from_fn(|i| 10_f64.powf(decades * i as f64 / (N - 1) as f64)),
+    };
+    for (label, cost) in [
+        ("ellipsoid-1e2", ellipsoid(2.0)),
+        ("ellipsoid-1e6", ellipsoid(6.0)),
+        ("ackley", Objective::Ackley),
+    ] {
+        for seed in 0..32 {
+            let name = format!("cmaes-target/{N}/{label}/seed{seed:02}");
+            if !run.includes(&name) {
+                continue;
+            }
+            let initialize = || {
+                Executor::from_start(
+                    &cost,
+                    CmaEs::<_, SMatrix<f64, N, N>>::new(seed, 2.0)
+                        .with_eigen_update_period(1)
+                        .with_lambda(POPULATION),
+                    SVector::<f64, N>::repeat(3.0),
+                )
+                .max_iter(MAX_GENERATIONS - 1)
+                .target_objective(TARGET)
+                .into_stepper()
+                .unwrap()
+            };
+            let outcome: Outcome<N> = audit(&name, initialize());
+            let cost_at_incumbent =
+                cost.cost(&SVector::from(outcome.point)).unwrap();
+            assert_eq!(outcome.cost, cost_at_incumbent);
+            let calls = outcome.counts.cost_evals;
+            let budget = MAX_GENERATIONS * CALLS_PER_GENERATION;
+            assert!(calls <= budget);
+            // The executor checks the iteration limit before the target.
+            if outcome.stop == TerminationCode::MaxIter {
+                assert_eq!(calls, budget);
+            } else {
+                assert_eq!(
+                    outcome.stop == TerminationCode::TargetCost,
+                    cost_at_incumbent <= TARGET
+                );
+            }
+            run.solver(&name, 1, initialize);
+        }
+    }
 }
 
 pub(super) fn run(run: &Run) {
@@ -339,6 +425,8 @@ pub(super) fn run(run: &Run) {
     trf::<16, 8>(run);
     cmaes::<2>(run);
     cmaes::<8>(run);
+    #[cfg(feature = "problems")]
+    cmaes_targets(run);
     let upper: [f64; 6] = from_fn(|i| if i == 0 { 0.375 } else { 4.0 });
     let a = constrained::<6, 3, _>(
         run,

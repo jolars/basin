@@ -572,6 +572,10 @@ pub trait ScaleRowsInPlace<F: super::Scalar = f64> {
 /// "broaden backend coverage when an op can be done honestly": the *solve*
 /// factorizations ([`LinearSolveSpd`]/[`GramMatrix`]) are simply not yet
 /// implemented for `Vec<f64>`, not categorically off-limits.
+/// Fixed-size nalgebra matrices use pure-Rust Jacobi. For
+/// `nalgebra::SMatrix<f64, 8, 8>` the backend first tries nalgebra's fixed-size
+/// QR eigensolver. This can change the trajectory of seeded solvers such as
+/// CMA-ES because the order and signs of the eigenvectors can differ.
 pub trait SymmetricEigen<V> {
     /// Eigendecompose a symmetric `self` into `(B, λ)` such that
     /// `self ≈ B diag(λ) Bᵀ` in floating-point arithmetic.
