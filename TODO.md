@@ -269,9 +269,10 @@ tests already cover fixed parameter and residual lengths.
   row-packing buffer and reuse scratch across damping retries. The
   [benchmark](crates/basin/benches/small_dense/README.md#fixed-size-pivoted-qr-follow-up)
   measures factorization and damping separately.
-- [ ] **Reuse least-squares scratch in SLSQP's QP solve.** Compare allocations
-  and time on unconstrained and box-constrained problems and on linear
-  inequalities with different active sets.
+- [x] **Reuse least-squares scratch in SLSQP's QP solve.** The
+  [paired benchmark](crates/basin/benches/small_dense/README.md#slsqp-least-squares-scratch-follow-up)
+  measures allocation and timing changes across box and linear inequality
+  constraints and unconstrained problems.
 - [ ] **Reuse geometry and model-update buffers in the Powell solvers.**
   Measure at fixed interpolation sizes where applicable. Match objective
   evaluation counts and check BOBYQA's model rescue counts before comparing

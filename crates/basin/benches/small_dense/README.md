@@ -368,6 +368,34 @@ for 59–63% of sampled cycles across the free and two linear cases. The
 least-squares solve within it accounts for 49–53%, and the separate BFGS
 factor update accounts for 12–15%.
 
+### SLSQP least-squares scratch follow-up
+
+The comparison uses revision `525e0e0` and the scratch reuse change, with
+Rust 1.89.0 and the same machine and backend as above. Build the timing and
+allocation binaries for each revision with `--features nalgebra_v0_35`.
+Run `--bench slsqp/` on CPU 6 for eight timing sweeps, alternating which
+revision runs first. Each revision has 88 measured batches of 128 solves
+per case. The total includes initialization, iteration, and teardown.
+Allocation counts and cumulative requested bytes come from a separate sweep.
+
+The audit matched the published iterates and objectives, evaluation counts,
+iteration counts, and stop codes in both builds. Every case met the same
+analytic solution check. Time ratios are medians and interquartile ranges
+of paired batches, with lower ratios indicating shorter solves.
+
+| Case | Carrier | Requests before → after | Bytes before → after | Median µs before → after | Time ratio (IQR) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Free | Array | 42 → 42 | 3,023 → 3,023 | 5.645 → 5.551 | 0.977 (0.965–0.993) |
+| Free | Vec | 54 → 54 | 3,551 → 3,551 | 5.954 → 5.741 | 0.962 (0.953–0.973) |
+| Box | Array | 143 → 48 | 18,514 → 5,450 | 15.303 → 14.393 | 0.941 (0.938–0.946) |
+| Box | Vec | 159 → 64 | 19,234 → 6,170 | 15.733 → 14.866 | 0.944 (0.939–0.950) |
+| One active inequality | Array | 178 → 77 | 10,642 → 5,626 | 11.908 → 11.012 | 0.926 (0.923–0.930) |
+| One active inequality | Vec | 194 → 93 | 11,362 → 6,346 | 12.394 → 11.442 | 0.922 (0.918–0.927) |
+| Three active inequalities | Array | 164 → 68 | 9,498 → 4,930 | 8.778 → 8.174 | 0.932 (0.928–0.936) |
+| Three active inequalities | Vec | 176 → 80 | 10,026 → 5,458 | 9.102 → 8.475 | 0.931 (0.926–0.935) |
+
+### Powell allocation and timing
+
 The Powell runs retain 94–99% of the allocation requests with array
 parameters. The remaining-step phase dominates time, and the profiles
 locate that work in the trust-region subproblems and interpolation or

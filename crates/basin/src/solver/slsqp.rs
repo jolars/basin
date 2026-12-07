@@ -366,7 +366,7 @@ struct Work<F: Scalar> {
     scratch: Scratch<F>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct Scratch<F> {
     y: Vec<F>,
     bs: Vec<F>,
@@ -378,23 +378,6 @@ struct Scratch<F> {
     ineq: Matrix<F>,
     ineq_rhs: Vec<F>,
     least_squares: least_squares::Workspace<F>,
-}
-
-impl<F> Default for Scratch<F> {
-    fn default() -> Self {
-        Self {
-            y: Vec::new(),
-            bs: Vec::new(),
-            rank_one: Vec::new(),
-            eq: Matrix::default(),
-            eq_rhs: Vec::new(),
-            ls: Matrix::default(),
-            ls_rhs: Vec::new(),
-            ineq: Matrix::default(),
-            ineq_rhs: Vec::new(),
-            least_squares: least_squares::Workspace::default(),
-        }
-    }
 }
 
 fn below<F: Scalar>(value: F, tolerance: Option<F>) -> bool {
@@ -460,7 +443,7 @@ impl<F: Scalar> Work<F> {
         x: &V,
         slack: Option<F>,
         limit: Option<usize>,
-    ) -> Result<(Vec<F>, Vec<F>), SlsqpFailure> {
+    ) -> Result<(), SlsqpFailure> {
         let meq = self.meq();
         let n = self.free.len() + usize::from(slack.is_some());
         let scratch = &mut self.scratch;
@@ -526,9 +509,12 @@ impl<F: Scalar> Work<F> {
         if meq == 0 && iq.rows == 0 {
             // The previous direction is exhausted before the next QP, so its
             // allocation can hold the unconstrained least-squares solution.
-            scratch.least_squares.recycle_solution(&mut self.direction);
+            std::mem::swap(
+                &mut scratch.least_squares.solution,
+                &mut self.direction,
+            );
         }
-        let (mut step, mut multipliers) = Lsei {
+        Lsei {
             c: eq,
             d,
             e: &mut scratch.ls,
@@ -537,13 +523,14 @@ impl<F: Scalar> Work<F> {
             h,
         }
         .solve(limit, &mut scratch.least_squares)?;
-        multipliers.truncate(self.c.len());
+        scratch.least_squares.multipliers.truncate(self.c.len());
+        let step = &mut scratch.least_squares.solution;
         for (j, &index) in self.free.iter().enumerate() {
             step[j] = step[j]
                 .max(self.lower[index] - x.get_scalar(index))
                 .min(self.upper[index] - x.get_scalar(index));
         }
-        Ok((step, multipliers))
+        Ok(())
     }
     fn prepare<V: VectorIndex<F>>(
         &mut self,
@@ -595,7 +582,6 @@ impl<F: Scalar> Work<F> {
             {
                 result = Err(SlsqpFailure::IncompatibleConstraints);
             }
-            let mut slack_factor = F::one();
             if matches!(result, Err(SlsqpFailure::IncompatibleConstraints)) {
                 self.inconsistent = true;
                 let mut weight = number(100.0);
@@ -610,25 +596,27 @@ impl<F: Scalar> Work<F> {
                     weight = weight * number(10.0);
                 }
             }
-            let (mut step, multipliers) = match result {
-                Ok(v) => v,
-                Err(e) => {
-                    self.failure = Some(e);
-                    return;
-                }
-            };
-            if self.inconsistent {
-                slack_factor = F::one() - step.pop().unwrap();
+            if let Err(e) = result {
+                self.failure = Some(e);
+                return;
             }
-            self.multipliers = multipliers;
-            self.public_multipliers = self
-                .multipliers
-                .iter()
-                .enumerate()
-                .map(|(i, &v)| if i < self.meq() { -v } else { v })
-                .collect();
+            let ls = &mut self.scratch.least_squares;
+            let slack_factor = if self.inconsistent {
+                F::one() - ls.solution.pop().unwrap()
+            } else {
+                F::one()
+            };
+            std::mem::swap(&mut self.multipliers, &mut ls.multipliers);
+            let meq = self.meq();
+            self.public_multipliers.clear();
+            self.public_multipliers.extend(
+                self.multipliers
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &v)| if i < meq { -v } else { v }),
+            );
             self.have_multipliers = true;
-            let gs = dot(&self.g, &step);
+            let gs = dot(&self.g, &self.scratch.least_squares.solution);
             let optimality = gs.abs()
                 + self
                     .multipliers
@@ -645,7 +633,10 @@ impl<F: Scalar> Work<F> {
                 self.penalties[i] =
                     r.max((self.penalties[i] + r) / number(2.0));
             }
-            self.direction = step;
+            std::mem::swap(
+                &mut self.direction,
+                &mut self.scratch.least_squares.solution,
+            );
             if !self.inconsistent
                 && below(optimality, accuracy)
                 && below(self.violation(), accuracy)

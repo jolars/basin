@@ -34,10 +34,13 @@ impl<F: Scalar> Matrix<F> {
         }
     }
     pub fn resize_zeroed(&mut self, rows: usize, cols: usize) {
+        self.resize(rows, cols);
+        self.data.fill(F::zero());
+    }
+    fn resize(&mut self, rows: usize, cols: usize) {
         self.rows = rows;
         self.cols = cols;
         self.data.resize(rows * cols, F::zero());
-        self.data.fill(F::zero());
     }
     pub fn get(&self, i: usize, j: usize) -> F {
         self.data[i * self.cols + j]
@@ -99,6 +102,7 @@ pub(super) fn number<F: Scalar>(x: f64) -> F {
     F::from_f64(x).unwrap()
 }
 
+#[derive(Clone, Debug, Default)]
 struct Reflection<F, V = Vec<F>> {
     start: usize,
     v: V,
@@ -106,18 +110,19 @@ struct Reflection<F, V = Vec<F>> {
     factor: F,
 }
 impl<F: Scalar> Reflection<F> {
+    #[cfg(test)]
     fn new(x: &[F], start: usize) -> Self {
         Self::from_tail(x[start..].to_vec(), start)
     }
-    fn from_column(
+    fn from_column<'a>(
         a: &Matrix<F>,
         j: usize,
         start: usize,
-        mut v: Vec<F>,
-    ) -> Self {
+        v: &'a mut Vec<F>,
+    ) -> Reflection<F, &'a mut [F]> {
         v.clear();
         v.extend((start..a.rows).map(|i| a.get(i, j)));
-        Self::from_tail(v, start)
+        Reflection::from_tail(v.as_mut_slice(), start)
     }
 }
 
@@ -195,26 +200,44 @@ impl<F: Scalar, V: AsRef<[F]> + AsMut<[F]>> Reflection<F, V> {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct NnlsWorkspace<F> {
+    matrix: Matrix<F>,
+    rhs: Vec<F>,
+    indices: Vec<usize>,
+    dual: Vec<F>,
+    trial: Vec<F>,
+    reflection: Vec<F>,
+}
+
 /// Original NNLS: maintain a triangular passive set, adding with Householder
 /// reflections and deleting with Givens rotations. Re-solving normal equations
 /// would square the conditioning in the dual least-distance problem.
 fn nnls<F: Scalar>(
-    mut a: Matrix<F>,
-    mut b: Vec<F>,
+    workspace: &mut NnlsWorkspace<F>,
+    x: &mut [F],
     limit: Option<usize>,
-) -> Result<(Vec<F>, F), SlsqpFailure> {
+) -> Result<F, SlsqpFailure> {
+    let NnlsWorkspace {
+        matrix: a,
+        rhs: b,
+        indices: index,
+        dual,
+        trial: z,
+        reflection,
+    } = workspace;
     let (m, n) = (a.rows, a.cols);
-    let mut x = vec![F::zero(); n];
-    let mut index: Vec<_> = (0..n).collect();
+    x.fill(F::zero());
+    index.clear();
+    index.extend(0..n);
+    dual.resize(n, F::zero());
     let mut active = 0;
     let mut iterations = 0;
     let limit = limit.unwrap_or(3 * n);
     while active < n && active < m {
-        let mut dual = vec![F::zero(); n];
         for &j in &index[active..] {
             dual[j] = (active..m).map(|i| a.get(i, j) * b[i]).sum();
         }
-        let mut z;
         loop {
             let mut selected = active;
             let mut largest = F::zero();
@@ -225,21 +248,21 @@ fn nnls<F: Scalar>(
                 }
             }
             if largest <= F::zero() {
-                return Ok((x, norm(&b[active..])));
+                return Ok(norm(&b[active..]));
             }
             let j = index[selected];
-            let h = Reflection::from_column(&a, j, active, Vec::new());
+            let h = Reflection::from_column(a, j, active, reflection);
             let upper = a.column_norm(j, 0, active);
-            z = b.clone();
+            z.clone_from(b);
             if h.beta.abs() * number(0.01) >= upper * F::epsilon()
                 && h.beta != F::zero()
             {
-                h.apply(&mut z);
+                h.apply(z);
                 if z[active] / h.beta > F::zero() {
-                    b.clone_from(&z);
+                    b.clone_from(z);
                     index.swap(selected, active);
                     for &other in &index[active + 1..] {
-                        h.apply_column(&mut a, other);
+                        h.apply_column(a, other);
                     }
                     a.set(active, j, h.beta);
                     for i in active + 1..m {
@@ -317,52 +340,65 @@ fn nnls<F: Scalar>(
                     break;
                 }
             }
-            z.clone_from(&b);
+            z.clone_from(b);
         }
     }
-    Ok((x, norm(&b[active..])))
+    Ok(norm(&b[active..]))
 }
 
 fn ldp<F: Scalar>(
     g: &Matrix<F>,
     h: &[F],
     limit: Option<usize>,
-) -> Result<(Vec<F>, Vec<F>), SlsqpFailure> {
+    x: &mut [F],
+    dual: &mut [F],
+    workspace: &mut NnlsWorkspace<F>,
+) -> Result<(), SlsqpFailure> {
     let (m, n) = (g.rows, g.cols);
-    if m == 0 {
-        return Ok((vec![F::zero(); n], vec![]));
-    }
-    let mut a = Matrix::zeros(n + 1, m);
+    let a = &mut workspace.matrix;
+    a.resize(n + 1, m);
     for j in 0..m {
         for i in 0..n {
             a.set(i, j, g.get(j, i));
         }
         a.set(n, j, h[j]);
     }
-    let mut b = vec![F::zero(); n + 1];
+    let b = &mut workspace.rhs;
+    b.clear();
+    b.resize(n + 1, F::zero());
     b[n] = F::one();
-    let (mut dual, residual) = nnls(a, b, limit)?;
-    let factor = F::one() - dot(h, &dual);
+    let residual = nnls(workspace, dual, limit)?;
+    let factor = F::one() - dot(h, dual);
     if !factor.is_finite() || factor < F::epsilon() || residual <= F::zero() {
         return Err(SlsqpFailure::IncompatibleConstraints);
     }
-    for value in &mut dual {
+    for value in dual.iter_mut() {
         *value = *value / factor;
     }
-    let x = (0..n)
-        .map(|i| (0..m).map(|j| g.get(j, i) * dual[j]).sum())
-        .collect();
-    Ok((x, dual))
+    for (i, value) in x.iter_mut().enumerate() {
+        *value = (0..m).map(|j| g.get(j, i) * dual[j]).sum();
+    }
+    Ok(())
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Workspace<F> {
+    inequalities: LsiWorkspace<F>,
+    reduced_ls: Matrix<F>,
+    reduced_ineq: Matrix<F>,
+    equality_reflections: Vec<Reflection<F>>,
+    pub solution: Vec<F>,
+    pub multipliers: Vec<F>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct LsiWorkspace<F> {
     rhs: Vec<F>,
     bounds: Vec<F>,
     permutation: Vec<usize>,
     reflection: Vec<F>,
     column_norms: Vec<ColumnNorm<F>>,
-    solution: Vec<F>,
+    nnls: NnlsWorkspace<F>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -371,24 +407,7 @@ struct ColumnNorm<F> {
     reference: F,
 }
 
-impl<F> Default for Workspace<F> {
-    fn default() -> Self {
-        Self {
-            rhs: Vec::new(),
-            bounds: Vec::new(),
-            permutation: Vec::new(),
-            reflection: Vec::new(),
-            column_norms: Vec::new(),
-            solution: Vec::new(),
-        }
-    }
-}
-
-impl<F: Scalar> Workspace<F> {
-    pub fn recycle_solution(&mut self, solution: &mut Vec<F>) {
-        std::mem::swap(&mut self.solution, solution);
-    }
-
+impl<F: Scalar> LsiWorkspace<F> {
     fn set_rhs(&mut self, f: &[F], h: &[F]) {
         self.rhs.clear();
         self.rhs.extend_from_slice(f);
@@ -435,8 +454,7 @@ fn qr<F: Scalar>(
                 e.set(i, selected, value);
             }
         }
-        let reflection =
-            Reflection::from_column(e, k, k, std::mem::take(buffer));
+        let reflection = Reflection::from_column(e, k, k, buffer);
         for j in k + 1..n {
             reflection.apply_column(e, j);
         }
@@ -445,7 +463,6 @@ fn qr<F: Scalar>(
         for i in k + 1..e.rows {
             e.set(i, k, F::zero());
         }
-        *buffer = reflection.v;
     }
 }
 
@@ -514,8 +531,7 @@ fn qr_pivoted<F: Scalar>(
                 e.set(i, selected, value);
             }
         }
-        let reflection =
-            Reflection::from_column(e, k, k, std::mem::take(buffer));
+        let reflection = Reflection::from_column(e, k, k, buffer);
         for j in k + 1..n {
             reflection.apply_column(e, j);
             if column_norms[j].value != F::zero() {
@@ -545,7 +561,6 @@ fn qr_pivoted<F: Scalar>(
         for i in k + 1..e.rows {
             e.set(i, k, F::zero());
         }
-        *buffer = reflection.v;
     }
 }
 
@@ -553,16 +568,18 @@ fn lsi<F: Scalar>(
     e: &mut Matrix<F>,
     g: &mut Matrix<F>,
     limit: Option<usize>,
-    workspace: &mut Workspace<F>,
-) -> Result<(Vec<F>, Vec<F>), SlsqpFailure> {
+    x: &mut [F],
+    multipliers: &mut [F],
+    workspace: &mut LsiWorkspace<F>,
+) -> Result<(), SlsqpFailure> {
     let n = e.cols;
-    let Workspace {
+    let LsiWorkspace {
         rhs,
         bounds,
         permutation,
         reflection,
         column_norms,
-        solution,
+        nnls,
     } = workspace;
     let (f, h) = (rhs, bounds);
     qr(e, f, g.rows == 0, permutation, reflection, column_norms);
@@ -583,18 +600,11 @@ fn lsi<F: Scalar>(
         }
         h[i] = h[i] - dot(g.row(i), &f[..n]);
     }
-    let (mut x, multipliers) = if g.rows == 0 {
-        let mut x = std::mem::take(solution);
-        if x.capacity() < n {
-            x = vec![F::zero(); n];
-        } else {
-            x.clear();
-            x.resize(n, F::zero());
-        }
-        (x, Vec::new())
+    if g.rows == 0 {
+        x.fill(F::zero());
     } else {
-        ldp(g, h, limit)?
-    };
+        ldp(g, h, limit, x, multipliers, nnls)?;
+    }
     for i in (0..n).rev() {
         let previous = (i + 1..n).map(|j| e.get(i, j) * x[j]).sum::<F>();
         x[i] = (x[i] + f[i] - previous) / e.get(i, i);
@@ -607,7 +617,7 @@ fn lsi<F: Scalar>(
             permutation.swap(i, j);
         }
     }
-    Ok((x, multipliers))
+    Ok(())
 }
 
 /// Minimize `||E x - f||`, subject to `C x = d` and `G x >= h`.
@@ -622,6 +632,7 @@ pub(super) fn lsei<F: Scalar>(
     h: &[F],
     limit: Option<usize>,
 ) -> Result<(Vec<F>, Vec<F>), SlsqpFailure> {
+    let mut workspace = Workspace::default();
     Lsei {
         c: &mut c,
         d,
@@ -630,7 +641,8 @@ pub(super) fn lsei<F: Scalar>(
         g: &mut g,
         h,
     }
-    .solve(limit, &mut Workspace::default())
+    .solve(limit, &mut workspace)?;
+    Ok((workspace.solution, workspace.multipliers))
 }
 
 pub(super) struct Lsei<'a, F> {
@@ -647,26 +659,62 @@ impl<F: Scalar> Lsei<'_, F> {
         self,
         limit: Option<usize>,
         workspace: &mut Workspace<F>,
-    ) -> Result<(Vec<F>, Vec<F>), SlsqpFailure> {
-        let Self { c, d, e, f, g, h } = self;
-        let (n, meq) = (e.cols, c.rows);
+    ) -> Result<(), SlsqpFailure> {
+        let (n, meq) = (self.e.cols, self.c.rows);
         if meq > n {
             return Err(SlsqpFailure::TooManyEqualities);
         }
+        workspace.solution.resize(n, F::zero());
+        workspace.multipliers.resize(meq + self.g.rows, F::zero());
         if meq == 0 && n > 0 {
             // With no equality elimination, LSI can consume the original matrices.
-            // Copying a reduced problem and recovering equality multipliers would
-            // only recreate the same problem and compute an unused residual.
-            workspace.set_rhs(f, h);
-            let (x, multipliers) = lsi(e, g, limit, workspace)?;
-            if x.iter().chain(&multipliers).any(|v| !v.is_finite()) {
-                return Err(SlsqpFailure::SingularSubproblem);
-            }
-            return Ok((x, multipliers));
+            workspace.inequalities.set_rhs(self.f, self.h);
+            lsi(
+                self.e,
+                self.g,
+                limit,
+                &mut workspace.solution,
+                &mut workspace.multipliers,
+                &mut workspace.inequalities,
+            )?;
+        } else {
+            self.solve_equalities(limit, workspace)?;
         }
-        let mut reflections = Vec::with_capacity(meq);
-        for i in 0..meq {
-            let reflection = Reflection::new(c.row(i), i);
+        if workspace
+            .solution
+            .iter()
+            .chain(&workspace.multipliers)
+            .any(|v| !v.is_finite())
+        {
+            return Err(SlsqpFailure::SingularSubproblem);
+        }
+        Ok(())
+    }
+
+    fn solve_equalities(
+        self,
+        limit: Option<usize>,
+        workspace: &mut Workspace<F>,
+    ) -> Result<(), SlsqpFailure> {
+        let Self { c, d, e, f, g, h } = self;
+        let (n, meq) = (e.cols, c.rows);
+        let Workspace {
+            inequalities,
+            reduced_ls: er,
+            reduced_ineq: gr,
+            equality_reflections: reflections,
+            solution: x,
+            multipliers,
+        } = workspace;
+        if reflections.len() < meq {
+            reflections.resize_with(meq, Reflection::default);
+        }
+        let reflections = &mut reflections[..meq];
+        for (i, slot) in reflections.iter_mut().enumerate() {
+            let mut row = std::mem::take(&mut slot.v);
+            row.clear();
+            row.extend_from_slice(&c.row(i)[i..]);
+            let reflection = Reflection::from_tail(row, i);
             for j in i + 1..meq {
                 reflection.apply(c.row_mut(j));
             }
@@ -677,9 +725,8 @@ impl<F: Scalar> Lsei<'_, F> {
                 reflection.apply(g.row_mut(j));
             }
             c.set(i, i, reflection.beta);
-            reflections.push(reflection);
+            *slot = reflection;
         }
-        let mut x = vec![F::zero(); n];
         for i in 0..meq {
             let diag = c.get(i, i);
             if !diag.is_finite() || diag.abs() < F::epsilon() {
@@ -687,13 +734,12 @@ impl<F: Scalar> Lsei<'_, F> {
             }
             x[i] = (d[i] - dot(&c.row(i)[..i], &x[..i])) / diag;
         }
-        let mut multipliers = vec![F::zero(); meq + g.rows];
         if meq < n {
             let free = n - meq;
-            let mut er = Matrix::zeros(e.rows, free);
-            let mut gr = Matrix::zeros(g.rows, free);
-            workspace.set_rhs(f, h);
-            let (fr, hr) = (&mut workspace.rhs, &mut workspace.bounds);
+            er.resize(e.rows, free);
+            gr.resize(g.rows, free);
+            inequalities.set_rhs(f, h);
+            let (fr, hr) = (&mut inequalities.rhs, &mut inequalities.bounds);
             for i in 0..e.rows {
                 fr[i] = fr[i] - dot(&e.row(i)[..meq], &x[..meq]);
                 for j in 0..free {
@@ -706,14 +752,20 @@ impl<F: Scalar> Lsei<'_, F> {
                     gr.set(i, j, g.get(i, meq + j));
                 }
             }
-            let (xr, lambda) = lsi(&mut er, &mut gr, limit, workspace)?;
-            x[meq..].copy_from_slice(&xr);
-            multipliers[meq..].copy_from_slice(&lambda);
+            lsi(
+                er,
+                gr,
+                limit,
+                &mut x[meq..],
+                &mut multipliers[meq..],
+                inequalities,
+            )?;
         } else {
+            multipliers[meq..].fill(F::zero());
             // The equality-determined point must also satisfy the inequalities.
             // Skipping this test can turn an inconsistent QP into false success.
             for i in 0..g.rows {
-                let gx = dot(g.row(i), &x);
+                let gx = dot(g.row(i), x);
                 let roundoff = number::<F>(100.0)
                     * F::epsilon()
                     * (F::one() + gx.abs() + h[i].abs());
@@ -722,8 +774,9 @@ impl<F: Scalar> Lsei<'_, F> {
                 }
             }
         }
-        let residual: Vec<_> =
-            (0..e.rows).map(|i| dot(e.row(i), &x) - f[i]).collect();
+        let residual = &mut inequalities.rhs;
+        residual.clear();
+        residual.extend((0..e.rows).map(|i| dot(e.row(i), x) - f[i]));
         for i in (0..meq).rev() {
             let rhs = (0..e.rows).map(|j| e.get(j, i) * residual[j]).sum::<F>()
                 - (0..g.rows)
@@ -735,12 +788,9 @@ impl<F: Scalar> Lsei<'_, F> {
             multipliers[i] = rhs / c.get(i, i);
         }
         for reflection in reflections.iter().rev() {
-            reflection.apply(&mut x);
+            reflection.apply(x);
         }
-        if x.iter().chain(&multipliers).any(|v| !v.is_finite()) {
-            return Err(SlsqpFailure::SingularSubproblem);
-        }
-        Ok((x, multipliers))
+        Ok(())
     }
 }
 
@@ -857,7 +907,7 @@ mod tests {
                 }
             }
             let f: Vec<_> = (0..n).map(|i| dot(e.row(i), &expected)).collect();
-            let (mut x, multipliers) = Lsei {
+            Lsei {
                 c: &mut Matrix::zeros(0, n),
                 d: &[],
                 e: &mut e,
@@ -867,11 +917,10 @@ mod tests {
             }
             .solve(None, &mut workspace)
             .unwrap();
-            assert!(multipliers.is_empty());
-            for (x, expected) in x.iter().zip(expected) {
+            assert!(workspace.multipliers.is_empty());
+            for (x, expected) in workspace.solution.iter().zip(expected) {
                 assert!((x - expected).abs() < 1e-12);
             }
-            workspace.recycle_solution(&mut x);
             let result = Lsei {
                 c: &mut Matrix::zeros(0, n),
                 d: &[],
@@ -915,7 +964,8 @@ mod tests {
                         SlsqpFailure::SingularSubproblem
                     );
                 } else {
-                    let (mut x, _) = result.unwrap();
+                    result.unwrap();
+                    let x = &workspace.solution;
                     for (&x, &expected) in x.iter().zip(&expected) {
                         let tolerance = number::<F>(32.0) * F::epsilon()
                             / (scale * threshold);
@@ -933,7 +983,6 @@ mod tests {
                                 <= number::<F>(32.0) * F::epsilon()
                         );
                     }
-                    workspace.recycle_solution(&mut x);
                 }
             }
         }
@@ -1076,12 +1125,17 @@ mod tests {
 
     #[test]
     fn nnls_deletes_a_passive_variable() {
-        let a = Matrix::<f64> {
-            rows: 3,
-            cols: 2,
-            data: vec![1., 1., 1., 2., 1., 3.],
+        let mut workspace = NnlsWorkspace {
+            matrix: Matrix::<f64> {
+                rows: 3,
+                cols: 2,
+                data: vec![1., 1., 1., 2., 1., 3.],
+            },
+            rhs: vec![1., 0., 0.],
+            ..NnlsWorkspace::default()
         };
-        let (x, _) = nnls(a, vec![1., 0., 0.], None).unwrap();
+        let mut x = [0.0; 2];
+        nnls(&mut workspace, &mut x, None).unwrap();
         assert!((x[0] - 1. / 3.).abs() < 1e-12);
         assert_eq!(x[1], 0.);
     }
@@ -1093,10 +1147,80 @@ mod tests {
             data: vec![1., -1.],
         };
         assert_eq!(
-            ldp(&g, &[1., 1.], None).unwrap_err(),
+            ldp(
+                &g,
+                &[1., 1.],
+                None,
+                &mut [0.0],
+                &mut [0.0; 2],
+                &mut NnlsWorkspace::default(),
+            )
+            .unwrap_err(),
             SlsqpFailure::IncompatibleConstraints
         );
     }
+
+    #[test]
+    fn reused_workspace_handles_different_active_sets_after_iteration_limit() {
+        let mut workspace = Workspace::default();
+        for (n, equalities, lower, limit) in [
+            (4, 1, 2.0, None),
+            (2, 0, 0.0, Some(0)),
+            (2, 0, 0.0, None),
+            (4, 1, -3.0, None),
+            (2, 1, 2.0, None),
+            (4, 1, 0.0, None),
+        ] {
+            let f = &[-1.0_f64, 1.0, -2.0, 2.0][..n];
+            let mut e = Matrix::zeros(n, n);
+            for i in 0..n {
+                e.set(i, i, 1.0);
+            }
+            let free = n - equalities;
+            let mut c = Matrix::zeros(equalities, n);
+            if equalities != 0 {
+                c.set(0, free, 1.0);
+            }
+            let mut g = Matrix::zeros(free, n);
+            for i in 0..free {
+                g.set(i, i, 1.0);
+            }
+            let result = Lsei {
+                c: &mut c,
+                d: &[3.0][..equalities],
+                e: &mut e,
+                f,
+                g: &mut g,
+                h: &[lower; 4][..free],
+            }
+            .solve(limit, &mut workspace);
+            if limit.is_some() {
+                assert_eq!(
+                    result.unwrap_err(),
+                    SlsqpFailure::SubproblemIterationLimit
+                );
+                continue;
+            }
+            result.unwrap();
+            for i in 0..free {
+                assert!(
+                    (workspace.solution[i] - f[i].max(lower)).abs() < 1e-12
+                );
+                let expected = (lower - f[i]).max(0.0);
+                assert!(
+                    (workspace.multipliers[equalities + i] - expected).abs()
+                        < 1e-12
+                );
+            }
+            if equalities != 0 {
+                assert!((workspace.solution[free] - 3.0).abs() < 1e-12);
+                assert!(
+                    (workspace.multipliers[0] - (3.0 - f[free])).abs() < 1e-12
+                );
+            }
+        }
+    }
+
     #[test]
     fn equality_and_active_inequality_multipliers() {
         let c = Matrix::<f64> {
