@@ -15,9 +15,10 @@
 //! after a trust-region step and before a geometry step).
 
 use crate::core::math::Scalar;
+use crate::solver::powell::update::UpdateWork;
 use crate::solver::powell::{QuadraticModel, TrustRegionSubproblem};
 
-use super::geometry::{geostep, setdrop_tr};
+use super::geometry::{GeometryWork, geostep, setdrop_tr};
 use super::rescue::rescue;
 use super::trsbox::{ShiftedBox, Trsbox};
 
@@ -40,7 +41,15 @@ pub(crate) struct StepOutcome<F = f64> {
 
 /// The resumable working state of a BOBYQA run.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(bound(deserialize = "F: serde::Deserialize<'de> + Default"))
+)]
 pub(crate) struct BobyqaWork<F = f64> {
+    #[cfg_attr(feature = "serde", serde(skip))]
+    update: UpdateWork<F>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    geometry: GeometryWork<F>,
     pub(crate) model: QuadraticModel<F>,
     /// Shifted lower bounds `sl = a − x0` (`≤ 0`); the TRSBOX/ALTMOV region.
     pub(crate) sl: Vec<F>,
@@ -161,6 +170,8 @@ impl<F: Scalar> BobyqaWork<F> {
         let best_f = init.model.fopt();
         let big = F::from_f64(1e30).expect("1e30 representable");
         let work = Self {
+            update: UpdateWork::default(),
+            geometry: GeometryWork::default(),
             model: init.model,
             sl: init.sl,
             su: init.su,
@@ -377,15 +388,18 @@ impl<F: Scalar> BobyqaWork<F> {
 
             // RESCUE if rounding has damaged the denominator for d (§5;
             // PRIMA bobyqb:348-375). The test uses the same `vlag = H·w + e_opt`
-            // (= `ctx.hw`) and per-point denominators `σ` the update would use.
+            // (= `self.update.hw`) and per-point denominators `σ` the update would use.
             let m = self.model.m();
             let need_rescue = ximproved && {
-                let ctx = self.model.prepare_update(&xnew_disp);
-                let sum_abs = ctx.hw.iter().fold(zero, |a, v| a + v.abs());
-                let maxsq =
-                    (0..m).fold(zero, |a, k| a.max(ctx.hw[k] * ctx.hw[k]));
-                let any_good = (0..m)
-                    .any(|k| self.model.update_params(k, &ctx).sigma > maxsq);
+                self.model.prepare_update(&xnew_disp, &mut self.update);
+                let sum_abs =
+                    self.update.hw.iter().fold(zero, |a, v| a + v.abs());
+                let maxsq = (0..m).fold(zero, |a, k| {
+                    a.max(self.update.hw[k] * self.update.hw[k])
+                });
+                let any_good = (0..m).any(|k| {
+                    self.model.update_params(k, &self.update).sigma > maxsq
+                });
                 !(sum_abs.is_finite() && any_good)
             };
             if need_rescue {
@@ -414,12 +428,23 @@ impl<F: Scalar> BobyqaWork<F> {
             }
 
             // Choose the point to drop and commit the model update.
-            knew_tr = setdrop_tr(&self.model, ximproved, &d, self.rho);
+            knew_tr = setdrop_tr(
+                &self.model,
+                ximproved,
+                &d,
+                self.rho,
+                &mut self.update,
+            );
             if let Some(knew) = knew_tr {
-                let ctx = self.model.prepare_update(&xnew_disp);
-                let sc = self.model.update_params(knew, &ctx);
+                self.model.prepare_update(&xnew_disp, &mut self.update);
+                let sc = self.model.update_params(knew, &self.update);
                 if sc.sigma != zero {
-                    self.model.commit_update(knew, &ctx, &sc, f_new);
+                    self.model.commit_update(
+                        knew,
+                        &mut self.update,
+                        &sc,
+                        f_new,
+                    );
                     self.try_qalt(ratio);
                 }
             }
@@ -444,8 +469,15 @@ impl<F: Scalar> BobyqaWork<F> {
             let knew_geo = far_k;
             let delbar =
                 ((tenth * far_d2.sqrt()).min(self.delta)).max(self.rho);
-            let dgeo =
-                geostep(&self.model, knew_geo, delbar, &self.sl, &self.su);
+            let dgeo = geostep(
+                &self.model,
+                knew_geo,
+                delbar,
+                &self.sl,
+                &self.su,
+                &mut self.update,
+                &mut self.geometry,
+            );
             let kopt = self.model.kopt();
             let xopt = self.model.xpt_row(kopt).to_vec();
             let xnew_disp: Vec<F> = (0..n).map(|i| xopt[i] + dgeo[i]).collect();
@@ -453,10 +485,11 @@ impl<F: Scalar> BobyqaWork<F> {
             // RESCUE if rounding has damaged the denominator for the geometry
             // step (§5; PRIMA bobyqb:479-541). The test is the stricter
             // `den[knew_geo] > ½·vlag[knew_geo]²`.
-            let ctx = self.model.prepare_update(&xnew_disp);
-            let sum_abs = ctx.hw.iter().fold(zero, |a, v| a + v.abs());
-            let vlag_knew = ctx.hw[knew_geo];
-            let den_knew = self.model.update_params(knew_geo, &ctx).sigma;
+            self.model.prepare_update(&xnew_disp, &mut self.update);
+            let sum_abs = self.update.hw.iter().fold(zero, |a, v| a + v.abs());
+            let vlag_knew = self.update.hw[knew_geo];
+            let den_knew =
+                self.model.update_params(knew_geo, &self.update).sigma;
             let need_rescue = !(sum_abs.is_finite()
                 && den_knew > half * vlag_knew * vlag_knew);
 
@@ -483,9 +516,14 @@ impl<F: Scalar> BobyqaWork<F> {
                     self.delta.min(norm(&dgeo)),
                 );
                 Self::push_ring(&mut self.moderr_rec, moderr);
-                let sc = self.model.update_params(knew_geo, &ctx);
+                let sc = self.model.update_params(knew_geo, &self.update);
                 if sc.sigma != zero {
-                    self.model.commit_update(knew_geo, &ctx, &sc, f_new);
+                    self.model.commit_update(
+                        knew_geo,
+                        &mut self.update,
+                        &sc,
+                        f_new,
+                    );
                 }
                 evaluated.push((xabs, f_new));
             }

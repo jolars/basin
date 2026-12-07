@@ -18,32 +18,23 @@
 
 use crate::core::math::Scalar;
 use crate::solver::powell::QuadraticModel;
+use crate::solver::powell::update::UpdateWork;
 
-/// The update denominator `σ` for replacing each interpolation point `k` with
-/// `x_opt + d` (PRIMA `calden`), via one `prepare_update` and a per-`k`
-/// `update_params`. `d` is relative to `x_opt`.
-fn denominators<F: Scalar>(model: &QuadraticModel<F>, d: &[F]) -> Vec<F> {
-    let n = model.n();
-    let kopt = model.kopt();
-    let xopt = model.xpt_row(kopt).to_vec();
-    let xnew_disp: Vec<F> = (0..n).map(|i| xopt[i] + d[i]).collect();
-    let ctx = model.prepare_update(&xnew_disp);
-    (0..model.m())
-        .map(|k| model.update_params(k, &ctx).sigma)
-        .collect()
-}
-
-/// `‖x_t − center‖²` for every interpolation point.
-fn distsq_to<F: Scalar>(model: &QuadraticModel<F>, center: &[F]) -> Vec<F> {
-    let n = model.n();
-    (0..model.m())
-        .map(|k| {
-            let row = model.xpt_row(k);
-            (0..n).fold(F::zero(), |a, i| {
-                a + (row[i] - center[i]) * (row[i] - center[i])
-            })
-        })
-        .collect()
+#[derive(Default)]
+pub(crate) struct GeometryWork<F> {
+    gradient: Vec<F>,
+    lambda: Vec<F>,
+    hessian_product: Vec<F>,
+    distances: Vec<F>,
+    derivatives: Vec<F>,
+    step_lengths: Vec<[F; 3]>,
+    bound_codes: Vec<[isize; 3]>,
+    direction: Vec<F>,
+    lower_fraction: Vec<F>,
+    upper_fraction: Vec<F>,
+    cauchy_point: Vec<F>,
+    cauchy_trial: Vec<F>,
+    cauchy_step: Vec<F>,
 }
 
 /// Choose the interpolation point to drop after a trust-region step (PRIMA
@@ -55,56 +46,45 @@ pub(crate) fn setdrop_tr<F: Scalar>(
     ximproved: bool,
     d: &[F],
     rho: F,
+    update: &mut UpdateWork<F>,
 ) -> Option<usize> {
-    let n = model.n();
     let kopt = model.kopt();
     let one = F::one();
     let zero = F::zero();
-
-    // DISTSQ around the point that will be optimal next iteration.
-    let center: Vec<F> = if ximproved {
-        let xopt = model.xpt_row(kopt);
-        (0..n).map(|i| xopt[i] + d[i]).collect()
+    model.prepare_step_update(d, update);
+    let center = if ximproved {
+        &update.xnew
     } else {
-        model.xpt_row(kopt).to_vec()
+        model.xpt_row(kopt)
     };
-    let distsq = distsq_to(model, &center);
-    let rho2 = rho * rho;
-    let den = denominators(model, d);
-
-    let mut score = vec![zero; model.m()];
+    let scale = rho;
+    let scale2 = scale * scale;
+    let mut best_score = F::neg_infinity();
+    let mut best_distance = F::neg_infinity();
+    let mut knew = 0;
+    let mut farthest = 0;
     for k in 0..model.m() {
-        let w = (distsq[k] / rho2).max(one);
-        let w4 = w * w * w * w;
-        score[k] = w4 * den[k];
-    }
-    if !ximproved {
-        score[kopt] = -one;
+        let distsq = model.distance_squared(k, center);
+        if distsq > best_distance {
+            best_distance = distsq;
+            farthest = k;
+        }
+        if !ximproved && k == kopt {
+            continue;
+        }
+        let w = (distsq / scale2).max(one);
+        let sigma = model.update_params(k, update).sigma;
+        let score = w * w * w * w * sigma;
+        if score > best_score {
+            best_score = score;
+            knew = k;
+        }
     }
 
-    let any_gt1 = score.iter().any(|&s| s > one);
-    let any_gt0 = score.iter().any(|&s| s > zero);
-    if any_gt1 || (ximproved && any_gt0) {
-        let mut knew = 0;
-        let mut best = F::neg_infinity();
-        for k in 0..model.m() {
-            if !score[k].is_nan() && score[k] > best {
-                best = score[k];
-                knew = k;
-            }
-        }
+    if best_score > one || (ximproved && best_score > zero) {
         Some(knew)
     } else if ximproved {
-        // Ensure the improved trial point still enters the set.
-        let mut knew = 0;
-        let mut best = F::neg_infinity();
-        for k in 0..model.m() {
-            if !distsq[k].is_nan() && distsq[k] > best {
-                best = distsq[k];
-                knew = k;
-            }
-        }
-        Some(knew)
+        Some(farthest)
     } else {
         None
     }
@@ -125,6 +105,8 @@ pub(crate) fn geostep<F: Scalar>(
     delbar: F,
     sl: &[F],
     su: &[F],
+    update: &mut UpdateWork<F>,
+    work: &mut GeometryWork<F>,
 ) -> Vec<F> {
     let n = model.n();
     let m = model.m();
@@ -134,13 +116,21 @@ pub(crate) fn geostep<F: Scalar>(
     let two = F::from_f64(2.0).unwrap();
     let half = F::from_f64(0.5).unwrap();
 
-    let xopt = model.xpt_row(kopt).to_vec();
+    let xopt = model.xpt_row(kopt);
     // KNEW-th Lagrange function: implicit coeffs `pqlag` (= Ω e_knew), its
     // diagonal H element `alpha`, and the gradient `glag` at x_opt.
-    let (g0, pqlag) = model.lagrange_coeffs(knew);
+    work.gradient.resize(n, zero);
+    work.lambda.resize(model.m(), zero);
+    work.hessian_product.resize(n, zero);
+    let glag = &mut work.gradient;
+    model.lagrange_coeffs_into(knew, glag, &mut work.lambda);
+    let pqlag = &work.lambda;
+    let product = &mut work.hessian_product;
+    model.lagrange_hessian_matvec_into(pqlag, xopt, product);
+    for i in 0..n {
+        glag[i] = glag[i] + product[i];
+    }
     let alpha = pqlag[knew];
-    let hxopt = model.lagrange_hessian_matvec(&pqlag, &xopt);
-    let mut glag: Vec<F> = (0..n).map(|i| g0[i] + hxopt[i]).collect();
 
     // Fallback: a finite displacement toward XPT(knew) if the gradient is NaN.
     if glag.iter().any(|v| v.is_nan()) {
@@ -151,21 +141,28 @@ pub(crate) fn geostep<F: Scalar>(
         return (0..n).map(|i| scale * d[i]).collect();
     }
 
-    let distsq = distsq_to(model, &xopt);
-    // PHI_k'(0) = glag · (x_k − x_opt).
-    let dderiv: Vec<F> = (0..m)
-        .map(|k| {
-            let row = model.xpt_row(k);
-            (0..n).fold(zero, |a, i| a + glag[i] * (row[i] - xopt[i]))
-        })
-        .collect();
-
     // Per line k: step lengths [slbd, subd, stpm] and bound codes [ilbd, iubd, 0].
-    let mut stplen = vec![[zero; 3]; m];
-    let mut isbd = vec![[0isize; 3]; m];
-    let mut dderiv = dderiv;
+    work.distances.resize(m, zero);
+    work.derivatives.resize(m, zero);
+    work.step_lengths.resize(m, [zero; 3]);
+    work.bound_codes.resize(m, [0; 3]);
+    work.direction.resize(n, zero);
+    work.lower_fraction.resize(n, zero);
+    work.upper_fraction.resize(n, zero);
+    let distsq = &mut work.distances;
+    let dderiv = &mut work.derivatives;
+    let stplen = &mut work.step_lengths;
+    let isbd = &mut work.bound_codes;
+    let xdiff = &mut work.direction;
+    let lfrac = &mut work.lower_fraction;
+    let ufrac = &mut work.upper_fraction;
     for k in 0..m {
+        let row = model.xpt_row(k);
+        distsq[k] = model.distance_squared(k, xopt);
+        dderiv[k] = (0..n).fold(zero, |a, i| a + glag[i] * (row[i] - xopt[i]));
         if k == kopt || dderiv[k].is_nan() {
+            stplen[k] = [zero; 3];
+            isbd[k] = [0; 3];
             dderiv[k] = zero;
             continue;
         }
@@ -176,11 +173,8 @@ pub(crate) fn geostep<F: Scalar>(
         let mut iubd = 0isize;
         let sumin = one.min(subd);
 
-        let row = model.xpt_row(k);
-        let xdiff: Vec<F> = (0..n).map(|i| row[i] - xopt[i]).collect();
-        let mut lfrac = vec![zero; n];
-        let mut ufrac = vec![zero; n];
         for i in 0..n {
+            xdiff[i] = row[i] - xopt[i];
             lfrac[i] = sign_of(subd, -xdiff[i]);
             if sl[i] - xopt[i] > -xdiff[i].abs() * subd {
                 lfrac[i] = (sl[i] - xopt[i]) / xdiff[i];
@@ -296,11 +290,18 @@ pub(crate) fn geostep<F: Scalar>(
     if delbar > F::from_f64(1e-2).unwrap() {
         return d_line;
     }
-    let den_line_knew = denominators(model, &d_line)[knew];
+    model.prepare_step_update(&d_line, update);
+    let den_line_knew = model.update_params(knew, update).sigma;
 
     // Constrained Cauchy step of |Lagrange| (eqs. 3.13–3.15), downhill then uphill.
     let bigstp = delbar + delbar;
-    let mut xcauchy = xopt.clone();
+    work.cauchy_point.clear();
+    work.cauchy_point.extend_from_slice(xopt);
+    work.cauchy_trial.resize(n, zero);
+    work.cauchy_step.resize(n, zero);
+    let xcauchy = &mut work.cauchy_point;
+    let x = &mut work.cauchy_trial;
+    let s = &mut work.cauchy_step;
     let mut vlagsq_cauchy = zero;
     for uphill in 0..2 {
         if uphill == 1 {
@@ -308,22 +309,15 @@ pub(crate) fn geostep<F: Scalar>(
                 *v = -*v;
             }
         }
-        let mut s = vec![zero; n];
-        let mut mask_free = vec![false; n];
+        let mut ggfree = zero;
         for i in 0..n {
-            mask_free[i] = (xopt[i] - sl[i]).min(glag[i]) > zero
+            let free = (xopt[i] - sl[i]).min(glag[i]) > zero
                 || (xopt[i] - su[i]).max(glag[i]) < zero;
-            if mask_free[i] {
-                s[i] = bigstp;
+            s[i] = if free { bigstp } else { zero };
+            if free {
+                ggfree = ggfree + glag[i] * glag[i];
             }
         }
-        let mut ggfree = (0..n).fold(zero, |a, i| {
-            if mask_free[i] {
-                a + glag[i] * glag[i]
-            } else {
-                a
-            }
-        });
         if ggfree <= zero {
             continue;
         }
@@ -365,7 +359,6 @@ pub(crate) fn geostep<F: Scalar>(
         }
 
         // Assemble the candidate point x and step s.
-        let mut x = vec![zero; n];
         for i in 0..n {
             x[i] = if glag[i] > zero { sl[i] } else { su[i] };
             if s[i].abs() <= zero {
@@ -380,8 +373,8 @@ pub(crate) fn geostep<F: Scalar>(
 
         // Curvature of the Lagrange function along S; rescale S if helpful.
         let mut curv = {
-            let hs = model.lagrange_hessian_matvec(&pqlag, &s);
-            (0..n).fold(zero, |a, i| a + s[i] * hs[i])
+            model.lagrange_hessian_matvec_into(pqlag, s, product);
+            (0..n).fold(zero, |a, i| a + s[i] * product[i])
         };
         if uphill == 1 {
             curv = -curv;
@@ -400,13 +393,14 @@ pub(crate) fn geostep<F: Scalar>(
         }
 
         if vlagsq > vlagsq_cauchy {
-            xcauchy = x;
+            std::mem::swap(xcauchy, x);
             vlagsq_cauchy = vlagsq;
         }
     }
 
     let d_cauchy: Vec<F> = (0..n).map(|i| xcauchy[i] - xopt[i]).collect();
-    let den_cauchy_knew = denominators(model, &d_cauchy)[knew];
+    model.prepare_step_update(&d_cauchy, update);
+    let den_cauchy_knew = model.update_params(knew, update).sigma;
 
     if den_cauchy_knew > den_line_knew.max(zero) || den_line_knew.is_nan() {
         d_cauchy

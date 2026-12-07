@@ -160,6 +160,7 @@ fn dot<F: Scalar>(a: &[F], b: &[F]) -> F {
 mod tests {
     use crate::solver::powell::kkt::assert_h_matches_inverse;
     use crate::solver::powell::model::QuadraticModel;
+    use crate::solver::powell::update::UpdateWork;
 
     /// A quadratic whose minimizer sits well away from the sampling origin, so
     /// the initial best interpolation point `x_opt` differs from `x0`.
@@ -264,6 +265,7 @@ mod tests {
         };
         let mut model =
             QuadraticModel::initialize(vec![-1.0, 1.0, 0.0], 0.4, 7, &f);
+        let mut ctx = UpdateWork::default();
         // A few accepted "steps": move the best point around to grow ‖x_opt−x0‖.
         for step in 0..6 {
             let kopt = model.kopt();
@@ -273,7 +275,11 @@ mod tests {
             let xabs: Vec<f64> =
                 (0..3).map(|i| model.x0()[i] + xnew_disp[i]).collect();
             let f_new = f(&xabs);
-            let ctx = model.prepare_update(&xnew_disp);
+            model.prepare_update(&xnew_disp, &mut ctx);
+            let mut from_step = UpdateWork::default();
+            model.prepare_step_update(&d, &mut from_step);
+            assert_eq!(ctx.xnew, from_step.xnew);
+            assert_eq!(ctx.hw, from_step.hw);
             // Drop the point furthest from the new candidate (any valid t).
             let t = (0..model.m())
                 .filter(|j| *j != kopt)
@@ -285,7 +291,7 @@ mod tests {
                 .unwrap();
             let sc = model.update_params(t, &ctx);
             if sc.sigma != 0.0 {
-                model.commit_update(t, &ctx, &sc, f_new);
+                model.commit_update(t, &mut ctx, &sc, f_new);
             }
         }
         assert_h_matches_inverse(&model, 1e-7);

@@ -44,6 +44,16 @@ pub(crate) struct BiglagResult<F = f64> {
     pub(crate) tau: F,
 }
 
+#[derive(Default)]
+pub(crate) struct BiglagWork<F> {
+    lambda: Vec<F>,
+    gradient_at_opt: Vec<F>,
+    gradient: Vec<F>,
+    direction: Vec<F>,
+    hessian_step: Vec<F>,
+    hessian_direction: Vec<F>,
+}
+
 impl<F: Scalar> QuadraticModel<F> {
     /// Approximately maximize `|ℓ_t(x_opt + d)|` over `‖d‖ ≤ delta_bar` by the
     /// 2-D circular search of Powell 2006, §6 (subroutine BIGLAG).
@@ -54,7 +64,12 @@ impl<F: Scalar> QuadraticModel<F> {
     /// # Panics
     ///
     /// Panics unless `delta_bar > 0` and `t < m`.
-    pub(crate) fn biglag(&self, t: usize, delta_bar: F) -> BiglagResult<F> {
+    pub(crate) fn biglag(
+        &self,
+        t: usize,
+        delta_bar: F,
+        work: &mut BiglagWork<F>,
+    ) -> BiglagResult<F> {
         assert!(delta_bar > F::zero(), "biglag: delta_bar must be positive");
         assert!(t < self.m(), "biglag: t must index an interpolation point");
 
@@ -64,8 +79,21 @@ impl<F: Scalar> QuadraticModel<F> {
 
         // ℓ_t coefficients: g = ∇ℓ_t(x0), λ the implicit-Hessian coefficients
         // (Powell 2006, eqs. 6.2, 6.15). ∇²ℓ_t·u = lagrange_hessian_matvec(λ, u).
-        let (g_x0, lambda) = self.lagrange_coeffs(t);
-        let xopt = self.xpt_row(self.kopt()).to_vec();
+        let zero = F::zero();
+        work.lambda.resize(self.m(), zero);
+        work.gradient_at_opt.resize(n, zero);
+        work.gradient.resize(n, zero);
+        work.direction.resize(n, zero);
+        work.hessian_step.resize(n, zero);
+        work.hessian_direction.resize(n, zero);
+        let lambda = &mut work.lambda;
+        let grad_opt = &mut work.gradient_at_opt;
+        let grad_cur = &mut work.gradient;
+        let s = &mut work.direction;
+        let hd = &mut work.hessian_step;
+        let hs = &mut work.hessian_direction;
+        self.lagrange_coeffs_into(t, grad_opt, lambda);
+        let xopt = self.xpt_row(self.kopt());
         // ℓ_t(x_opt) = δ_(opt)t by the Lagrange conditions (eq. 6.1).
         let base = if t == self.kopt() {
             F::one()
@@ -73,46 +101,51 @@ impl<F: Scalar> QuadraticModel<F> {
             F::zero()
         };
         // ∇ℓ_t(x_opt) = ∇ℓ_t(x0) + ∇²ℓ_t (x_opt − x0) (eq. 6.11 differentiated).
-        let h_xopt = self.lagrange_hessian_matvec(&lambda, &xopt);
-        let grad_opt: Vec<F> = (0..n).map(|i| g_x0[i] + h_xopt[i]).collect();
+        self.lagrange_hessian_matvec_into(lambda, xopt, hd);
+        for i in 0..n {
+            grad_opt[i] = grad_opt[i] + hd[i];
+        }
 
         // ---- d_0 (eq. 6.9): ±Δ̄ (x_t − x_opt)/‖x_t − x_opt‖, sign for larger |ℓ|.
-        let xt = self.xpt_row(t).to_vec();
-        let mut u0: Vec<F> = (0..n).map(|i| xt[i] - xopt[i]).collect();
-        let mut u0_norm = norm(&u0);
-        if u0_norm <= F::zero() {
-            // x_t coincides with x_opt (the driver never picks t = opt, but guard
-            // anyway): fall back to the Lagrange gradient as the search ray.
-            u0 = grad_opt.clone();
-            u0_norm = norm(&u0);
-            if u0_norm <= F::zero() {
-                return BiglagResult {
-                    d: vec![F::zero(); n],
-                    tau: base,
-                };
+        let xt = self.xpt_row(t);
+        let mut d: Vec<F> = (0..n).map(|i| xt[i] - xopt[i]).collect();
+        let mut u0_norm = norm(&d);
+        if u0_norm <= zero {
+            // x_t coincides with x_opt: use the Lagrange gradient as the ray.
+            d.copy_from_slice(grad_opt);
+            u0_norm = norm(&d);
+            if u0_norm <= zero {
+                d.fill(zero);
+                return BiglagResult { d, tau: base };
             }
         }
         let scale0 = delta_bar / u0_norm;
-        let dpos: Vec<F> = (0..n).map(|i| scale0 * u0[i]).collect();
+        for value in &mut d {
+            *value = scale0 * *value;
+        }
         // H(-d) = -Hd, so both signs share the same quadratic term. Reuse
         // this product for the selected step's initial gradient as well.
-        let mut hd0 = self.lagrange_hessian_matvec(&lambda, &dpos);
-        let quadratic = half * dot(&dpos, &hd0);
-        let ell_pos = base + dot(&dpos, &grad_opt) + quadratic;
+        self.lagrange_hessian_matvec_into(lambda, &d, hd);
+        let quadratic = half * dot(&d, hd);
+        let ell_pos = base + dot(&d, grad_opt) + quadratic;
         let neg_linear: F =
-            dpos.iter().zip(&grad_opt).map(|(d, g)| -*d * *g).sum();
+            d.iter().zip(grad_opt.iter()).map(|(d, g)| -*d * *g).sum();
         let ell_neg = base + neg_linear + quadratic;
-        let (mut d, mut ell_d) = if ell_pos.abs() >= ell_neg.abs() {
-            (dpos, ell_pos)
+        let mut ell_d = if ell_pos.abs() >= ell_neg.abs() {
+            ell_pos
         } else {
-            for value in &mut hd0 {
+            for value in hd.iter_mut() {
                 *value = -*value;
             }
-            (dpos.iter().map(|x| -*x).collect(), ell_neg)
+            for value in &mut d {
+                *value = -*value;
+            }
+            ell_neg
         };
         // ∇ℓ_t(x_opt + d) = ∇ℓ_t(x_opt) + ∇²ℓ_t d.
-        let mut grad_cur: Vec<F> =
-            (0..n).map(|i| grad_opt[i] + hd0[i]).collect();
+        for i in 0..n {
+            grad_cur[i] = grad_opt[i] + hd[i];
+        }
 
         let delta_sq = delta_bar * delta_bar;
         // Near-degenerate cutoff for s_j ‖orthogonal component‖² (eq. 6.12):
@@ -127,24 +160,26 @@ impl<F: Scalar> QuadraticModel<F> {
             // j = 0 (the first iteration) may use ∇ℓ_t(x_opt) instead of
             // ∇ℓ_t(x_opt + d_0) when both eq. 6.10 conditions hold.
             let gsrc: &[F] = if j == 0 {
-                let dg = dot(&d, &grad_opt);
-                let gg = dot(&grad_opt, &grad_opt);
+                let dg = dot(&d, grad_opt);
+                let gg = dot(grad_opt, grad_opt);
                 let cond_i = dg * dg <= from::<F>(0.99) * delta_sq * gg; // (6.10a)
                 let cond_ii =
                     gg.sqrt() * delta_bar >= from::<F>(0.1) * ell_d.abs(); // (6.10b)
                 if cond_i && cond_ii {
-                    &grad_opt
+                    grad_opt
                 } else {
-                    &grad_cur
+                    grad_cur
                 }
             } else {
-                &grad_cur
+                grad_cur
             };
 
             // s_raw = gsrc − (dᵀgsrc/dd) d  (the component of gsrc ⟂ d, eq. 6.8).
             let coef = dot(&d, gsrc) / dd;
-            let s_raw: Vec<F> = (0..n).map(|i| gsrc[i] - coef * d[i]).collect();
-            let s_raw_sq = dot(&s_raw, &s_raw);
+            for i in 0..n {
+                s[i] = gsrc[i] - coef * d[i];
+            }
+            let s_raw_sq = dot(s, s);
             let gsrc_sq = dot(gsrc, gsrc);
             if s_raw_sq <= degen * gsrc_sq {
                 break; // (6.12): ∇ℓ_t ∥ d, no useful search direction.
@@ -152,18 +187,21 @@ impl<F: Scalar> QuadraticModel<F> {
 
             // Rescale s ⟂ d, ‖s‖ = Δ̄.
             let s_scale = delta_bar / s_raw_sq.sqrt();
-            let s: Vec<F> = (0..n).map(|i| s_scale * s_raw[i]).collect();
-            let hs = self.lagrange_hessian_matvec(&lambda, &s);
+            for value in s.iter_mut() {
+                *value = s_scale * *value;
+            }
+            self.lagrange_hessian_matvec_into(lambda, s, hs);
 
             // ℓ_t(x_opt + d(θ)) with d(θ) = cosθ d + sinθ s. Using
             // ∇²ℓ_t d = ∇ℓ_t(x_opt + d) − ∇ℓ_t(x_opt) = grad_cur − grad_opt:
-            let hd: Vec<F> =
-                (0..n).map(|i| grad_cur[i] - grad_opt[i]).collect();
-            let d_g0 = dot(&d, &grad_opt);
-            let s_g0 = dot(&s, &grad_opt);
-            let d_hd = dot(&d, &hd);
-            let s_hd = dot(&s, &hd); // = dᵀ∇²ℓ_t s by symmetry
-            let s_hs = dot(&s, &hs);
+            for i in 0..n {
+                hd[i] = grad_cur[i] - grad_opt[i];
+            }
+            let d_g0 = dot(&d, grad_opt);
+            let s_g0 = dot(s, grad_opt);
+            let d_hd = dot(&d, hd);
+            let s_hd = dot(s, hd); // = dᵀ∇²ℓ_t s by symmetry
+            let s_hs = dot(s, hs);
             let ell_of = |theta: F| -> F {
                 let c = theta.cos();
                 let sn = theta.sin();
@@ -212,18 +250,17 @@ impl<F: Scalar> QuadraticModel<F> {
             // the parabola being seeded at the grid maximum.
             let c = theta_star.cos();
             let sn = theta_star.sin();
-            let d_new: Vec<F> = (0..n).map(|i| c * d[i] + sn * s[i]).collect();
-            let ell_new = ell_of(theta_star);
+            for i in 0..n {
+                d[i] = c * d[i] + sn * s[i];
+            }
             let ell_prev_abs = ell_d.abs();
-            d = d_new;
-            ell_d = ell_new;
+            ell_d = ell_of(theta_star);
 
             // ∇ℓ_t(x_opt + d_j) via the recurrence (eq. 6.14).
-            grad_cur = (0..n)
-                .map(|i| {
-                    (F::one() - c) * grad_opt[i] + c * grad_cur[i] + sn * hs[i]
-                })
-                .collect();
+            for i in 0..n {
+                grad_cur[i] =
+                    (F::one() - c) * grad_opt[i] + c * grad_cur[i] + sn * hs[i];
+            }
 
             // Termination (6.13): the iteration barely improved |ℓ_t|.
             let onep1 = from::<F>(1.1);
@@ -255,6 +292,7 @@ fn norm<F: Scalar>(v: &[F]) -> F {
 mod tests {
     use super::*;
     use crate::solver::powell::QuadraticModel;
+    use crate::solver::powell::update::UpdateWork;
 
     /// A smooth test objective whose model `initialize` can interpolate.
     fn quad(x: &[f64]) -> f64 {
@@ -346,7 +384,7 @@ mod tests {
             dot(&u0, &grad_opt) + 0.5 * dot(&u0, &hd)
         };
 
-        let res = model.biglag(t, delta_bar);
+        let res = model.biglag(t, delta_bar, &mut BiglagWork::default());
         let dnorm: f64 = res.d.iter().map(|x| x * x).sum::<f64>().sqrt();
         assert!(dnorm <= delta_bar * (1.0 + 1e-9), "‖d‖ = {dnorm} > Δ̄");
         assert!(
@@ -409,7 +447,7 @@ mod tests {
                     brute = brute.max(ell(&d).abs());
                 }
             }
-            let res = model.biglag(t, delta_bar);
+            let res = model.biglag(t, delta_bar, &mut BiglagWork::default());
             assert!(
                 res.tau.abs() >= 0.9 * brute,
                 "t={t}: biglag |ℓ_t|={} < 0.9 * brute {brute}",
@@ -437,9 +475,10 @@ mod tests {
             })
             .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
             .unwrap();
-        let res = model.biglag(t, 0.4);
+        let res = model.biglag(t, 0.4, &mut BiglagWork::default());
         let xnew: Vec<f64> = (0..2).map(|i| xopt[i] + res.d[i]).collect();
-        let ctx = model.prepare_update(&xnew);
+        let mut ctx = UpdateWork::default();
+        model.prepare_update(&xnew, &mut ctx);
         let sc = model.update_params(t, &ctx);
         assert!(sc.sigma.abs() > 1e-6, "σ = {} too small", sc.sigma);
     }

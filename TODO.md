@@ -273,10 +273,10 @@ tests already cover fixed parameter and residual lengths.
   [paired benchmark](crates/basin/benches/small_dense/README.md#slsqp-least-squares-scratch-follow-up)
   measures allocation and timing changes across box and linear inequality
   constraints and unconstrained problems.
-- [ ] **Reuse geometry and model-update buffers in the Powell solvers.**
-  Measure at fixed interpolation sizes where applicable. Match objective
-  evaluation counts and check BOBYQA's model rescue counts before comparing
-  time.
+- [x] **Reuse geometry and model-update buffers in the Powell solvers.** The
+  [paired benchmark](crates/basin/benches/small_dense/README.md#powell-buffer-reuse-follow-up)
+  compares allocations and time at fixed interpolation sizes with matching
+  objective evaluation and BOBYQA rescue counts.
 
 ### Finite-difference performance
 

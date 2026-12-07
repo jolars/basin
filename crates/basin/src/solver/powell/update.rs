@@ -37,17 +37,20 @@ pub(crate) static CANCELLATION_HITS: std::sync::atomic::AtomicU32 =
 pub(crate) static QINT_ADOPTIONS: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
 
-/// The `t`-independent quantities of one update, shared across candidate `t`
-/// values (Powell 2006, §4). Built by
-/// [`prepare_update`](QuadraticModel::prepare_update).
-pub(crate) struct UpdateContext<F = f64> {
-    /// `H w` in the suppressed `(m+n)` layout `[λ-part (m); g-part (n)]`
-    /// (eq. 4.25). The suppressed constant-term entry is absent.
+/// Scratch for one interpolation update and the candidate denominators it shares.
+#[derive(Default)]
+pub(crate) struct UpdateWork<F> {
+    /// `H w` in the suppressed `[λ; g]` layout (eq. 4.25).
     pub(crate) hw: Vec<F>,
     /// `β = ½‖x⁺−x0‖⁴ − wᵀ H w` (eq. 4.12, unclamped).
-    pub(crate) beta: F,
+    beta: F,
     /// The new displacement `x⁺ − x0`, length `n`.
     pub(crate) xnew: Vec<F>,
+    // After preparation, reuse w−v for e_t−Hw and the saved Ξ column.
+    difference: Vec<F>,
+    coefficients: Vec<F>,
+    omega_column: Vec<F>,
+    hessian_product: Vec<F>,
 }
 
 /// The per-`t` denominator scalars (Powell 2006, eq. 4.12). Built by
@@ -55,7 +58,7 @@ pub(crate) struct UpdateContext<F = f64> {
 pub(crate) struct UpdateScalars<F = f64> {
     /// `α = eₜᵀ H eₜ = Ω_{tt}`.
     pub(crate) alpha: F,
-    /// `β` (copied from the [`UpdateContext`]).
+    /// `β` (copied from the [`UpdateWork`]).
     pub(crate) beta: F,
     /// `τ = eₜᵀ H w`.
     pub(crate) tau: F,
@@ -74,22 +77,38 @@ impl<F: Scalar> QuadraticModel<F> {
     ///
     /// with `Ω v_λ = Σ_k sₖ zₖ (zₖ·v_λ)` from the stored factorization.
     ///
-    /// `pub(crate)` so RESCUE (the `bobyqa::rescue` module) can reuse it to
-    /// form `vlag = H·(w−v)` against the rebuilt provisional `H`.
+    /// Use [`Self::apply_h_into`] when the buffers are already available.
     pub(crate) fn apply_h(
         &self,
         v_lambda: &[F],
         v_g: &[F],
     ) -> (Vec<F>, Vec<F>) {
-        let n = self.n;
-        let m = self.m;
-        let rank = m - n - 1;
-        assert_eq!(v_lambda.len(), m, "apply_h: |v_lambda| must be m");
-        assert_eq!(v_g.len(), n, "apply_h: |v_g| must be n");
+        let mut out_lambda = vec![F::zero(); self.m];
+        let mut out_g = vec![F::zero(); self.n];
+        let mut coefficients = vec![F::zero(); self.zsign.len()];
+        self.apply_h_into(
+            v_lambda,
+            v_g,
+            &mut coefficients,
+            &mut out_lambda,
+            &mut out_g,
+        );
+        (out_lambda, out_g)
+    }
 
+    pub(crate) fn apply_h_into(
+        &self,
+        v_lambda: &[F],
+        v_g: &[F],
+        coefficients: &mut [F],
+        out_lambda: &mut [F],
+        out_g: &mut [F],
+    ) {
+        assert_eq!(v_lambda.len(), self.m, "apply_h: |v_lambda| must be m");
+        assert_eq!(v_g.len(), self.n, "apply_h: |v_g| must be n");
         // Traverse row-major Z contiguously while preserving each dot product's
         // summation order. Independent columns can then use vector instructions.
-        let mut coefficients = vec![F::zero(); rank];
+        coefficients.fill(F::zero());
         for (i, vi) in v_lambda.iter().enumerate() {
             for (sum, z) in coefficients.iter_mut().zip(self.zmat.row(i)) {
                 *sum = *sum + *z * *vi;
@@ -100,14 +119,12 @@ impl<F: Scalar> QuadraticModel<F> {
         }
 
         // λ-part: Ω v_λ (via factorization) + Ξᵀ v_g.
-        let mut out_lambda: Vec<F> = (0..m)
-            .map(|i| {
-                coefficients
-                    .iter()
-                    .zip(self.zmat.row(i))
-                    .fold(F::zero(), |acc, (coef, z)| acc + *coef * *z)
-            })
-            .collect();
+        for (i, output) in out_lambda.iter_mut().enumerate() {
+            *output = coefficients
+                .iter()
+                .zip(self.zmat.row(i))
+                .fold(F::zero(), |acc, (coef, z)| acc + *coef * *z);
+        }
         for (r, vr) in v_g.iter().enumerate() {
             for (out, b) in out_lambda.iter_mut().zip(self.bmat_xi.row(r)) {
                 *out = *out + *b * *vr;
@@ -115,7 +132,6 @@ impl<F: Scalar> QuadraticModel<F> {
         }
 
         // g-part: Ξ v_λ + Υ v_g.
-        let mut out_g = vec![F::zero(); n];
         for (r, out) in out_g.iter_mut().enumerate() {
             let acc = self
                 .bmat_xi
@@ -130,8 +146,6 @@ impl<F: Scalar> QuadraticModel<F> {
                 .zip(v_g)
                 .fold(acc, |acc, (b, v)| acc + *b * *v);
         }
-
-        (out_lambda, out_g)
     }
 
     /// The coefficients of the `t`-th Lagrange function `ℓ_t` of the current
@@ -148,21 +162,36 @@ impl<F: Scalar> QuadraticModel<F> {
             t < self.m,
             "lagrange_coeffs: t must index an interpolation point"
         );
-        // Read H's column directly instead of multiplying the full operator by
-        // a unit vector and evaluating its identically zero terms.
-        let lambda = (0..self.m)
-            .map(|i| {
-                self.zsign
-                    .iter()
-                    .zip(self.zmat.row(i))
-                    .zip(self.zmat.row(t))
-                    .fold(F::zero(), |acc, ((sign, zi), zt)| {
-                        acc + *sign * *zi * *zt
-                    })
-            })
-            .collect();
-        let g = (0..self.n).map(|r| self.bmat_xi.get(r, t)).collect();
+        let mut g = vec![F::zero(); self.n];
+        let mut lambda = vec![F::zero(); self.m];
+        self.lagrange_coeffs_into(t, &mut g, &mut lambda);
         (g, lambda)
+    }
+
+    pub(crate) fn lagrange_coeffs_into(
+        &self,
+        t: usize,
+        g: &mut [F],
+        lambda: &mut [F],
+    ) {
+        self.omega_column_into(t, lambda);
+        for (r, value) in g.iter_mut().enumerate() {
+            *value = self.bmat_xi.get(r, t);
+        }
+    }
+
+    fn omega_column_into(&self, t: usize, column: &mut [F]) {
+        let zt = self.zmat.row(t);
+        for (i, value) in column.iter_mut().enumerate() {
+            *value = self
+                .zsign
+                .iter()
+                .zip(self.zmat.row(i))
+                .zip(zt)
+                .fold(F::zero(), |acc, ((sign, zi), zt)| {
+                    acc + *sign * *zi * *zt
+                });
+        }
     }
 
     /// The right-hand side `r` of the §8 alternative-model interpolation system:
@@ -256,55 +285,82 @@ impl<F: Scalar> QuadraticModel<F> {
     /// 4.26, 4.12). Call once per iteration, then [`update_params`] per `t`.
     ///
     /// [`update_params`]: QuadraticModel::update_params
-    pub(crate) fn prepare_update(&self, xnew: &[F]) -> UpdateContext<F> {
+    pub(crate) fn prepare_update(&self, xnew: &[F], work: &mut UpdateWork<F>) {
+        work.xnew.clear();
+        work.xnew.extend_from_slice(xnew);
+        self.prepare_loaded_update(work);
+    }
+
+    /// Prepare a trial displacement given a step relative to the incumbent.
+    pub(crate) fn prepare_step_update(
+        &self,
+        d: &[F],
+        work: &mut UpdateWork<F>,
+    ) {
+        work.xnew.clear();
+        work.xnew.extend(
+            self.xpt
+                .row(self.kopt)
+                .iter()
+                .zip(d)
+                .map(|(&x, &di)| x + di),
+        );
+        self.prepare_loaded_update(work);
+    }
+
+    fn prepare_loaded_update(&self, work: &mut UpdateWork<F>) {
         let n = self.n;
         let m = self.m;
+        let xnew = &work.xnew;
         assert_eq!(xnew.len(), n, "prepare_update: xnew must have length n");
+        let zero = F::zero();
         let half = F::from_f64(0.5).expect("0.5 representable");
         let two = F::from_f64(2.0).expect("2.0 representable");
         let opt = self.kopt;
-        let xopt = self.xpt.row(opt).to_vec();
+        let xopt = self.xpt.row(opt);
 
-        // λ-parts of w (eq. 4.10) and v (eq. 4.24): w_i = ½((xᵢ−x0)·xnew)²,
-        // v_i = ½((xᵢ−x0)·xopt)². The g-parts are xnew and xopt themselves;
-        // the suppressed constant-term entry (= 1 for both) is dropped.
-        let mut w_lambda = vec![F::zero(); m];
-        let mut v_lambda = vec![F::zero(); m];
-        let mut wmv_lambda = vec![F::zero(); m];
-        for i in 0..m {
+        work.difference.resize(m + n, zero);
+        work.hw.resize(m + n, zero);
+        work.coefficients.resize(self.zsign.len(), zero);
+        let (wmv_lambda, wmv_g) = work.difference.split_at_mut(m);
+        let (hw_lambda, hw_g) = work.hw.split_at_mut(m);
+
+        // λ-parts of w and v (eqs. 4.10 and 4.24). Keep the individual
+        // w_opt and v_opt entries for eq. 4.26 below.
+        let mut w_opt = zero;
+        let mut v_opt = zero;
+        for (i, difference) in wmv_lambda.iter_mut().enumerate() {
             let xi = self.xpt.row(i);
             let dw = dot(xi, xnew);
-            let dv = dot(xi, &xopt);
-            w_lambda[i] = half * dw * dw;
-            v_lambda[i] = half * dv * dv;
-            wmv_lambda[i] = w_lambda[i] - v_lambda[i];
+            let dv = dot(xi, xopt);
+            let w = half * dw * dw;
+            let v = half * dv * dv;
+            *difference = w - v;
+            if i == opt {
+                w_opt = w;
+                v_opt = v;
+            }
         }
-        let mut wmv_g = vec![F::zero(); n];
         for k in 0..n {
             wmv_g[k] = xnew[k] - xopt[k];
         }
 
-        // H(w − v); then H w = H(w − v) + e_opt (eq. 4.25), exploiting H v = e_opt.
-        let (hwmv_lambda, hwmv_g) = self.apply_h(&wmv_lambda, &wmv_g);
-        let mut hw = vec![F::zero(); m + n];
-        hw[..m].copy_from_slice(&hwmv_lambda);
-        hw[m..(m + n)].copy_from_slice(&hwmv_g);
-        hw[opt] = hw[opt] + F::one();
-
-        // wᵀ H w via eq. 4.26 (the suppressed (w−v) has zero constant entry).
-        let wmv_h_wmv = dot(&wmv_lambda, &hwmv_lambda) + dot(&wmv_g, &hwmv_g);
-        let w_h_w = wmv_h_wmv + two * w_lambda[opt] - v_lambda[opt];
+        // H w = H(w − v) + e_opt (eq. 4.25), exploiting H v = e_opt.
+        self.apply_h_into(
+            wmv_lambda,
+            wmv_g,
+            &mut work.coefficients,
+            hw_lambda,
+            hw_g,
+        );
+        let wmv_h_wmv = dot(wmv_lambda, hw_lambda) + dot(wmv_g, hw_g);
+        hw_lambda[opt] = hw_lambda[opt] + F::one();
+        let w_h_w = wmv_h_wmv + two * w_opt - v_opt;
 
         // β = ½‖xnew‖⁴ − wᵀ H w (eq. 4.12, unclamped).
         let nrm2 = dot(xnew, xnew);
         let quartic = half * nrm2 * nrm2;
-        let beta = quartic - w_h_w;
-
-        UpdateContext {
-            hw,
-            beta,
-            xnew: xnew.to_vec(),
-        }
+        work.beta = quartic - w_h_w;
     }
 
     /// The per-`t` denominator scalars `α = Ω_{tt}`, `τ = (H w)_t`, and
@@ -313,7 +369,7 @@ impl<F: Scalar> QuadraticModel<F> {
     pub(crate) fn update_params(
         &self,
         t: usize,
-        ctx: &UpdateContext<F>,
+        ctx: &UpdateWork<F>,
     ) -> UpdateScalars<F> {
         assert!(
             t < self.m,
@@ -356,13 +412,17 @@ impl<F: Scalar> QuadraticModel<F> {
     pub(crate) fn commit_update(
         &mut self,
         t: usize,
-        ctx: &UpdateContext<F>,
+        ctx: &mut UpdateWork<F>,
         scalars: &UpdateScalars<F>,
         f_new: F,
     ) {
         // Q interpolates F at x_opt, so its unstored constant cancels.
-        let q_new = self.eval_change(&ctx.xnew);
-        let q_opt = self.eval_change(self.xpt.row(self.kopt));
+        ctx.hessian_product.resize(self.n, F::zero());
+        let q_new = self.eval_change_with(&ctx.xnew, &mut ctx.hessian_product);
+        let q_opt = self.eval_change_with(
+            self.xpt.row(self.kopt),
+            &mut ctx.hessian_product,
+        );
         let df = (f_new - self.fval[self.kopt]) - (q_new - q_opt);
         self.commit_update_with_residual(t, ctx, scalars, f_new, df);
     }
@@ -372,7 +432,7 @@ impl<F: Scalar> QuadraticModel<F> {
     pub(crate) fn commit_update_with_residual(
         &mut self,
         t: usize,
-        ctx: &UpdateContext<F>,
+        ctx: &mut UpdateWork<F>,
         scalars: &UpdateScalars<F>,
         f_new: F,
         df: F,
@@ -389,38 +449,15 @@ impl<F: Scalar> QuadraticModel<F> {
         let tau = scalars.tau;
         let sigma = scalars.sigma;
 
-        // Preserve quantities needed for the H update.
-        // ehw = e_t − H w (suppressed [λ; g]).
-        let mut ehw_lambda = vec![F::zero(); m];
+        // Save e_t − H w's λ-part and H e_t before updating Ξ and Ω.
+        let (ehw_lambda, het_g) = ctx.difference.split_at_mut(m);
+        let (hw_lambda, hw_g) = ctx.hw.split_at(m);
         for i in 0..m {
             let e = if i == t { F::one() } else { F::zero() };
-            ehw_lambda[i] = e - ctx.hw[i];
+            ehw_lambda[i] = e - hw_lambda[i];
         }
-        let mut ehw_g = vec![F::zero(); n];
-        for r in 0..n {
-            ehw_g[r] = -ctx.hw[m + r];
-        }
-        // het = H e_t: λ-part is Ω column t, g-part is Ξ column t.
-        let mut het_lambda = vec![F::zero(); m];
-        for i in 0..m {
-            let mut acc = F::zero();
-            for ((sign, zi), zt) in self
-                .zsign
-                .iter()
-                .zip(self.zmat.row(i))
-                .zip(self.zmat.row(t))
-            {
-                acc = acc + *sign * *zi * *zt;
-            }
-            het_lambda[i] = acc;
-        }
-        let mut het_g = vec![F::zero(); n];
-        for r in 0..n {
-            het_g[r] = self.bmat_xi.get(r, t);
-        }
-        // OLD point t and its implicit-Hessian coefficient (eq. 4.29).
-        let old_xt = self.xpt.row(t).to_vec();
-        let old_gamma_t = self.gamma[t];
+        ctx.omega_column.resize(m, F::zero());
+        self.lagrange_coeffs_into(t, het_g, &mut ctx.omega_column);
 
         let inv_sigma = F::one() / sigma;
 
@@ -431,63 +468,53 @@ impl<F: Scalar> QuadraticModel<F> {
                 .bmat_xi
                 .row_mut(r)
                 .iter_mut()
-                .zip(&ehw_lambda)
-                .zip(&het_lambda)
+                .zip(ehw_lambda.iter())
+                .zip(&ctx.omega_column)
             {
-                let term = alpha * ehw_g[r] * *ehw - beta * het_g[r] * *het
-                    + tau * (het_g[r] * *ehw + ehw_g[r] * *het);
+                let ehw_r = -hw_g[r];
+                let term = alpha * ehw_r * *ehw - beta * het_g[r] * *het
+                    + tau * (het_g[r] * *ehw + ehw_r * *het);
                 *entry = *entry + inv_sigma * term;
             }
         }
         for r in 0..n {
-            for ((entry, ehw), het) in
-                self.bmat_ups.row_mut(r).iter_mut().zip(&ehw_g).zip(&het_g)
+            let ehw_r = -hw_g[r];
+            for ((entry, hw), het) in self
+                .bmat_ups
+                .row_mut(r)
+                .iter_mut()
+                .zip(hw_g)
+                .zip(het_g.iter())
             {
-                let term = alpha * ehw_g[r] * *ehw - beta * het_g[r] * *het
-                    + tau * (het_g[r] * *ehw + ehw_g[r] * *het);
+                let ehw = -*hw;
+                let term = alpha * ehw_r * ehw - beta * het_g[r] * *het
+                    + tau * (het_g[r] * ehw + ehw_r * *het);
                 *entry = *entry + inv_sigma * term;
             }
         }
 
         // Update the Ω factorization (eqs. 4.17–4.20).
-        self.update_omega_factorization(t, &ehw_lambda, tau, sigma, beta);
+        self.update_omega_factorization(t, ehw_lambda, tau, sigma, beta);
 
-        // Install the new interpolation point.
-        self.xpt.row_mut(t).copy_from_slice(&ctx.xnew);
-        self.fval[t] = f_new;
-
-        // H⁺e_t consists of column t of Ω⁺ and Ξ⁺.
-        let mut hcol_lambda = vec![F::zero(); m];
-        for i in 0..m {
-            let mut acc = F::zero();
-            for ((sign, zi), zt) in self
-                .zsign
-                .iter()
-                .zip(self.zmat.row(i))
-                .zip(self.zmat.row(t))
-            {
-                acc = acc + *sign * *zi * *zt;
-            }
-            hcol_lambda[i] = acc;
-        }
-        let mut hcol_g = vec![F::zero(); n];
-        for r in 0..n {
-            hcol_g[r] = self.bmat_xi.get(r, t);
-        }
-
-        // Update the model (eqs. 4.29, 4.30).
-        // Γ⁺ = Γ + γ_t (x_t^old − x0)(x_t^old − x0)ᵀ.
+        // Update Γ from point t before replacing that point (eq. 4.29).
+        let old_xt = self.xpt.row(t);
+        let old_gamma_t = self.gamma[t];
         for i in 0..n {
             for (entry, xj) in
-                self.gamma_explicit.row_mut(i).iter_mut().zip(&old_xt)
+                self.gamma_explicit.row_mut(i).iter_mut().zip(old_xt)
             {
                 let add = old_gamma_t * old_xt[i] * *xj;
                 *entry = *entry + add;
             }
         }
+        self.xpt.row_mut(t).copy_from_slice(&ctx.xnew);
+        self.fval[t] = f_new;
+
+        // H⁺e_t consists of column t of Ω⁺ and Ξ⁺.
+        self.omega_column_into(t, &mut ctx.omega_column);
         // λ⁺ = df · (H⁺ e_t)_λ ; γ⁺_t = λ⁺_t, γ⁺_j = γ_j + λ⁺_j (j ≠ t).
         for j in 0..m {
-            let lam = df * hcol_lambda[j];
+            let lam = df * ctx.omega_column[j];
             if j == t {
                 self.gamma[j] = lam;
             } else {
@@ -496,7 +523,7 @@ impl<F: Scalar> QuadraticModel<F> {
         }
         // ∇Q⁺(x0) = ∇Q_old(x0) + g⁺, g⁺ = df · (H⁺ e_t)_g.
         for k in 0..n {
-            self.gq[k] = self.gq[k] + df * hcol_g[k];
+            self.gq[k] = self.gq[k] + df * self.bmat_xi.get(k, t);
         }
 
         let mut kopt = 0;
@@ -589,12 +616,8 @@ impl<F: Scalar> QuadraticModel<F> {
                 CANCELLATION_HITS
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
-                // Capture the OLD columns z_1 (positive) and z_2 (negative);
-                // both new columns are linear combinations of them.
-                let z1: Vec<F> = (0..m).map(|i| self.zmat.get(i, kp)).collect();
-                let z2: Vec<F> = (0..m).map(|i| self.zmat.get(i, kn)).collect();
-                let zt1 = z1[t];
-                let zt2 = z2[t];
+                let zt1 = self.zmat.get(t, kp);
+                let zt2 = self.zmat.get(t, kn);
 
                 if beta >= F::zero() {
                     // eq. 4.19: ζ = τ² + β Z_{t,1}².
@@ -602,11 +625,12 @@ impl<F: Scalar> QuadraticModel<F> {
                     let inv_sqrt_zeta = F::one() / zeta.abs().sqrt();
                     let inv_sqrt_zs = F::one() / (zeta * sigma).abs().sqrt();
                     for i in 0..m {
-                        let new1 =
-                            inv_sqrt_zeta * (tau * z1[i] + zt1 * chop[i]);
+                        let z1 = self.zmat.get(i, kp);
+                        let z2 = self.zmat.get(i, kn);
+                        let new1 = inv_sqrt_zeta * (tau * z1 + zt1 * chop[i]);
                         let new2 = inv_sqrt_zs
-                            * (-beta * zt1 * zt2 * z1[i]
-                                + zeta * z2[i]
+                            * (-beta * zt1 * zt2 * z1
+                                + zeta * z2
                                 + tau * zt2 * chop[i]);
                         self.zmat.set(i, kp, new1);
                         self.zmat.set(i, kn, new2);
@@ -619,12 +643,13 @@ impl<F: Scalar> QuadraticModel<F> {
                     let inv_sqrt_zeta = F::one() / zeta.abs().sqrt();
                     let inv_sqrt_zs = F::one() / (zeta * sigma).abs().sqrt();
                     for i in 0..m {
+                        let z1 = self.zmat.get(i, kp);
+                        let z2 = self.zmat.get(i, kn);
                         let new1 = inv_sqrt_zs
-                            * (zeta * z1[i]
-                                + beta * zt1 * zt2 * z2[i]
+                            * (zeta * z1
+                                + beta * zt1 * zt2 * z2
                                 + tau * zt1 * chop[i]);
-                        let new2 =
-                            inv_sqrt_zeta * (tau * z2[i] + zt2 * chop[i]);
+                        let new2 = inv_sqrt_zeta * (tau * z2 + zt2 * chop[i]);
                         self.zmat.set(i, kp, new1);
                         self.zmat.set(i, kn, new2);
                     }
@@ -781,7 +806,8 @@ mod tests {
 
         // A generic new point.
         let xnew = vec![0.15, 0.35];
-        let ctx = model.prepare_update(&xnew);
+        let mut ctx = UpdateWork::default();
+        model.prepare_update(&xnew, &mut ctx);
 
         // Dense reference quantities.
         let wf = full_w(&model, &xnew);
@@ -944,7 +970,7 @@ mod tests {
     /// Pick the non-`opt` interpolation index with the largest `|σ|` for the
     /// proposed update: a stand-in for the §7 MOVE rule, keeping the test's
     /// chosen `t` well away from a zero denominator.
-    fn best_t(model: &QuadraticModel<f64>, ctx: &UpdateContext<f64>) -> usize {
+    fn best_t(model: &QuadraticModel<f64>, ctx: &UpdateWork<f64>) -> usize {
         let mut best = None;
         let mut best_abs = -1.0;
         for t in 0..model.m() {
@@ -972,11 +998,12 @@ mod tests {
         let mut model = QuadraticModel::initialize(vec![x0v], 0.15, 3, f);
 
         let xnew = vec![0.9];
-        let ctx = model.prepare_update(&xnew);
+        let mut ctx = UpdateWork::default();
+        model.prepare_update(&xnew, &mut ctx);
         let t = best_t(&model, &ctx);
         let scalars = model.update_params(t, &ctx);
         let f_new = f(&[x0v + xnew[0]]);
-        model.commit_update(t, &ctx, &scalars, f_new);
+        model.commit_update(t, &mut ctx, &scalars, f_new);
 
         // df = 0 ⇒ model coefficients unchanged and γ still zero.
         assert!((model.gradient()[0] - (b + c * x0v)).abs() < 1e-9);
@@ -1003,11 +1030,12 @@ mod tests {
         let mut model = QuadraticModel::initialize(x0.clone(), 0.2, 5, f);
 
         let xnew = vec![0.5, 0.4];
-        let ctx = model.prepare_update(&xnew);
+        let mut ctx = UpdateWork::default();
+        model.prepare_update(&xnew, &mut ctx);
         let t = best_t(&model, &ctx);
         let scalars = model.update_params(t, &ctx);
         let xabs: Vec<f64> = x0.iter().zip(&xnew).map(|(a, b)| a + b).collect();
-        model.commit_update(t, &ctx, &scalars, f(&xabs));
+        model.commit_update(t, &mut ctx, &scalars, f(&xabs));
 
         assert_h_matches_inverse(&model, 1e-9);
     }
@@ -1025,22 +1053,24 @@ mod tests {
             // only point outside that plane. Its Lagrange function is linear,
             // so its row in Z is zero even though the KKT matrix is invertible.
             let xnew = [1.0, 1.0, 0.0];
-            let ctx = model.prepare_update(&xnew);
+            let mut ctx = UpdateWork::default();
+            model.prepare_update(&xnew, &mut ctx);
             let scalars = model.update_params(6, &ctx);
-            model.commit_update(6, &ctx, &scalars, f(&xnew));
+            model.commit_update(6, &mut ctx, &scalars, f(&xnew));
             assert_h_matches_inverse(&model, 1e-12);
 
             let t = 3;
             assert!((0..3).all(|k| model.zmat.get(t, k) == 0.0));
             let xnew = [0.25, -0.5, height];
-            let ctx = model.prepare_update(&xnew);
+            let mut ctx = UpdateWork::default();
+            model.prepare_update(&xnew, &mut ctx);
             let scalars = model.update_params(t, &ctx);
             assert_eq!(scalars.alpha, 0.0);
             assert!((scalars.tau - height).abs() < 1e-12);
             assert_eq!(scalars.sigma, scalars.tau * scalars.tau);
             assert!(scalars.sigma > 0.0);
 
-            model.commit_update(t, &ctx, &scalars, f(&xnew));
+            model.commit_update(t, &mut ctx, &scalars, f(&xnew));
             assert_h_matches_inverse(&model, 1e-12);
 
             let xopt = model.xpt_row(model.kopt());
@@ -1083,7 +1113,8 @@ mod tests {
             let xnew: Vec<f64> =
                 (0..n).map(|k| xopt[k] + 0.25 * rand()).collect();
 
-            let ctx = model.prepare_update(&xnew);
+            let mut ctx = UpdateWork::default();
+            model.prepare_update(&xnew, &mut ctx);
             let t = best_t(&model, &ctx);
             let scalars = model.update_params(t, &ctx);
             // MOVE keeps |σ| comfortably away from zero; skip otherwise.
@@ -1092,7 +1123,7 @@ mod tests {
             }
             let xabs: Vec<f64> =
                 x0.iter().zip(&xnew).map(|(a, b)| a + b).collect();
-            model.commit_update(t, &ctx, &scalars, f(&xabs));
+            model.commit_update(t, &mut ctx, &scalars, f(&xabs));
 
             assert_h_matches_inverse(&model, 1e-7);
         }
@@ -1199,11 +1230,12 @@ mod tests {
         let mut model = QuadraticModel::initialize(x0.clone(), 0.15, 5, f);
 
         let xnew = vec![0.3, -0.25];
-        let ctx = model.prepare_update(&xnew);
+        let mut ctx = UpdateWork::default();
+        model.prepare_update(&xnew, &mut ctx);
         let t = best_t(&model, &ctx);
         let scalars = model.update_params(t, &ctx);
         let xabs: Vec<f64> = x0.iter().zip(&xnew).map(|(a, b)| a + b).collect();
-        model.commit_update(t, &ctx, &scalars, f(&xabs));
+        model.commit_update(t, &mut ctx, &scalars, f(&xabs));
 
         assert_h_matches_inverse(&model, 1e-9);
     }

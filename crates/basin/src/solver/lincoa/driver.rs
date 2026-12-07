@@ -18,8 +18,9 @@
 
 use crate::core::math::Scalar;
 use crate::solver::powell::QuadraticModel;
+use crate::solver::powell::update::UpdateWork;
 
-use super::geometry::{geostep, setdrop_tr, update_rescon};
+use super::geometry::{GeometryWork, geostep, setdrop_tr, update_rescon};
 use super::getact::ActiveSetQr;
 use super::init::LinearSetup;
 use super::trstep::trstep;
@@ -43,7 +44,15 @@ pub(crate) struct StepOutcome {
 
 /// The resumable working state of a LINCOA run.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(bound(deserialize = "F: serde::Deserialize<'de> + Default"))
+)]
 pub(crate) struct LincoaWork<F = f64> {
+    #[cfg_attr(feature = "serde", serde(skip))]
+    update: UpdateWork<F>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    geometry: GeometryWork<F>,
     pub(crate) model: QuadraticModel<F>,
     /// Unit-normalized constraint normals, `n × m` column-major.
     amat: Vec<F>,
@@ -170,6 +179,8 @@ impl<F: Scalar> LincoaWork<F> {
         let best_f = model.fopt();
         let big = F::from_f64(1e30).expect("1e30 representable");
         let work = Self {
+            update: UpdateWork::default(),
+            geometry: GeometryWork::default(),
             model,
             amat,
             bvec,
@@ -353,14 +364,25 @@ impl<F: Scalar> LincoaWork<F> {
             }
             let ximproved = f_new < f_opt;
 
-            knew_tr =
-                setdrop_tr(&self.model, ximproved, &d, self.delta, self.rho);
+            knew_tr = setdrop_tr(
+                &self.model,
+                ximproved,
+                &d,
+                self.delta,
+                self.rho,
+                &mut self.update,
+            );
             if let Some(knew) = knew_tr {
                 let old_kopt = self.model.kopt();
-                let ctx = self.model.prepare_update(&xnew_disp);
-                let sc = self.model.update_params(knew, &ctx);
+                self.model.prepare_update(&xnew_disp, &mut self.update);
+                let sc = self.model.update_params(knew, &self.update);
                 if sc.sigma != zero {
-                    self.model.commit_update(knew, &ctx, &sc, f_new);
+                    self.model.commit_update(
+                        knew,
+                        &mut self.update,
+                        &sc,
+                        f_new,
+                    );
                     // PRIMA `updatexf`: kopt = knew iff the point improved (and is
                     // feasible). The shared `commit_update` instead refreshes kopt
                     // to argmin fval, which would wrongly pick an infeasible
@@ -410,6 +432,8 @@ impl<F: Scalar> LincoaWork<F> {
                 &self.amat,
                 &self.rescon,
                 &self.qr,
+                &mut self.update,
+                &mut self.geometry,
             );
             let f_opt = self.model.fopt();
             let kopt = self.model.kopt();
@@ -422,10 +446,15 @@ impl<F: Scalar> LincoaWork<F> {
             let ximproved = f_new < f_opt && feasible;
 
             let old_kopt = self.model.kopt();
-            let ctx = self.model.prepare_update(&xnew_disp);
-            let sc = self.model.update_params(knew_geo, &ctx);
+            self.model.prepare_update(&xnew_disp, &mut self.update);
+            let sc = self.model.update_params(knew_geo, &self.update);
             if sc.sigma != zero {
-                self.model.commit_update(knew_geo, &ctx, &sc, f_new);
+                self.model.commit_update(
+                    knew_geo,
+                    &mut self.update,
+                    &sc,
+                    f_new,
+                );
                 // Feasibility-aware kopt (PRIMA `updatexf`): a geometry point may
                 // be infeasible, so never let argmin-fval promote it to x_opt.
                 self.model.kopt = if ximproved { knew_geo } else { old_kopt };

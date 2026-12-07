@@ -28,6 +28,7 @@
 
 use crate::core::math::Scalar;
 use crate::solver::powell::QuadraticModel;
+use crate::solver::powell::update::UpdateWork;
 
 use super::getact::ActiveSetQr;
 
@@ -46,31 +47,15 @@ fn norm<F: Scalar>(v: &[F]) -> F {
     dot(v, v).sqrt()
 }
 
-/// The update denominator `σ` for replacing each interpolation point `k` with
-/// `x_opt + d` (PRIMA `calden`), via one `prepare_update` and a per-`k`
-/// `update_params`. `d` is relative to `x_opt`.
-fn denominators<F: Scalar>(model: &QuadraticModel<F>, d: &[F]) -> Vec<F> {
-    let n = model.n();
-    let kopt = model.kopt();
-    let xopt = model.xpt_row(kopt).to_vec();
-    let xnew_disp: Vec<F> = (0..n).map(|i| xopt[i] + d[i]).collect();
-    let ctx = model.prepare_update(&xnew_disp);
-    (0..model.m())
-        .map(|k| model.update_params(k, &ctx).sigma)
-        .collect()
-}
-
-/// `‖x_t − center‖²` for every interpolation point.
-fn distsq_to<F: Scalar>(model: &QuadraticModel<F>, center: &[F]) -> Vec<F> {
-    let n = model.n();
-    (0..model.m())
-        .map(|k| {
-            let row = model.xpt_row(k);
-            (0..n).fold(F::zero(), |a, i| {
-                a + (row[i] - center[i]) * (row[i] - center[i])
-            })
-        })
-        .collect()
+#[derive(Default)]
+pub(crate) struct GeometryWork<F> {
+    gradient: Vec<F>,
+    lambda: Vec<F>,
+    hessian_product: Vec<F>,
+    step_lengths: Vec<F>,
+    lagrange_values: Vec<F>,
+    constraint_status: Vec<i8>,
+    candidate: Vec<F>,
 }
 
 /// Project `g` onto the null space of the active constraint normals, i.e. onto
@@ -82,15 +67,15 @@ fn project_null<F: Scalar>(
     n: usize,
     nact: usize,
     g: &[F],
-) -> Vec<F> {
-    let mut p = vec![F::zero(); n];
+    p: &mut [F],
+) {
+    p.fill(F::zero());
     for col in nact..n {
         let coeff = (0..n).fold(F::zero(), |a, r| a + g[r] * qfac[r + col * n]);
         for r in 0..n {
             p[r] = p[r] + coeff * qfac[r + col * n];
         }
     }
-    p
 }
 
 /// Choose the interpolation point to drop after a trust-region step (PRIMA
@@ -107,54 +92,45 @@ pub(crate) fn setdrop_tr<F: Scalar>(
     d: &[F],
     delta: F,
     rho: F,
+    update: &mut UpdateWork<F>,
 ) -> Option<usize> {
-    let n = model.n();
     let kopt = model.kopt();
-    let zero = F::zero();
     let one = F::one();
-    let tenth = F::from_f64(0.1).expect("0.1 representable");
-
-    let center: Vec<F> = if ximproved {
-        let xopt = model.xpt_row(kopt);
-        (0..n).map(|i| xopt[i] + d[i]).collect()
+    let zero = F::zero();
+    model.prepare_step_update(d, update);
+    let center = if ximproved {
+        &update.xnew
     } else {
-        model.xpt_row(kopt).to_vec()
+        model.xpt_row(kopt)
     };
-    let distsq = distsq_to(model, &center);
-    let scale = (tenth * delta).max(rho);
+    let scale = (F::from_f64(0.1).expect("0.1 representable") * delta).max(rho);
     let scale2 = scale * scale;
-    let den = denominators(model, d);
-
-    let mut score = vec![zero; model.m()];
+    let mut best_score = F::neg_infinity();
+    let mut best_distance = F::neg_infinity();
+    let mut knew = 0;
+    let mut farthest = 0;
     for k in 0..model.m() {
-        let w = (distsq[k] / scale2).max(one);
-        let w3 = w * w * w; // LINCOA weight power 3
-        score[k] = w3 * den[k].abs();
-    }
-    if !ximproved {
-        score[kopt] = -one;
+        let distsq = model.distance_squared(k, center);
+        if distsq > best_distance {
+            best_distance = distsq;
+            farthest = k;
+        }
+        if !ximproved && k == kopt {
+            continue;
+        }
+        let w = (distsq / scale2).max(one);
+        let sigma = model.update_params(k, update).sigma;
+        let score = w * w * w * sigma.abs();
+        if score > best_score {
+            best_score = score;
+            knew = k;
+        }
     }
 
-    if score.iter().any(|&s| s > zero) {
-        let mut knew = 0;
-        let mut best = F::neg_infinity();
-        for k in 0..model.m() {
-            if !score[k].is_nan() && score[k] > best {
-                best = score[k];
-                knew = k;
-            }
-        }
+    if best_score > zero {
         Some(knew)
     } else if ximproved {
-        let mut knew = 0;
-        let mut best = F::neg_infinity();
-        for k in 0..model.m() {
-            if !distsq[k].is_nan() && distsq[k] > best {
-                best = distsq[k];
-                knew = k;
-            }
-        }
-        Some(knew)
+        Some(farthest)
     } else {
         None
     }
@@ -165,6 +141,7 @@ pub(crate) fn setdrop_tr<F: Scalar>(
 /// `amat`/`rescon` and the active-set QR `warm` describe the linear feasible
 /// region. Returns `(s, feasible)` with `‖s‖ ≈ delbar`; `feasible` reports
 /// whether `x_opt + s` satisfies the relevant inequality constraints.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn geostep<F: Scalar>(
     model: &QuadraticModel<F>,
     knew: usize,
@@ -172,6 +149,8 @@ pub(crate) fn geostep<F: Scalar>(
     amat: &[F],
     rescon: &[F],
     warm: &ActiveSetQr<F>,
+    update: &mut UpdateWork<F>,
+    work: &mut GeometryWork<F>,
 ) -> (Vec<F>, bool) {
     let n = model.n();
     let m = rescon.len();
@@ -182,35 +161,46 @@ pub(crate) fn geostep<F: Scalar>(
     let ten = F::from_f64(10.0).expect("10 representable");
     let eps = F::epsilon();
 
-    let xopt = model.xpt_row(kopt).to_vec();
+    let xopt = model.xpt_row(kopt);
 
     // KNEW-th Lagrange function: implicit coeffs `pqlag`, gradient `glag` at x_opt.
-    let (g0, pqlag) = model.lagrange_coeffs(knew);
-    let hxopt = model.lagrange_hessian_matvec(&pqlag, &xopt);
-    let glag: Vec<F> = (0..n).map(|i| g0[i] + hxopt[i]).collect();
+    work.gradient.resize(n, zero);
+    work.lambda.resize(model.m(), zero);
+    work.hessian_product.resize(n, zero);
+    let glag = &mut work.gradient;
+    model.lagrange_coeffs_into(knew, glag, &mut work.lambda);
+    let pqlag = &work.lambda;
+    let product = &mut work.hessian_product;
+    model.lagrange_hessian_matvec_into(pqlag, xopt, product);
+    for i in 0..n {
+        glag[i] = glag[i] + product[i];
+    }
 
     // --- Candidate 1: line search through XOPT and another interpolation point. ---
-    let mut distsq = distsq_to(model, &xopt);
-    distsq[kopt] = one; // artificial positive (avoids div-by-zero; unused)
-    let dderiv: Vec<F> = (0..model.m())
-        .map(|k| {
-            let row = model.xpt_row(k);
-            (0..n).fold(zero, |a, i| a + glag[i] * (row[i] - xopt[i]))
-        })
-        .collect();
-
-    let mut stplen: Vec<F> =
-        (0..model.m()).map(|k| -delbar / distsq[k].sqrt()).collect();
-    let mut vlagabs: Vec<F> = (0..model.m())
-        .map(|k| (stplen[k] * (one - stplen[k]) * dderiv[k]).abs())
-        .collect();
-    // KNEW gets the maximizer of |PHI_knew(t)| (PHI(0)=0, PHI(1)=1).
-    if dderiv[knew] * (dderiv[knew] - one) < zero {
-        stplen[knew] = -stplen[knew];
+    work.step_lengths.resize(model.m(), zero);
+    work.lagrange_values.resize(model.m(), zero);
+    let stplen = &mut work.step_lengths;
+    let vlagabs = &mut work.lagrange_values;
+    for k in 0..model.m() {
+        let row = model.xpt_row(k);
+        let dderiv = (0..n).fold(zero, |a, i| a + glag[i] * (row[i] - xopt[i]));
+        if k == kopt {
+            stplen[k] = -delbar / one.sqrt();
+            vlagabs[k] = -one;
+            continue;
+        }
+        let mut step = -delbar / model.distance_squared(k, xopt).sqrt();
+        // KNEW gets the maximizer of |PHI_knew(t)| (PHI(0)=0, PHI(1)=1).
+        vlagabs[k] = if k == knew {
+            if dderiv * (dderiv - one) < zero {
+                step = -step;
+            }
+            (step * dderiv).abs() + step * step * (dderiv - one).abs()
+        } else {
+            (step * (one - step) * dderiv).abs()
+        };
+        stplen[k] = step;
     }
-    vlagabs[knew] = (stplen[knew] * dderiv[knew]).abs()
-        + stplen[knew] * stplen[knew] * (dderiv[knew] - one).abs();
-    vlagabs[kopt] = -one;
 
     // Pick the line K (default KNEW unless another strictly exceeds it).
     let mut kline = knew;
@@ -228,28 +218,35 @@ pub(crate) fn geostep<F: Scalar>(
     let row = model.xpt_row(kline);
     let mut s: Vec<F> =
         (0..n).map(|i| stplen[kline] * (row[i] - xopt[i])).collect();
-    let mut denabs = denominators(model, &s)[knew].abs();
+    model.prepare_step_update(&s, update);
+    let mut denabs = model.update_params(knew, update).sigma.abs();
 
     // --- Candidate 2: steepest-ascent step of the Lagrange function. ---
-    let gnorm = norm(&glag);
+    work.candidate.resize(n, zero);
+    let candidate = &mut work.candidate;
+    let gnorm = norm(glag);
     if gnorm > eps && gnorm.is_finite() {
-        let mut gstp: Vec<F> =
-            (0..n).map(|i| (delbar / gnorm) * glag[i]).collect();
-        let hg = model.lagrange_hessian_matvec(&pqlag, &gstp);
-        if dot(&gstp, &hg) < zero {
-            for v in gstp.iter_mut() {
+        for i in 0..n {
+            candidate[i] = (delbar / gnorm) * glag[i];
+        }
+        model.lagrange_hessian_matvec_into(pqlag, candidate, product);
+        if dot(candidate, product) < zero {
+            for v in candidate.iter_mut() {
                 *v = -*v;
             }
         }
-        let den_knew = denominators(model, &gstp)[knew].abs();
+        model.prepare_step_update(candidate, update);
+        let den_knew = model.update_params(knew, update).sigma.abs();
         if den_knew > denabs || denabs.is_nan() {
             denabs = den_knew;
-            s = gstp;
+            s.copy_from_slice(candidate);
         }
     }
 
     // RSTAT: -1 irrelevant (|rescon| >= delbar), 0 active, 1 inactive & relevant.
-    let mut rstat = vec![1i8; m];
+    work.constraint_status.resize(m, 1);
+    let rstat = &mut work.constraint_status;
+    rstat.fill(1);
     for j in 0..m {
         if rescon[j].abs() >= delbar {
             rstat[j] = -1;
@@ -276,35 +273,38 @@ pub(crate) fn geostep<F: Scalar>(
 
     // --- Candidate 3: projected gradient step (only when constraints active). ---
     if warm.nact > 0 {
-        let pglag = project_null(&warm.qfac, n, warm.nact, &glag);
-        let pgnorm = norm(&pglag);
+        project_null(&warm.qfac, n, warm.nact, glag, candidate);
+        let pgnorm = norm(candidate);
         if pgnorm > eps && pgnorm.is_finite() {
-            let mut pgstp: Vec<F> =
-                (0..n).map(|i| (delbar / pgnorm) * pglag[i]).collect();
-            let hpg = model.lagrange_hessian_matvec(&pqlag, &pgstp);
-            if dot(&pgstp, &hpg) < zero {
-                for v in pgstp.iter_mut() {
+            for v in candidate.iter_mut() {
+                *v = (delbar / pgnorm) * *v;
+            }
+            model.lagrange_hessian_matvec_into(pqlag, candidate, product);
+            if dot(candidate, product) < zero {
+                for v in candidate.iter_mut() {
                     *v = -*v;
                 }
             }
             // Constraint violation over inactive & relevant constraints only.
-            let cstrv = cstrv_of(&pgstp, &|r| r == 1);
+            let cstrv = cstrv_of(candidate, &|r| r == 1);
             // Rounding tolerance: active normals are orthogonal to PGSTP in theory.
             let mut active_inf = zero;
             for ic in 0..warm.nact {
-                let v = col_dot(&pgstp, amat, warm.iact[ic], n).abs();
+                let v = col_dot(candidate, amat, warm.iact[ic], n).abs();
                 if v > active_inf {
                     active_inf = v;
                 }
             }
-            let cvtol = (eps * norm(&pgstp)).max(ten * active_inf);
+            let cvtol = (eps * norm(candidate)).max(ten * active_inf);
             let mut take = false;
             if cstrv <= cvtol {
                 let tenth = F::from_f64(0.1).expect("0.1 representable");
-                take = denominators(model, &pgstp)[knew].abs() > tenth * denabs;
+                model.prepare_step_update(candidate, update);
+                take = model.update_params(knew, update).sigma.abs()
+                    > tenth * denabs;
             }
             if take || denabs.is_nan() {
-                s = pgstp;
+                s.copy_from_slice(candidate);
                 feasible = cstrv <= cvtol;
             }
         }
@@ -312,12 +312,15 @@ pub(crate) fn geostep<F: Scalar>(
 
     // --- Fallback: a finite displacement toward XPT(knew) if S is NaN. ---
     if s.iter().any(|v| v.is_nan()) {
-        let raw: Vec<F> =
-            (0..n).map(|i| model.xpt_row(knew)[i] - xopt[i]).collect();
-        let scaling = delbar / norm(&raw);
+        for i in 0..n {
+            candidate[i] = model.xpt_row(knew)[i] - xopt[i];
+        }
+        let scaling = delbar / norm(candidate);
         let factor = (F::from_f64(0.6).expect("0.6 representable") * scaling)
             .max(half.min(scaling));
-        s = raw.iter().map(|&v| factor * v).collect();
+        for i in 0..n {
+            s[i] = factor * candidate[i];
+        }
         feasible = cstrv_of(&s, &|r| r >= 0) <= zero;
     }
 
@@ -428,7 +431,8 @@ mod tests {
             &diag_quadratic(h, c),
         );
         let d = [0.1, 0.05];
-        let knew = setdrop_tr(&model, true, &d, 0.3, 0.3);
+        let knew =
+            setdrop_tr(&model, true, &d, 0.3, 0.3, &mut UpdateWork::default());
         assert!(knew.is_some());
     }
 
@@ -449,11 +453,22 @@ mod tests {
         let knew = (0..model.m()).find(|&k| k != model.kopt()).unwrap();
         let warm = ActiveSetQr::<f64>::new(n, 0);
         let delbar = 0.2;
-        let (s, feasible) = geostep(&model, knew, delbar, &[], &[], &warm);
+        let mut update = UpdateWork::default();
+        let (s, feasible) = geostep(
+            &model,
+            knew,
+            delbar,
+            &[],
+            &[],
+            &warm,
+            &mut update,
+            &mut GeometryWork::default(),
+        );
         let sn = norm(&s);
         assert!(sn > 0.5 * delbar && sn < 2.0 * delbar, "‖s‖ = {sn}");
         assert!(feasible, "unconstrained step is always feasible");
-        let den = denominators(&model, &s)[knew];
+        model.prepare_step_update(&s, &mut update);
+        let den = model.update_params(knew, &update).sigma;
         assert!(den.abs() > 0.0);
     }
 }

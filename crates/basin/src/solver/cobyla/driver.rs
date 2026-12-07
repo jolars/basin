@@ -639,36 +639,32 @@ fn fcratio<F: Scalar>(conmat: &[F], fval: &[F], n: usize, m: usize) -> F {
     let zero = F::zero();
     let half = F::from_f64(0.5).unwrap();
     let np = n + 1;
-    let mut r = zero;
     if m == 0 {
-        return r;
+        return zero;
     }
     // cmin/cmax over -conmat (convert to Powell's c ≥ 0 form).
-    let cmin: Vec<F> = (0..m)
-        .map(|i| {
-            (0..np)
-                .map(|j| -conmat[i + j * m])
-                .fold(F::infinity(), F::min)
-        })
-        .collect();
-    let cmax: Vec<F> = (0..m)
-        .map(|i| {
-            (0..np)
-                .map(|j| -conmat[i + j * m])
-                .fold(F::neg_infinity(), F::max)
-        })
-        .collect();
-    let fmin = fval.iter().cloned().fold(F::infinity(), F::min);
-    let fmax = fval.iter().cloned().fold(F::neg_infinity(), F::max);
-    let any = (0..m).any(|i| cmin[i] < half * cmax[i]);
-    if any && fmin < fmax {
-        let denom = (0..m)
-            .filter(|&i| cmin[i] < half * cmax[i])
-            .map(|i| cmax[i].max(zero) - cmin[i])
-            .fold(F::infinity(), F::min);
-        r = (fmax - fmin) / denom;
+    let mut any = false;
+    let mut denom = F::infinity();
+    for i in 0..m {
+        let mut cmin = F::infinity();
+        let mut cmax = F::neg_infinity();
+        for j in 0..np {
+            let value = -conmat[i + j * m];
+            cmin = cmin.min(value);
+            cmax = cmax.max(value);
+        }
+        if cmin < half * cmax {
+            any = true;
+            denom = denom.min(cmax.max(zero) - cmin);
+        }
     }
-    r
+    let fmin = fval.iter().copied().fold(F::infinity(), F::min);
+    let fmax = fval.iter().copied().fold(F::neg_infinity(), F::max);
+    if any && fmin < fmax {
+        (fmax - fmin) / denom
+    } else {
+        zero
+    }
 }
 
 /// Trust-region reduction ratio with Inf/NaN handling (PRIMA `redrat`).

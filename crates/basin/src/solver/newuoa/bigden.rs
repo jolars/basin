@@ -466,7 +466,9 @@ fn fill_harmonics<F: Scalar>(par: &mut [F; 9], angle: F) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::solver::newuoa::biglag::BiglagWork;
     use crate::solver::powell::QuadraticModel;
+    use crate::solver::powell::update::UpdateWork;
 
     fn rosen(x: &[f64]) -> f64 {
         (1.0 - x[0]).powi(2) + 100.0 * (x[1] - x[0] * x[0]).powi(2)
@@ -478,7 +480,8 @@ mod tests {
         let xopt = model.xpt_row(model.kopt()).to_vec();
         let n = model.n();
         let xnew: Vec<F> = (0..n).map(|i| xopt[i] + d[i]).collect();
-        let ctx = model.prepare_update(&xnew);
+        let mut ctx = UpdateWork::default();
+        model.prepare_update(&xnew, &mut ctx);
         model.update_params(t, &ctx).sigma
     }
 
@@ -519,7 +522,7 @@ mod tests {
         let (alpha, _) = model.omega_column(t);
 
         // A seed d and an orthogonal s of equal length (n = 2: the unique ⟂).
-        let d = model.biglag(t, 0.4).d;
+        let d = model.biglag(t, 0.4, &mut BiglagWork::default()).d;
         let dnorm = dot(&d, &d).sqrt();
         let mut s = vec![-d[1], d[0]];
         let snorm = dot(&s, &s).sqrt();
@@ -549,7 +552,7 @@ mod tests {
     fn preserves_radius_and_improves_denominator() {
         let model = QuadraticModel::initialize(vec![-1.2, 1.0], 0.5, 5, &rosen);
         let t = far_t(&model);
-        let d0 = model.biglag(t, 0.4).d;
+        let d0 = model.biglag(t, 0.4, &mut BiglagWork::default()).d;
         let r0 = dot(&d0, &d0).sqrt();
         let sig0 = sigma_at(&model, t, &d0).abs();
 
@@ -577,7 +580,7 @@ mod tests {
             },
         );
         let t = far_t(&model);
-        let d0 = model.biglag(t, 0.3).d;
+        let d0 = model.biglag(t, 0.3, &mut BiglagWork::default()).d;
         let radius = dot(&d0, &d0).sqrt();
 
         let d = model.bigden(t, &d0);

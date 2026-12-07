@@ -415,3 +415,61 @@ The larger BOBYQA model enters rescue and uses 73 objective calls versus
 NEWUOA uses 64 versus 47. Comparisons across model sizes therefore include
 changes in solver work. The array and Vec pairs at each individual size
 hold that work fixed.
+
+### Powell buffer reuse follow-up
+
+BOBYQA, LINCOA, and NEWUOA reuse storage for interpolation updates and
+Lagrange geometry steps. BOBYQA also reuses buffers while reinstating
+points during a rescue. COBYLA already reused its simplex and geometry
+buffers. Its penalty calculation now reduces constraint values directly
+without allocating vectors for the minima and maxima.
+
+The comparison uses revision `300686f` and the buffer reuse change. Both
+builds use Rust 1.89.0, the workspace lockfile and bench profile, and
+`--features nalgebra_v0_35`. The trials are serial `f64` runs on an AMD
+Ryzen 7 8700G pinned to logical CPU 6. Run `--bench <case>` for each case
+in both builds, alternating which build goes first. There are eight
+sweeps with 11 measured batches of 128 fresh solves per case and build.
+Total time includes initialization, iteration, and teardown. Allocation
+requests and cumulative requested bytes come from a separate sweep.
+
+The audit matched published trajectory fingerprints, final points and
+costs, termination codes, and iteration and objective evaluation counts
+for all 20 cases. Each run passed the analytic solution check. BOBYQA
+used 40 objective evaluations and zero rescues with 13 interpolation
+points, and 73 evaluations and one rescue with 28 points, on both
+carriers. The rescue counts come from separate builds that log each
+entry to `bobyqa::rescue::rescue`. COBYLA used 176 and 155 evaluations
+with one and three active inequalities, respectively. LINCOA used 48 and
+66 evaluations with one active inequality at 13 and 28 points, and 51
+and 65 with three. NEWUOA used 47 and 64 evaluations at 13 and 28 points.
+
+Times are medians per solve. The ratio column gives the median and
+interquartile range of the after-to-before ratios for paired batches.
+BOBYQA, LINCOA, and NEWUOA have lower median times in every measured case.
+COBYLA saves 16 requests per solve, and the timing differences are about
+1% or less. The interquartile range includes parity for the one-active
+case with `Vec` parameters.
+
+| Case | Parameter type | Requests before → after | Bytes before → after | Median µs before → after | Paired time ratio (IQR) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| BOBYQA, 13 points | Array | 3,353 → 1,227 | 211,240 → 66,764 | 97.63 → 84.99 | 0.868 (0.859–0.876) |
+| BOBYQA, 13 points | Vec | 3,438 → 1,312 | 215,320 → 70,844 | 98.43 → 85.54 | 0.868 (0.855–0.873) |
+| BOBYQA, 28 points | Array | 4,699 → 1,296 | 416,128 → 87,692 | 274.65 → 242.36 | 0.882 (0.880–0.886) |
+| BOBYQA, 28 points | Vec | 4,817 → 1,414 | 421,792 → 93,356 | 274.90 → 242.58 | 0.882 (0.880–0.886) |
+| COBYLA, 1 active | Array | 451 → 435 | 16,414 → 16,030 | 197.30 → 194.93 | 0.989 (0.985–0.993) |
+| COBYLA, 1 active | Vec | 455 → 439 | 16,558 → 16,174 | 200.47 → 200.00 | 0.997 (0.994–1.005) |
+| COBYLA, 3 active | Array | 409 → 393 | 15,406 → 15,022 | 196.07 → 193.68 | 0.988 (0.986–0.991) |
+| COBYLA, 3 active | Vec | 413 → 397 | 15,550 → 15,166 | 199.38 → 198.18 | 0.994 (0.992–0.996) |
+| LINCOA, 1 active, 13 points | Array | 4,123 → 1,912 | 258,689 → 95,045 | 131.54 → 111.00 | 0.843 (0.838–0.849) |
+| LINCOA, 1 active, 13 points | Vec | 4,261 → 2,050 | 265,313 → 101,669 | 132.22 → 112.34 | 0.849 (0.846–0.854) |
+| LINCOA, 1 active, 28 points | Array | 4,570 → 2,072 | 457,500 → 128,412 | 295.66 → 244.76 | 0.828 (0.825–0.830) |
+| LINCOA, 1 active, 28 points | Vec | 4,732 → 2,234 | 465,276 → 136,188 | 297.75 → 246.61 | 0.828 (0.826–0.831) |
+| LINCOA, 3 active, 13 points | Array | 4,409 → 1,911 | 281,005 → 96,277 | 139.14 → 117.46 | 0.843 (0.839–0.847) |
+| LINCOA, 3 active, 13 points | Vec | 4,556 → 2,058 | 288,061 → 103,333 | 140.61 → 118.56 | 0.843 (0.839–0.845) |
+| LINCOA, 3 active, 28 points | Array | 4,268 → 1,881 | 435,094 → 120,348 | 279.76 → 232.79 | 0.833 (0.830–0.835) |
+| LINCOA, 3 active, 28 points | Vec | 4,427 → 2,040 | 442,726 → 127,980 | 282.20 → 233.90 | 0.829 (0.824–0.834) |
+| NEWUOA, 13 points | Array | 1,817 → 693 | 113,064 → 41,552 | 94.90 → 86.02 | 0.907 (0.904–0.909) |
+| NEWUOA, 13 points | Vec | 1,917 → 793 | 117,864 → 46,352 | 96.88 → 88.52 | 0.914 (0.910–0.917) |
+| NEWUOA, 28 points | Array | 1,992 → 749 | 175,544 → 56,536 | 181.25 → 171.31 | 0.945 (0.943–0.947) |
+| NEWUOA, 28 points | Vec | 2,111 → 868 | 181,256 → 62,248 | 183.09 → 173.42 | 0.947 (0.943–0.950) |

@@ -94,6 +94,15 @@ impl<F: Scalar> QuadraticModel<F> {
         self.xpt.row(j)
     }
 
+    /// Squared distance from an interpolation point to a displaced center.
+    pub(crate) fn distance_squared(&self, k: usize, center: &[F]) -> F {
+        self.xpt
+            .row(k)
+            .iter()
+            .zip(center)
+            .fold(F::zero(), |acc, (&x, &c)| acc + (x - c) * (x - c))
+    }
+
     /// The base point `x0`, length `n`.
     pub(crate) fn x0(&self) -> &[F] {
         &self.x0
@@ -127,9 +136,14 @@ impl<F: Scalar> QuadraticModel<F> {
     /// Computed without ever forming `∇²Q` (Powell 2006, eq. 4.28); this is the
     /// matvec the trust-region subproblem (TRSAPP) will call.
     pub(crate) fn hessian_matvec(&self, v: &[F]) -> Vec<F> {
+        let mut y = vec![F::zero(); self.n];
+        self.hessian_matvec_into(v, &mut y);
+        y
+    }
+
+    pub(crate) fn hessian_matvec_into(&self, v: &[F], y: &mut [F]) {
         assert_eq!(v.len(), self.n, "hessian_matvec: v must have length n");
         // y = Γ v (Γ is symmetric n×n).
-        let mut y = vec![F::zero(); self.n];
         for (i, yi) in y.iter_mut().enumerate() {
             *yi = self
                 .gamma_explicit
@@ -139,8 +153,7 @@ impl<F: Scalar> QuadraticModel<F> {
                 .fold(F::zero(), |acc, (a, b)| acc + *a * *b);
         }
         // y += Σ_k γ_k (x_k − x0) · ((x_k − x0)·v).
-        add_implicit_product(&self.xpt, &self.gamma, v, &mut y);
-        y
+        add_implicit_product(&self.xpt, &self.gamma, v, y);
     }
 
     /// Apply the implicit Hessian of a *Lagrange function* `ℓ_t`:
@@ -156,15 +169,25 @@ impl<F: Scalar> QuadraticModel<F> {
         lambda: &[F],
         u: &[F],
     ) -> Vec<F> {
+        let mut y = vec![F::zero(); self.n];
+        self.lagrange_hessian_matvec_into(lambda, u, &mut y);
+        y
+    }
+
+    pub(crate) fn lagrange_hessian_matvec_into(
+        &self,
+        lambda: &[F],
+        u: &[F],
+        y: &mut [F],
+    ) {
         assert_eq!(
             lambda.len(),
             self.m,
             "lagrange_hessian_matvec: |λ| must be m"
         );
         assert_eq!(u.len(), self.n, "lagrange_hessian_matvec: |u| must be n");
-        let mut y = vec![F::zero(); self.n];
-        add_implicit_product(&self.xpt, lambda, u, &mut y);
-        y
+        y.fill(F::zero());
+        add_implicit_product(&self.xpt, lambda, u, y);
     }
 
     /// The model *change* `Q(x0 + d) − Q(x0) = dᵀ ∇Q(x0) + ½ dᵀ ∇²Q d`.
@@ -172,10 +195,14 @@ impl<F: Scalar> QuadraticModel<F> {
     /// The constant term is not stored, so this is the only model value the
     /// solver needs (predicted reductions, interpolation residuals).
     pub(crate) fn eval_change(&self, d: &[F]) -> F {
-        assert_eq!(d.len(), self.n, "eval_change: d must have length n");
-        let hd = self.hessian_matvec(d);
+        let mut hd = vec![F::zero(); self.n];
+        self.eval_change_with(d, &mut hd)
+    }
+
+    pub(crate) fn eval_change_with(&self, d: &[F], hd: &mut [F]) -> F {
+        self.hessian_matvec_into(d, hd);
         let lin = dot(d, &self.gq);
-        let quad = dot(d, &hd);
+        let quad = dot(d, hd);
         let half = F::from_f64(0.5).expect("0.5 representable");
         lin + half * quad
     }

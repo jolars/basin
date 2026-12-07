@@ -53,8 +53,10 @@
 //!
 //! [`adopt_alt_model`]: QuadraticModel::adopt_alt_model
 
+use super::biglag::BiglagWork;
 use super::trsapp::Trsapp;
 use crate::core::math::Scalar;
+use crate::solver::powell::update::UpdateWork;
 use crate::solver::powell::{QuadraticModel, TrustRegionSubproblem};
 
 /// Configuration for a standalone NEWUOA run via [`minimize`].
@@ -132,7 +134,15 @@ pub(crate) struct StepOutcome<F = f64> {
 /// Shared by the standalone [`minimize`] driver and the public
 /// [`Newuoa`](crate::solver::Newuoa) solver; see the module docs.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(bound(deserialize = "F: serde::Deserialize<'de> + Default"))
+)]
 pub(crate) struct NewuoaWork<F = f64> {
+    #[cfg_attr(feature = "serde", serde(skip))]
+    update: UpdateWork<F>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    biglag: BiglagWork<F>,
     model: QuadraticModel<F>,
     /// Final radius `ρ_end`: drives the eq-7.6 schedule and the convergence
     /// stop. The model itself stays solver-side (not on the state).
@@ -176,6 +186,8 @@ impl<F: Scalar> NewuoaWork<F> {
         let best_x = model.best_point();
         let best_f = model.fopt();
         let work = Self {
+            update: UpdateWork::default(),
+            biglag: BiglagWork::default(),
             model,
             rho_end,
             rho: rho_beg,
@@ -280,6 +292,8 @@ impl<F: Scalar> NewuoaWork<F> {
             if dist >= two * self.delta {
                 let ev = do_geometry(
                     &mut self.model,
+                    &mut self.update,
+                    &mut self.biglag,
                     t,
                     dist,
                     self.delta,
@@ -342,6 +356,7 @@ impl<F: Scalar> NewuoaWork<F> {
         self.history.push((dnorm, (f_new - f_opt + pred).abs()));
         let knew = apply_move_update(
             &mut self.model,
+            &mut self.update,
             &xnew_disp,
             &xopt_disp,
             f_new,
@@ -386,6 +401,8 @@ impl<F: Scalar> NewuoaWork<F> {
         if dist >= two * self.delta {
             let ev = do_geometry(
                 &mut self.model,
+                &mut self.update,
+                &mut self.biglag,
                 t,
                 dist,
                 self.delta,
@@ -535,6 +552,8 @@ fn far_point<F: Scalar>(model: &QuadraticModel<F>) -> (usize, F) {
 #[allow(clippy::too_many_arguments)]
 fn do_geometry<F: Scalar, E>(
     model: &mut QuadraticModel<F>,
+    update: &mut UpdateWork<F>,
+    biglag: &mut BiglagWork<F>,
     t: usize,
     dist: F,
     delta: F,
@@ -548,7 +567,7 @@ fn do_geometry<F: Scalar, E>(
 
     // Δ̄ = max[min{0.1·DIST, 0.5·Δ}, ρ] (eq. 6.16).
     let delta_bar = ((c01 * dist).min(half * delta)).max(rho);
-    let mut d = model.biglag(t, delta_bar).d;
+    let mut d = model.biglag(t, delta_bar, biglag).d;
 
     // §7 origin shift (eq. 7.10) before the Box-5 update, as in the TR path.
     // `t` and `kopt` are preserved by the shift; x_opt's displacement becomes 0.
@@ -563,15 +582,15 @@ fn do_geometry<F: Scalar, E>(
     // (eq. 6.17). σ is invariant under the origin shift, so testing it here
     // (post-shift) is consistent with the committed update below.
     let mut xnew_disp: Vec<F> = (0..n).map(|i| xopt_disp[i] + d[i]).collect();
-    let mut ctx = model.prepare_update(&xnew_disp);
-    let mut sc = model.update_params(t, &ctx);
+    model.prepare_update(&xnew_disp, update);
+    let mut sc = model.update_params(t, update);
     let c08 = F::from_f64(0.8).expect("0.8 representable");
     if sc.sigma.abs() < c08 * sc.tau * sc.tau {
         // BIGDEN fallback (eq. 6.18): re-solve maximizing |σ| directly.
         d = model.bigden(t, &d);
         xnew_disp = (0..n).map(|i| xopt_disp[i] + d[i]).collect();
-        ctx = model.prepare_update(&xnew_disp);
-        sc = model.update_params(t, &ctx);
+        model.prepare_update(&xnew_disp, update);
+        sc = model.update_params(t, update);
     }
     let dnorm = norm(&d);
 
@@ -587,7 +606,7 @@ fn do_geometry<F: Scalar, E>(
 
     // Box 5 update with the fixed index `t`.
     if sc.sigma != F::zero() {
-        model.commit_update_with_residual(t, &ctx, &sc, f_new, residual);
+        model.commit_update_with_residual(t, update, &sc, f_new, residual);
     }
     Ok((xabs, f_new))
 }
@@ -613,8 +632,10 @@ fn maybe_shift_origin<F: Scalar>(
 
 /// Box 5: choose MOVE (the interpolation point to drop, eqs. 7.2–7.5) and apply
 /// the least-Frobenius update, unless the MOVE = 0 rule preserves the points.
+#[allow(clippy::too_many_arguments)]
 fn apply_move_update<F: Scalar>(
     model: &mut QuadraticModel<F>,
+    update: &mut UpdateWork<F>,
     xnew_disp: &[F],
     xopt_disp: &[F],
     f_new: F,
@@ -627,7 +648,7 @@ fn apply_move_update<F: Scalar>(
     let one = F::one();
     let c01 = F::from_f64(0.1).expect("0.1 representable");
 
-    let ctx = model.prepare_update(xnew_disp);
+    model.prepare_update(xnew_disp, update);
     // x* is the x_opt that will be current after this step (eq. 7.5): the new
     // point if it improves, else the incumbent.
     let xstar: &[F] = if f_new < f_opt { xnew_disp } else { xopt_disp };
@@ -644,7 +665,7 @@ fn apply_move_update<F: Scalar>(
         if f_new >= f_opt && t == kopt {
             continue;
         }
-        let sc = model.update_params(t, &ctx);
+        let sc = model.update_params(t, update);
         let dist = norm_diff(model.xpt_row(t), xstar);
         let r = dist / denom;
         // w_t = max{1, (‖x_t − x*‖ / max[0.1Δ, ρ])^6} (eq. 7.5).
@@ -660,7 +681,7 @@ fn apply_move_update<F: Scalar>(
         // best weighted denominator is still small (eq. 7.5 tail).
         let move_zero = f_new >= f_opt && w_sigma < one;
         if !move_zero && scalars.sigma != F::zero() {
-            model.commit_update(t_star, &ctx, &scalars, f_new);
+            model.commit_update(t_star, update, &scalars, f_new);
             return true; // a point was dropped (`knew_tr > 0`).
         }
     }

@@ -217,6 +217,10 @@ pub(crate) fn rescue<F: Scalar, E>(
     // retains at least one provisional point. ---
     let c005 = F::from_f64(5e-2).expect("0.05 representable");
     let max_iter = m * m;
+    let mut wmv = vec![zero; m + n];
+    let mut vlag = vec![zero; m + n];
+    let mut coefficients = vec![zero; rank];
+    let mut den = vec![zero; m];
     for _ in 0..max_iter {
         if score.iter().all(|&s| s <= zero) || nprov <= 1 {
             break;
@@ -235,13 +239,12 @@ pub(crate) fn rescue<F: Scalar, E>(
 
         // WMV = w(XNEW) − w(XOPT) for XNEW = XPT(:,KORIG), XOPT = 0
         // (rescue.f90:352–373). Provisional points are read through ptsid/ptsaux.
-        let xkorig = model.xpt_row(korig).to_vec();
-        let mut wmv = vec![zero; m + n];
+        let xkorig = model.xpt_row(korig);
         for (k, w) in wmv.iter_mut().enumerate().take(m) {
             let val = if k == kopt0 {
                 zero
             } else if ptsid[k] <= zero {
-                dot(&xkorig, model.xpt_row(k))
+                dot(xkorig, model.xpt_row(k))
             } else {
                 let (ip, iq) = decode_ptsid(ptsid[k], n);
                 if ip > 0 && iq > 0 {
@@ -257,20 +260,18 @@ pub(crate) fn rescue<F: Scalar, E>(
             };
             *w = half * val * val;
         }
-        wmv[m..(m + n)].copy_from_slice(&xkorig);
+        wmv[m..(m + n)].copy_from_slice(xkorig);
 
         // VLAG = H·WMV + e_KOPT (rescue.f90:375–388); β (4.10) of BOBYQA paper.
-        let (mut vlag_lambda, vlag_g) = model.apply_h(&wmv[..m], &wmv[m..]);
+        let (vlag_lambda, vlag_g) = vlag.split_at_mut(m);
+        model.apply_h_into(
+            &wmv[..m],
+            &wmv[m..],
+            &mut coefficients,
+            vlag_lambda,
+            vlag_g,
+        );
         vlag_lambda[kopt0] = vlag_lambda[kopt0] + one;
-        // bsum = wmv(1:n) · (Ξ·wmv_λ + vlag_g), with vlag_g = Ξ·wmv_λ + Υ·wmv_g.
-        let mut xi_wmv = vec![zero; n];
-        for (i, x) in xi_wmv.iter_mut().enumerate() {
-            let mut acc = zero;
-            for j in 0..m {
-                acc = acc + model.bmat_xi.get(i, j) * wmv[j];
-            }
-            *x = acc;
-        }
         // wᵀHw = ‖Z'wmv_λ‖² + wmv_g·(2·Ξ·wmv_λ + Υ·wmv_g), the cross/Υ terms
         // being `bsum`. N.B. basin contracts against the g-part `wmv_g`
         // (`wmv[m..]`), the exact form per BOBYQA eq. 4.12 and the PRIMA comment's
@@ -280,7 +281,11 @@ pub(crate) fn rescue<F: Scalar, E>(
         // working precision (asserted by `assert_h_matches_inverse` in tests).
         let mut bsum = zero;
         for i in 0..n {
-            bsum = bsum + wmv[m + i] * (xi_wmv[i] + vlag_g[i]);
+            let mut xi_wmv = zero;
+            for j in 0..m {
+                xi_wmv = xi_wmv + model.bmat_xi.get(i, j) * wmv[j];
+            }
+            bsum = bsum + wmv[m + i] * (xi_wmv + vlag_g[i]);
         }
         let mut zsum = zero;
         for j in 0..rank {
@@ -294,7 +299,7 @@ pub(crate) fn rescue<F: Scalar, E>(
         let beta = half * norm_sq * norm_sq - zsum - bsum;
 
         // DEN(k) = σ for replacing provisional point k (rescue.f90:392–394).
-        let mut den = vec![zero; m];
+        den.fill(zero);
         for (k, d) in den.iter_mut().enumerate() {
             if ptsid[k] > zero {
                 let mut hdiag = zero;
@@ -354,9 +359,8 @@ pub(crate) fn rescue<F: Scalar, E>(
             *s = s.abs();
         }
 
-        let mut vlag_full = vlag_lambda;
-        vlag_full.extend_from_slice(&vlag_g);
-        updateh_rsc(model, korig, beta, &mut vlag_full);
+        // The inverse update can overwrite w−v once β and the denominators are known.
+        updateh_rsc(model, korig, beta, &mut vlag, &mut wmv);
         nprov -= 1;
     }
 
@@ -364,6 +368,7 @@ pub(crate) fn rescue<F: Scalar, E>(
     // rebuild the quadratic model (rescue.f90:455–561). ---
     let kbase = model.kopt();
     let fbase = model.fval[kbase];
+    let mut pqinc = den;
     if nprov > 0 {
         for kpt in 0..m {
             if ptsid[kpt] <= zero {
@@ -373,7 +378,7 @@ pub(crate) fn rescue<F: Scalar, E>(
             // Absorb γ_kpt into the explicit Hessian, then zero it (Phase B).
             let g_kpt = model.gamma[kpt];
             if g_kpt != zero {
-                let row = model.xpt_row(kpt).to_vec();
+                let row = model.xpt.row(kpt);
                 for i in 0..n {
                     for j in 0..n {
                         let add = g_kpt * row[i] * row[j];
@@ -408,8 +413,8 @@ pub(crate) fn rescue<F: Scalar, E>(
             }
 
             // Evaluate F at the new point.
-            let disp = model.xpt_row(kpt).to_vec();
-            let xabs = xinbd(&model.x0, &disp, lower, upper, sl, su);
+            let disp = model.xpt_row(kpt);
+            let xabs = xinbd(&model.x0, disp, lower, upper, sl, su);
             let f = eval(&xabs)?;
             evaluated.push((xabs, f));
             model.fval[kpt] = f;
@@ -439,10 +444,10 @@ pub(crate) fn rescue<F: Scalar, E>(
                     + xq * (model.gq[qq]
                         + half * xq * model.gamma_explicit.get(qq, qq));
             }
-            let xnew = model.xpt_row(kpt).to_vec();
+            let xnew = model.xpt_row(kpt);
             let mut implicit = zero;
             for k in 0..m {
-                let xxpt = dot(&xnew, model.xpt_row(k));
+                let xxpt = dot(xnew, model.xpt_row(k));
                 implicit = implicit + model.gamma[k] * xxpt * xxpt;
             }
             vquad = vquad + half * implicit;
@@ -452,7 +457,6 @@ pub(crate) fn rescue<F: Scalar, E>(
             for i in 0..n {
                 model.gq[i] = model.gq[i] + moderr * model.bmat_xi.get(i, kpt);
             }
-            let mut pqinc = vec![zero; m];
             for (k, pk) in pqinc.iter_mut().enumerate() {
                 let mut om = zero;
                 for j in 0..rank {
@@ -522,6 +526,7 @@ fn updateh_rsc<F: Scalar>(
     knew: usize,
     beta: F,
     vlag: &mut [F],
+    hcol: &mut [F],
 ) {
     let n = model.n();
     let m = model.m();
@@ -568,7 +573,6 @@ fn updateh_rsc<F: Scalar>(
 
     // HCOL = the KNEW-th column of the un-updated H (minus its suppressed entry).
     let zk0 = model.zmat.get(knew, 0);
-    let mut hcol = vec![zero; m + n];
     for (i, h) in hcol.iter_mut().enumerate().take(m) {
         *h = zk0 * model.zmat.get(i, 0);
     }
@@ -585,21 +589,17 @@ fn updateh_rsc<F: Scalar>(
             .set(i, 0, (tau / sqrtdn) * z - (zk0 / sqrtdn) * vlag[i]);
     }
     let alpha = hcol[knew];
-    let mut v1 = vec![zero; n];
-    let mut v2 = vec![zero; n];
     for r in 0..n {
         let vg = vlag[m + r];
         let hg = hcol[m + r];
-        v1[r] = (alpha * vg - tau * hg) / denom;
-        v2[r] = (-beta * hg - tau * vg) / denom;
-    }
-    for r in 0..n {
+        let v1 = (alpha * vg - tau * hg) / denom;
+        let v2 = (-beta * hg - tau * vg) / denom;
         for j in 0..m {
-            let add = v1[r] * vlag[j] + v2[r] * hcol[j];
+            let add = v1 * vlag[j] + v2 * hcol[j];
             model.bmat_xi.set(r, j, model.bmat_xi.get(r, j) + add);
         }
         for j in 0..n {
-            let add = v1[r] * vlag[m + j] + v2[r] * hcol[m + j];
+            let add = v1 * vlag[m + j] + v2 * hcol[m + j];
             model.bmat_ups.set(r, j, model.bmat_ups.get(r, j) + add);
         }
     }
