@@ -262,9 +262,9 @@ tests already cover fixed parameter and residual lengths.
   measures the shortcut and SVD fallback at the same solution quality and
   evaluation counts.
 - [x] **Evaluate nalgebra's native fixed eigensolver for CMA-ES.** Adopt it for
-  `8 × 8` `f64` matrices after the
-  [paired-seed comparison](crates/basin/benches/small_dense/README.md#fixed-size-nalgebra-cma-es-follow-up)
-  reached all targets and cut median solve times by 43–55%.
+  `8 × 8` and `16 × 16` matrices in both precisions. The
+  [paired-seed comparisons](crates/basin/benches/small_dense/README.md#fixed-size-nalgebra-cma-es-follow-up)
+  measure solve time and evaluation counts at the same objective target.
 - [x] **Reduce allocation in fixed-size pivoted QR.** Pre-size nalgebra's
   row-packing buffer and reuse scratch across damping retries. The
   [benchmark](crates/basin/benches/small_dense/README.md#fixed-size-pivoted-qr-follow-up)

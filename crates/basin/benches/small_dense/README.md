@@ -217,6 +217,44 @@ The native adapter is faster on every seed in this comparison. Eigenvector
 order and signs change the search path, so individual seeds can take more
 or fewer objective calls.
 
+#### Both precisions at dimensions 2, 4, 8, and 16
+
+A prototype compared fixed-size native QR with the Jacobi adapter at
+`4fedc5e` using the compiler, backend, and CPU listed above. Both kernels
+factored the same synthetic covariances and five covariances captured from
+a rotated ellipsoid run per dimension and precision. The native timings
+include mirroring the lower triangle. Across all inputs its worst relative
+reconstruction error was `3.0e-15` in `f64` and `1.3e-6` in `f32`.
+
+The solver comparison used Sphere, Rosenbrock, a rotated ellipsoid with
+condition `1e6`, and Ackley. Each case used seeds 0 through 39, the default
+population and refresh schedule, an objective target of `1e-8`, and a
+20,000-call budget rounded down to a whole generation. The callback
+evaluated the objective in `f64` and converted it to the solver precision.
+The audit independently recomputed the objective at the selected point.
+
+The kernel columns show median microseconds for the captured covariances
+in Jacobi / native order. The solve column spans the eight median paired
+time ratios per dimension, using seven timings per seed and only pairs
+where both solvers reached the target. Each dimension has 320 runs per
+kernel across the four objectives and two precisions.
+
+| Dimension | `f64` kernel µs | `f32` kernel µs | Native / Jacobi solve time | Target hits, Jacobi / native |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 0.056 / 0.067 | 0.051 / 0.038 | 0.95–1.07 | 320 / 316 |
+| 4 | 0.788 / 0.430 | 0.543 / 0.326 | 0.72–0.83 | 320 / 316 |
+| 8 | 5.310 / 1.705 | 4.046 / 1.268 | 0.41–0.59 | 316 / 317 |
+| 16 | 28.593 / 7.774 | 18.465 / 5.893 | 0.29–0.43 | 315 / 318 |
+
+Across cases, the median paired change in evaluation counts ranged from
+−2.2% to +5.5%. All runs that missed the target exhausted the budget.
+The fixed nalgebra adapter uses native QR for 8 × 8 and 16 × 16 matrices in
+both precisions and falls back to Jacobi when native factorization fails.
+Rerunning those sizes through the adapter reproduced the prototype's
+objective values, evaluation counts, and stop reasons for every seed.
+Median paired times were 0.44–0.63 of Jacobi at dimension 8 and 0.30–0.46
+at dimension 16.
+
 ## Trust-region reflective
 
 Both carriers solve the same analytic linear residual fits, with unlimited

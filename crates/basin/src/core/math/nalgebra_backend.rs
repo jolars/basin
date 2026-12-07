@@ -489,15 +489,8 @@ impl<F: Scalar, const N: usize> SymmetricEigen<SVector<F, N>>
     for SMatrix<F, N, N>
 {
     fn try_eigh(&self) -> Result<(Self, SVector<F, N>), SymmetricEigenError> {
-        // The native routine requires dimension arithmetic and RealField.
-        // Specialize the measured shape without tightening the trait bounds.
-        if let Some(factors) = (self as &dyn Any)
-            .downcast_ref::<SMatrix<f64, 8, 8>>()
-            .and_then(try_eigh_8)
-        {
-            return Ok(*(&factors as &dyn Any)
-                .downcast_ref()
-                .expect("factors match the input scalar and shape"));
+        if let Some(factors) = try_eigh_native(self) {
+            return Ok(factors);
         }
         let rows = (0..N)
             .flat_map(|i| (0..N).map(move |j| self[(i, j)]))
@@ -513,22 +506,50 @@ impl<F: Scalar, const N: usize> SymmetricEigen<SVector<F, N>>
     }
 }
 
-fn try_eigh_8(
-    matrix: &SMatrix<f64, 8, 8>,
-) -> Option<(SMatrix<f64, 8, 8>, SVector<f64, 8>)> {
-    // Nalgebra scales using the whole matrix. Mirror the authoritative lower
-    // triangle so entries above the diagonal cannot affect that scaling.
-    let symmetric =
-        SMatrix::<f64, 8, 8>::from_fn(|i, j| matrix[(i.max(j), i.min(j))]);
-    if !symmetric.iter().all(|x| x.is_finite()) {
-        return None;
+fn try_eigh_native<F: Scalar, const N: usize>(
+    matrix: &SMatrix<F, N, N>,
+) -> Option<(SMatrix<F, N, N>, SVector<F, N>)> {
+    // The native routine requires dimension arithmetic and RealField.
+    // Specialize the measured shapes without tightening the trait bounds.
+    macro_rules! factor {
+        ($scalar:ty, $dim:literal) => {
+            if let Some(matrix) =
+                (matrix as &dyn Any)
+                    .downcast_ref::<SMatrix<$scalar, $dim, $dim>>()
+            {
+                // Nalgebra scales using the whole matrix. Mirror the
+                // authoritative lower triangle before computing that scale.
+                let symmetric =
+                    SMatrix::<$scalar, $dim, $dim>::from_fn(|i, j| {
+                        matrix[(i.max(j), i.min(j))]
+                    });
+                if !symmetric.iter().all(|x| x.is_finite()) {
+                    return None;
+                }
+                let eig = nalgebra::SymmetricEigen::try_new(
+                    symmetric,
+                    <$scalar>::EPSILON,
+                    30 * $dim,
+                )?;
+                if !eig
+                    .eigenvectors
+                    .iter()
+                    .chain(eig.eigenvalues.iter())
+                    .all(|x| x.is_finite())
+                {
+                    return None;
+                }
+                let factors = (eig.eigenvectors, eig.eigenvalues);
+                return (&factors as &dyn Any).downcast_ref().copied();
+            }
+        };
     }
-    let eig = nalgebra::SymmetricEigen::try_new(symmetric, f64::EPSILON, 240)?;
-    eig.eigenvectors
-        .iter()
-        .chain(eig.eigenvalues.iter())
-        .all(|x| x.is_finite())
-        .then_some((eig.eigenvectors, eig.eigenvalues))
+
+    factor!(f64, 8);
+    factor!(f64, 16);
+    factor!(f32, 8);
+    factor!(f32, 16);
+    None
 }
 
 // Numerical differentiation knows the parameter dimension statically but
@@ -1720,27 +1741,52 @@ mod tests {
 
     #[test]
     fn fixed_symmetric_eigen_uses_lower_triangle() {
-        let expected = SMatrix::<f64, 8, 8>::from_fn(|i, j| {
-            if i == j {
-                2.0 + i as f64
-            } else {
-                1.0 / (i.abs_diff(j) + 1) as f64
-            }
-        });
-        let lower =
-            SMatrix::from_fn(
-                |i, j| {
-                    if i >= j { expected[(i, j)] } else { f64::MAX }
-                },
+        fn check<F: Scalar + RealField, const N: usize>() {
+            let expected = SMatrix::<F, N, N>::from_fn(|i, j| {
+                let value = if i == j {
+                    2.0 + i as f64
+                } else {
+                    1.0 / (i.abs_diff(j) + 1) as f64
+                };
+                F::from_f64(value).unwrap()
+            });
+            let lower = SMatrix::<F, N, N>::from_fn(|i, j| {
+                if i >= j {
+                    expected[(i, j)]
+                } else {
+                    F::infinity()
+                }
+            });
+            let (basis, eigenvalues) = try_eigh_native(&lower)
+                .expect("fixed native eigendecomposition");
+            assert_eq!(lower.try_eigh().unwrap(), (basis, eigenvalues));
+            let tolerance = F::epsilon() * F::from_f64(128.0).unwrap();
+            let identity = SMatrix::<F, N, N>::identity();
+            assert!((basis.transpose() * basis - identity).norm() < tolerance);
+            let reconstructed = basis
+                * SMatrix::<F, N, N>::from_diagonal(&eigenvalues)
+                * basis.transpose();
+            assert!(
+                (reconstructed - expected).norm() / expected.norm() < tolerance
             );
-        let (basis, eigenvalues) =
-            try_eigh_8(&lower).expect("fixed native eigendecomposition");
-        assert_eq!(lower.try_eigh().unwrap(), (basis, eigenvalues));
-        let identity = SMatrix::<f64, 8, 8>::identity();
-        assert!((basis.transpose() * basis - identity).norm() < 1e-12);
-        let reconstructed =
-            basis * SMatrix::from_diagonal(&eigenvalues) * basis.transpose();
-        assert!((reconstructed - expected).norm() / expected.norm() < 1e-12);
+        }
+
+        check::<f64, 8>();
+        check::<f64, 16>();
+        check::<f32, 8>();
+        check::<f32, 16>();
+    }
+
+    #[test]
+    fn fixed_symmetric_eigen_falls_back_to_jacobi() {
+        let empty = SMatrix::<f32, 0, 0>::zeros();
+        assert!(try_eigh_native(&empty).is_none());
+        assert_eq!(empty.try_eigh().unwrap(), (empty, SVector::zeros()));
+
+        let mut invalid = SMatrix::<f32, 16, 16>::identity();
+        invalid[(1, 0)] = f32::NAN;
+        assert!(try_eigh_native(&invalid).is_none());
+        assert_eq!(invalid.try_eigh(), Err(SymmetricEigenError::Failed));
     }
 
     #[test]
