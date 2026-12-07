@@ -221,7 +221,6 @@ impl<F: Scalar> MoreThuente<F> {
     {
         let param = context.param;
         let cost = context.cost;
-        let gradient = context.gradient;
         let direction = context.direction;
         trace.reset();
         if self.maxfev == 0 {
@@ -235,7 +234,7 @@ impl<F: Scalar> MoreThuente<F> {
         let xtrapu = F::from_f64(4.0).unwrap();
 
         let finit = cost;
-        let ginit = gradient.dot(direction);
+        let ginit = context.initial_slope();
 
         // Initial-derivative checks (Fortran START block, lines 3497–3512).
         // Defensive: catch ascent direction or non-finite slope. The

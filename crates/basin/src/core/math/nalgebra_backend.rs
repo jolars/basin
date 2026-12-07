@@ -35,6 +35,22 @@ use super::{
 // (`Clone + PartialEq + Debug + 'static`) via its blanket impl; no separate
 // bound needed.
 
+fn contiguous_slice<F, R, C, S>(matrix: &Matrix<F, R, C, S>) -> Option<&[F]>
+where
+    F: Scalar,
+    R: Dim,
+    C: Dim,
+    S: Storage<F, R, C>,
+{
+    if matrix.data.is_contiguous() {
+        // SAFETY: The storage confirms that the elements form a contiguous
+        // slice in the same column-major order as Matrix::iter.
+        Some(unsafe { matrix.data.as_slice_unchecked() })
+    } else {
+        None
+    }
+}
+
 impl<F, R, C, S> ScaledAdd<F> for Matrix<F, R, C, S>
 where
     F: Scalar,
@@ -45,6 +61,16 @@ where
     fn scaled_add(&mut self, scalar: F, other: &Self) {
         assert_eq!(self.shape(), other.shape(), "scaled_add: shape mismatch");
         self.zip_apply(other, |x, y| *x = *x + scalar * y);
+    }
+
+    fn assign_scaled_add(&mut self, source: &Self, scalar: F, other: &Self)
+    where
+        Self: Clone,
+    {
+        if self.shape() != source.shape() {
+            self.clone_from(source);
+        }
+        self.zip_zip_apply(source, other, |out, x, y| *out = x + scalar * y);
     }
 
     fn scaled_add_with_change(
@@ -97,7 +123,10 @@ where
     S: Storage<F, R, C>,
 {
     fn norm_infinity(&self) -> F {
-        super::norm_infinity(self.iter().copied())
+        match contiguous_slice(self) {
+            Some(values) => super::norm_infinity(values.iter().copied()),
+            None => super::norm_infinity(self.iter().copied()),
+        }
     }
 }
 
@@ -110,7 +139,13 @@ where
 {
     fn dot(&self, other: &Self) -> F {
         assert_eq!(self.shape(), other.shape(), "dot: shape mismatch");
-        self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
+        if let (Some(lhs), Some(rhs)) =
+            (contiguous_slice(self), contiguous_slice(other))
+        {
+            lhs.iter().zip(rhs).map(|(a, b)| *a * *b).sum()
+        } else {
+            self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
+        }
     }
 }
 
@@ -1533,6 +1568,37 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dot_and_infinity_norm_respect_strided_views() {
+        let matrix = DMatrix::from_column_slice(
+            3,
+            2,
+            &[1e16, -1e16, f64::NAN, 1.0, -4.0, f64::INFINITY],
+        );
+        let weights = DMatrix::repeat(3, 2, 1.0);
+        let view = matrix.view((0, 0), (2, 2));
+        let weights = weights.view((0, 0), (2, 2));
+        assert_eq!(Dot::dot(&view, &weights), -3.0);
+        assert_eq!(view.norm_infinity(), 1e16);
+        assert_eq!(Dot::dot(&view.clone_owned(), &weights.clone_owned()), -3.0);
+        assert!(matrix.norm_infinity().is_nan());
+    }
+
+    #[test]
+    fn assign_scaled_add_reuses_owned_storage_and_resizes() {
+        let source = DVector::from_vec(vec![1.0, -2.0]);
+        let direction = DVector::from_vec(vec![3.0, 4.0]);
+        let mut out = DVector::from_vec(vec![f64::NAN; 2]);
+        let allocation = out.as_slice().as_ptr();
+        out.assign_scaled_add(&source, 2.0, &direction);
+        assert_eq!(out.as_slice(), &[7.0, 6.0]);
+        assert_eq!(out.as_slice().as_ptr(), allocation);
+
+        let mut out = DVector::zeros(0);
+        out.assign_scaled_add(&source, 2.0, &direction);
+        assert_eq!(out.as_slice(), &[7.0, 6.0]);
+    }
 
     fn check_thin_svd<F: Scalar>() {
         use crate::core::math::MatrixIndex;

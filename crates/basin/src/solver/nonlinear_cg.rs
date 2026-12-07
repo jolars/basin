@@ -176,6 +176,7 @@ pub struct NonlinearCg<L, V, F: Scalar = f64> {
     eta: F,
     restart_interval: Option<u64>,
     direction: Option<V>,
+    // The previous gradient also provides storage for vector differences.
     #[cfg_attr(feature = "serde", serde(skip, default = "Option::default"))]
     gradient_buffer: Option<V>,
     steepest: bool,
@@ -272,25 +273,26 @@ fn negative<V: Clone + NegInPlace>(gradient: &V) -> V {
     direction
 }
 
-fn sufficient_descent<V: Dot<F> + NormInfinity<F>, F: Scalar>(
+fn descent_slope<V: Dot<F> + NormInfinity<F>, F: Scalar>(
     gradient: &V,
     direction: &V,
+    squared: F,
     update: CgUpdate,
-) -> bool {
+) -> Option<F> {
     let factor = F::from_f64(match update {
         CgUpdate::HagerZhang => 0.875,
         CgUpdate::PolakRibierePlus => 0.01,
     })
     .unwrap();
-    let squared = gradient.dot(gradient);
     let slope = gradient.dot(direction);
     // A nonzero gradient whose squared norm underflows is not an exact optimum.
-    squared.is_finite()
+    (squared.is_finite()
         && squared > F::zero()
         && direction.norm_infinity().is_finite()
         && slope.is_finite()
         && slope < F::zero()
-        && slope <= -factor * squared
+        && slope <= -factor * squared)
+        .then_some(slope)
 }
 
 impl<L, V, F> NonlinearCg<L, V, F>
@@ -309,6 +311,7 @@ where
         gradient: &V,
         next_gradient: &V,
         direction: &V,
+        gg: F,
     ) -> V {
         self.steps_since_restart = self.steps_since_restart.saturating_add(1);
         if self
@@ -317,12 +320,17 @@ where
         {
             return self.restart(next_gradient);
         }
-        let mut y = next_gradient.clone();
-        y.scaled_add(-F::one(), gradient);
-        let gg = gradient.dot(gradient);
         if !gg.is_finite() || gg <= F::zero() {
             return self.restart(next_gradient);
         }
+        let mut y = if let Some(mut work) = self.gradient_buffer.take() {
+            work.assign_scaled_add(next_gradient, -F::one(), gradient);
+            work
+        } else {
+            let mut work = next_gradient.clone();
+            work.scaled_add(-F::one(), gradient);
+            work
+        };
         let beta = match self.update {
             CgUpdate::HagerZhang => {
                 let dd = direction.dot(direction);
@@ -364,7 +372,8 @@ where
         y.clone_from(next_gradient);
         y.neg_in_place();
         y.scaled_add(beta, direction);
-        if !sufficient_descent(next_gradient, &y, self.update) {
+        let next_gg = next_gradient.dot(next_gradient);
+        if descent_slope(next_gradient, &y, next_gg, self.update).is_none() {
             return self.restart(next_gradient);
         }
         self.steepest = false;
@@ -378,15 +387,17 @@ where
         cost: F,
         gradient: &V,
         direction: &V,
+        slope: F,
     ) -> Result<Option<(V, F, V)>, P::Error>
     where
         P: CostFunction<Param = V, Output = F> + Gradient<Gradient = V>,
         V: VectorLen,
         L: LineSearch<P, V, F, Error = P::Error>,
     {
-        let result = self.line_search.search(&mut LineSearchContext::new(
-            problem, param, cost, gradient, direction,
-        ))?;
+        let mut context =
+            LineSearchContext::new(problem, param, cost, gradient, direction)
+                .with_initial_slope(slope);
+        let result = self.line_search.search(&mut context)?;
         let Some(alpha) = result.step() else {
             return Ok(None);
         };
@@ -400,7 +411,7 @@ where
             ..
         } = result
         {
-            if !usable_displacement(param, &next) {
+            if !usable_displacement(param, &next, &mut self.gradient_buffer) {
                 return Ok(None);
             }
             let gradient = match gradient {
@@ -412,7 +423,7 @@ where
         } else {
             let mut next = param.clone();
             next.scaled_add(alpha, direction);
-            if !usable_displacement(param, &next) {
+            if !usable_displacement(param, &next, &mut self.gradient_buffer) {
                 return Ok(None);
             }
             let (cost, gradient) = problem.cost_and_gradient_reusing(
@@ -428,7 +439,11 @@ where
     }
 }
 
-fn usable_displacement<V, F>(param: &V, next: &V) -> bool
+fn usable_displacement<V, F>(
+    param: &V,
+    next: &V,
+    buffer: &mut Option<V>,
+) -> bool
 where
     F: Scalar,
     V: Clone + ScaledAdd<F> + NormInfinity<F> + VectorLen,
@@ -437,9 +452,14 @@ where
         return false;
     }
     // The displacement check rejects non-finite coordinates and subtraction overflow.
-    let mut displacement = next.clone();
-    displacement.scaled_add(-F::one(), param);
-    let size = displacement.norm_infinity();
+    let size = if let Some(displacement) = buffer {
+        displacement.assign_scaled_add(next, -F::one(), param);
+        displacement.norm_infinity()
+    } else {
+        let mut displacement = next.clone();
+        displacement.scaled_add(-F::one(), param);
+        displacement.norm_infinity()
+    };
     size.is_finite() && size > F::zero()
 }
 
@@ -494,17 +514,22 @@ where
             .direction
             .take()
             .unwrap_or_else(|| self.restart(gradient));
-        let mut descending =
-            sufficient_descent(gradient, &direction, self.update);
-        if !descending {
+        let gg = gradient.dot(gradient);
+        let mut slope = descent_slope(gradient, &direction, gg, self.update);
+        if slope.is_none() {
             direction = self.restart(gradient);
-            descending = sufficient_descent(gradient, &direction, self.update);
+            slope = descent_slope(gradient, &direction, gg, self.update);
         }
         let mut accepted = None;
-        while descending {
-            if let Some(evaluation) =
-                self.search(problem, param, cost, gradient, &direction)?
-            {
+        while let Some(initial_slope) = slope {
+            if let Some(evaluation) = self.search(
+                problem,
+                param,
+                cost,
+                gradient,
+                &direction,
+                initial_slope,
+            )? {
                 accepted = Some(evaluation);
                 break;
             }
@@ -512,7 +537,7 @@ where
                 break;
             }
             direction = self.restart(gradient);
-            descending = sufficient_descent(gradient, &direction, self.update);
+            slope = descent_slope(gradient, &direction, gg, self.update);
         }
         let Some((next, cost, next_gradient)) = accepted else {
             self.direction = Some(direction);
@@ -522,8 +547,12 @@ where
                 ),
             ));
         };
-        self.direction =
-            Some(self.update_direction(gradient, &next_gradient, &direction));
+        self.direction = Some(self.update_direction(
+            gradient,
+            &next_gradient,
+            &direction,
+            gg,
+        ));
         self.gradient_buffer = state.take_evaluation().map(|(_, g)| g);
         state
             .replace(next, cost, next_gradient)
@@ -587,18 +616,47 @@ mod tests {
     use super::*;
     use crate::Constant;
 
+    fn update_direction(
+        solver: &mut NonlinearCg<Constant, Vec<f64>>,
+        gradient: &Vec<f64>,
+        next_gradient: &Vec<f64>,
+        direction: &Vec<f64>,
+    ) -> Vec<f64> {
+        solver.update_direction(
+            gradient,
+            next_gradient,
+            direction,
+            gradient.dot(gradient),
+        )
+    }
+
+    fn sufficient_descent(
+        gradient: &Vec<f64>,
+        direction: &Vec<f64>,
+        update: CgUpdate,
+    ) -> bool {
+        descent_slope(gradient, direction, gradient.dot(gradient), update)
+            .is_some()
+    }
+
     #[test]
     fn displacement_requires_a_finite_nonzero_move() {
         let start = vec![f64::MAX, 1.0];
-        assert!(usable_displacement(&start, &vec![f64::MAX, 2.0]));
-        for next in [
-            start.clone(),
-            vec![f64::MAX],
-            vec![-f64::MAX, 2.0],
-            vec![f64::MAX, f64::INFINITY],
-            vec![f64::MAX, f64::NAN],
-        ] {
-            assert!(!usable_displacement(&start, &next));
+        for mut buffer in [None, Some(vec![f64::NAN; 3])] {
+            assert!(usable_displacement(
+                &start,
+                &vec![f64::MAX, 2.0],
+                &mut buffer
+            ));
+            for next in [
+                start.clone(),
+                vec![f64::MAX],
+                vec![-f64::MAX, 2.0],
+                vec![f64::MAX, f64::INFINITY],
+                vec![f64::MAX, f64::NAN],
+            ] {
+                assert!(!usable_displacement(&start, &next, &mut buffer));
+            }
         }
     }
 
@@ -609,16 +667,24 @@ mod tests {
         let gradient = vec![1.0, 0.0];
         let direction = vec![-1.0, 0.0];
         // beta = 7/8 gives a descent ratio of 0.65, below Hager–Zhang's 7/8.
-        let next =
-            solver.update_direction(&gradient, &vec![-0.25, 0.75], &direction);
+        let next = update_direction(
+            &mut solver,
+            &gradient,
+            &vec![-0.25, 0.75],
+            &direction,
+        );
         assert_eq!(next, vec![-0.625, -0.75]);
         assert!(!solver.steepest);
         assert_eq!(solver.steps_since_restart, 1);
 
         // PR+ does not divide by dᵀy, which is zero for this valid update.
         let mut solver = solver.with_eta(100.0);
-        let next =
-            solver.update_direction(&gradient, &vec![1.0, 1.0], &direction);
+        let next = update_direction(
+            &mut solver,
+            &gradient,
+            &vec![1.0, 1.0],
+            &direction,
+        );
         assert_eq!(next, vec![-2.0, -1.0]);
         assert!(!solver.steepest);
     }
@@ -642,8 +708,12 @@ mod tests {
             (vec![1.0], vec![2.0], vec![0.995]),
         ] {
             solver.steps_since_restart = 4;
-            let next =
-                solver.update_direction(&gradient, &next_gradient, &direction);
+            let next = update_direction(
+                &mut solver,
+                &gradient,
+                &next_gradient,
+                &direction,
+            );
             assert_eq!(next, negative(&next_gradient));
             assert!(solver.steepest);
             assert_eq!(solver.steps_since_restart, 0);
@@ -677,7 +747,8 @@ mod tests {
             .with_update(CgUpdate::PolakRibierePlus)
             .with_restart_interval(Some(2));
         for step in 1..=5 {
-            let next = solver.update_direction(
+            let next = update_direction(
+                &mut solver,
                 &vec![1.0, 0.0],
                 &vec![1.0, 1.0],
                 &vec![-1.0, 0.0],
@@ -704,14 +775,23 @@ mod tests {
         let direction = vec![-10.0];
         // The untruncated one-dimensional coefficient is -2.
         assert_eq!(
-            solver.update_direction(&gradient, &next_gradient, &direction),
+            update_direction(
+                &mut solver,
+                &gradient,
+                &next_gradient,
+                &direction
+            ),
             vec![40.0]
         );
         // eta=100 makes the bound -1/(10*10)=-0.01. Using the new
         // gradient's norm would instead give -0.005 and a direction of 20.05.
         let mut solver = solver.with_eta(100.0);
-        let next =
-            solver.update_direction(&gradient, &next_gradient, &direction);
+        let next = update_direction(
+            &mut solver,
+            &gradient,
+            &next_gradient,
+            &direction,
+        );
         assert!((next[0] - 20.1_f64).abs() < 1e-12);
         assert!(!solver.steepest);
     }
@@ -730,8 +810,12 @@ mod tests {
             (vec![1e200, 0.0], vec![1e200, 1.0], vec![-1e200, 0.0]),
         ] {
             solver.steps_since_restart = 4;
-            let next =
-                solver.update_direction(&gradient, &next_gradient, &direction);
+            let next = update_direction(
+                &mut solver,
+                &gradient,
+                &next_gradient,
+                &direction,
+            );
             assert_eq!(next, negative(&next_gradient));
             assert!(solver.steepest);
             assert_eq!(solver.steps_since_restart, 0);
@@ -748,7 +832,12 @@ mod tests {
             for a in -4..=4 {
                 for b in -4..=4 {
                     let g = vec![f64::from(a), f64::from(b)];
-                    let d = solver.update_direction(&gradient, &g, &direction);
+                    let d = update_direction(
+                        &mut solver,
+                        &gradient,
+                        &g,
+                        &direction,
+                    );
                     assert!(d.norm_infinity().is_finite());
                     assert!(g.dot(&d) <= -0.875 * g.dot(&g) + 1e-13);
                 }

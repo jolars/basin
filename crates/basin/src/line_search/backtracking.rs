@@ -94,11 +94,10 @@ where
     ) -> Result<LineSearchResult<V, F>, Self::Error> {
         let param = context.param;
         let cost = context.cost;
-        let gradient = context.gradient;
         let direction = context.direction;
         // Armijo: f(x + α d) ≤ f(x) + c α (∇f · d). For a descent direction,
         // `g_dot_d` is negative, so the threshold drops with α.
-        let g_dot_d = gradient.dot(direction);
+        let g_dot_d = context.initial_slope();
         let mut alpha = context
             .bounds
             .map_or(self.alpha_init, |bounds| bounds.initial);

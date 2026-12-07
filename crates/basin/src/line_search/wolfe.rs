@@ -234,10 +234,9 @@ impl<F: Scalar> Wolfe<F> {
         }
         let param = context.param;
         let cost = context.cost;
-        let gradient = context.gradient;
         let direction = context.direction;
         let phi0 = cost;
-        let phi0_prime = gradient.dot(direction);
+        let phi0_prime = context.initial_slope();
 
         // If `direction` is not a descent direction (or `phi0_prime` is
         // NaN), bail with α = 0 rather than looping forever. Written

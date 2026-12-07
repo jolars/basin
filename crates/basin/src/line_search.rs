@@ -41,7 +41,7 @@ pub use more_thuente::MoreThuente;
 pub use projected_armijo::ProjectedArmijo;
 pub use wolfe::{FusedWolfe, Wolfe};
 
-use crate::core::math::{Scalar, ScaledAdd};
+use crate::core::math::{Dot, Scalar, ScaledAdd};
 use crate::core::problem::{CostFunction, EvalCounts, Gradient, Problem};
 
 /// Selection from a line search, or a soft failure.
@@ -238,6 +238,7 @@ pub struct LineSearchContext<'a, P, V, F: Scalar = f64> {
     cost: F,
     gradient: &'a V,
     direction: &'a V,
+    initial_slope: Option<F>,
     bounds: Option<LineSearchBounds<F>>,
     feasible: Option<fn(&P, &V) -> bool>,
 }
@@ -258,9 +259,24 @@ impl<'a, P, V, F: Scalar> LineSearchContext<'a, P, V, F> {
             cost,
             gradient,
             direction,
+            initial_slope: None,
             bounds: None,
             feasible: None,
         }
+    }
+
+    /// Reuse the directional derivative already checked by the solver.
+    pub(crate) fn with_initial_slope(mut self, slope: F) -> Self {
+        self.initial_slope = Some(slope);
+        self
+    }
+
+    fn initial_slope(&self) -> F
+    where
+        V: Dot<F>,
+    {
+        self.initial_slope
+            .unwrap_or_else(|| self.gradient.dot(self.direction))
     }
 
     /// Restrict trial steps to the given interval along the ray.

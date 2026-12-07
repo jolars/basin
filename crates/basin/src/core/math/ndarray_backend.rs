@@ -1,4 +1,4 @@
-use ndarray::{Array1, Array2, ArrayBase, Data, DataMut, Dimension};
+use ndarray::{Array1, Array2, ArrayBase, Data, DataMut, Dimension, Zip};
 use rand::{Rng, RngExt};
 use rand_distr::{Distribution, StandardNormal, uniform::SampleUniform};
 
@@ -27,8 +27,29 @@ where
     D: Dimension,
 {
     fn scaled_add(&mut self, scalar: F, other: &Self) {
+        apply_pairs(self, other, |x, y| *x = *x + scalar * *y);
+    }
+
+    fn assign_scaled_add(&mut self, source: &Self, scalar: F, other: &Self)
+    where
+        Self: Clone,
+    {
+        if self.shape() != source.shape() {
+            self.clone_from(source);
+        }
         assert_eq!(self.shape(), other.shape(), "scaled_add: shape mismatch");
-        self.zip_mut_with(other, |x, y| *x = *x + scalar * *y);
+        if let (Some(out), Some(lhs), Some(rhs)) =
+            (self.as_slice_mut(), source.as_slice(), other.as_slice())
+        {
+            for ((out, &x), &y) in out.iter_mut().zip(lhs).zip(rhs) {
+                *out = x + scalar * y;
+            }
+        } else {
+            Zip::from(self)
+                .and(source)
+                .and(other)
+                .for_each(|out, &x, &y| *out = x + scalar * y);
+        }
     }
 
     fn scaled_add_with_change(
@@ -46,14 +67,31 @@ where
     ) -> ScaledAddOutcome {
         let mut changed = false;
         let mut finite = true;
-        assert_eq!(self.shape(), other.shape(), "scaled_add: shape mismatch");
-        self.zip_mut_with(other, |x, y| {
+        apply_pairs(self, other, |x, y| {
             let next = *x + scalar * *y;
             changed |= next != *x;
             finite &= next.is_finite();
             *x = next;
         });
         ScaledAddOutcome::from_components(changed, finite)
+    }
+}
+
+fn apply_pairs<F, S, D>(
+    lhs: &mut ArrayBase<S, D>,
+    rhs: &ArrayBase<S, D>,
+    mut apply: impl FnMut(&mut F, &F),
+) where
+    S: DataMut<Elem = F>,
+    D: Dimension,
+{
+    assert_eq!(lhs.shape(), rhs.shape(), "scaled_add: shape mismatch");
+    if let (Some(lhs), Some(rhs)) = (lhs.as_slice_mut(), rhs.as_slice()) {
+        for (x, y) in lhs.iter_mut().zip(rhs) {
+            apply(x, y);
+        }
+    } else {
+        lhs.zip_mut_with(rhs, apply);
     }
 }
 
@@ -79,7 +117,10 @@ where
     D: Dimension,
 {
     fn norm_infinity(&self) -> F {
-        super::norm_infinity(self.iter().copied())
+        match self.as_slice() {
+            Some(values) => super::norm_infinity(values.iter().copied()),
+            None => super::norm_infinity(self.iter().copied()),
+        }
     }
 }
 
@@ -91,7 +132,11 @@ where
 {
     fn dot(&self, other: &Self) -> F {
         assert_eq!(self.shape(), other.shape(), "dot: shape mismatch");
-        self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
+        if let (Some(lhs), Some(rhs)) = (self.as_slice(), other.as_slice()) {
+            lhs.iter().zip(rhs).map(|(a, b)| *a * *b).sum()
+        } else {
+            self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
+        }
     }
 }
 
@@ -849,5 +894,28 @@ where
                 })
                 .sum();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ndarray::{array, s};
+    use super::{Array2, Dot, NormInfinity, ScaledAdd};
+
+    #[test]
+    fn vector_kernels_respect_strided_layouts() {
+        let source = array![[1e16, f64::NAN, -1e16], [1.0, f64::NAN, -4.0]]
+            .slice_move(s![.., ..;2]);
+        let weights = Array2::ones((2, 2));
+        assert_eq!(Dot::dot(&source, &weights), -3.0);
+        assert_eq!(source.norm_infinity(), 1e16);
+        let contiguous = source.as_standard_layout().into_owned();
+        assert_eq!(Dot::dot(&contiguous, &weights), -3.0);
+
+        let mut out = Array2::zeros((0, 0));
+        out.assign_scaled_add(&source, 2.0, &weights);
+        assert_eq!(out, array![[1e16 + 2.0, -1e16 + 2.0], [3.0, -2.0]]);
+        out.scaled_add(2.0, &weights);
+        assert_eq!(out, array![[1e16 + 4.0, -1e16 + 4.0], [5.0, 0.0]]);
     }
 }

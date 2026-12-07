@@ -511,7 +511,7 @@ impl<F: Scalar> HagerZhang<F> {
     {
         let zero = F::zero();
         let cost = context.cost;
-        let dphi0 = context.gradient.dot(context.direction);
+        let dphi0 = context.initial_slope();
         if !self.valid_config()
             || self.maxfev == 0
             || !cost.is_finite()
