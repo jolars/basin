@@ -257,10 +257,10 @@ tests already cover fixed parameter and residual lengths.
   pivoted QR and reflective trust-region phases, compares CMA-ES eigen kernels
   on identical covariances, and separates the effect of parameter storage from
   internal work in SLSQP and the Powell solvers.
-- [ ] **Try the small interior step before SVD in two-column nalgebra TRF.**
-  Keep the SVD fallback for steps outside the trust region or when the
-  interior solve fails. Compare the wide- and tight-radius fits for solution
-  quality, evaluation counts, time, and allocations.
+- [x] **Try the small interior step before SVD in two-column nalgebra TRF.**
+  The [wide- and tight-radius comparison](crates/basin/benches/small_dense/README.md#two-column-trf-follow-up)
+  measures the shortcut and SVD fallback at the same solution quality and
+  evaluation counts.
 - [ ] **Evaluate nalgebra's native fixed eigensolver for CMA-ES.** Compare
   kernels on identical covariances, then measure time and evaluations to the
   same objective target over paired seeds. Eigenvector signs and ordering can

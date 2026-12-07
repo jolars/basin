@@ -170,6 +170,35 @@ and 86% with nalgebra. The respective shares for solving with the retained
 factorization are 3% and 5%. The recorded wide 5 × 2 array solve reaches
 the interior kernel and has no recurring call stack through SVD.
 
+### Two-column TRF follow-up
+
+TRF now tries the existing Cholesky step for `f64` models with two free
+coordinates. The SVD handles models that fail the conditioning or rank checks
+and steps that exceed the radius. The comparison uses parent revision
+`dff113e` and the change, with the same compiler, backend, and CPU as above.
+Run the timing binaries with `--bench trf/5x2/` for eight sweeps, alternating
+which revision goes first. Each revision has 88 measured batches of 128
+solves per fit. Total time sums the four phases for each batch. The table
+gives median nanoseconds with interquartile ranges. Allocation counts come
+from a separate sweep with the allocation build.
+
+| Fit and phase | Before ns (IQR) | After ns (IQR) | Requests, bytes before | Requests, bytes after |
+| --- | ---: | ---: | ---: | ---: |
+| Wide, first step | 299 (296–303) | 148 (146–150) | 9, 392 | 0, 0 |
+| Wide, total | 594 (591–600) | 440 (436–445) | 16, 1,032 | 7, 640 |
+| Tight, first step | 451 (448–454) | 490 (489–491) | 9, 392 | 9, 392 |
+| Tight, total | 2,229 (2,220–2,262) | 2,238 (2,230–2,283) | 52, 2,600 | 43, 2,208 |
+
+Both revisions converge in one wide-radius or five tight-radius iterations,
+using two or six evaluations each of the residual and Jacobian. Every final
+coordinate is within `4.5e-16` of the analytic solution and independently
+recomputed objectives are below `3e-31`. The array controls retain identical
+iterates and their median first-step times move by at most 2.3%.
+
+The tight first step still needs SVD after the Cholesky attempt. The final
+step fits within the radius and skips SVD, saving nine allocation requests.
+The tight fit's total timing ranges overlap.
+
 ## SLSQP and the Powell solvers
 
 Paired runs change the public parameter carrier from `[f64; 6]` to

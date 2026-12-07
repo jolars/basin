@@ -48,8 +48,9 @@ use step::{FreeCoordinate, Model, interior, number, update_radius};
 /// where `g_h = d ⊙ g` and the original step is `d ⊙ h`.
 ///
 /// The subproblem uses the augmented model `[J diag(d); diag(sqrt(c))]`.
-/// On the portable path, models with up to four free coordinates in `f64`
-/// first try Cholesky for a well-conditioned step inside the trust region.
+/// In `f64`, models with two free coordinates first try Cholesky for a
+/// well-conditioned step inside the trust region. The same shortcut applies
+/// to models with up to four free coordinates when there is no backend SVD hook.
 /// A thin SVD handles the general case.
 /// Faer matrices with at least four free coordinates use faer's thin SVD.
 /// Nalgebra matrices with at least six free coordinates use nalgebra's
@@ -820,7 +821,8 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         } else {
             M::thin_svd_kernel()
         };
-        let mut interior_step = if native_svd.is_none() {
+        // The built-in SVD hooks all defer to the portable SVD at two columns.
+        let mut interior_step = if n == 2 || native_svd.is_none() {
             small_interior_step(
                 &model.j,
                 curvature,
