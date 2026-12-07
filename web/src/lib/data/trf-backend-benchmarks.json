@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-04",
+  "generatedAt": "2026-12-07",
   "env": {
     "os": "linux",
     "arch": "x64",
     "cpu": "AMD Ryzen 7 8700G w/ Radeon 780M Graphics",
-    "rayonThreads": "default",
-    "openBlasThreadSettings": "default"
+    "openBlasThreadSettings": "default",
+    "rayonThreads": "default"
   },
   "iterations": 200,
   "results": [
@@ -14,270 +14,270 @@
       "problem": "denselsq",
       "n": 2,
       "backend": "vec",
-      "ns": 7999.491853468451,
-      "lowNs": 7984.771027631585,
-      "highNs": 8017.8881130052305
+      "ns": 1950.6395400965669,
+      "lowNs": 1948.0518319547166,
+      "highNs": 1953.3319399124505
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 2,
       "backend": "nalgebra",
-      "ns": 7996.22618303413,
-      "lowNs": 7979.372723966275,
-      "highNs": 8014.912100084421
+      "ns": 1938.830799925669,
+      "lowNs": 1935.8166203915127,
+      "highNs": 1942.582603533751
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 2,
       "backend": "ndarray",
-      "ns": 7777.85679364337,
-      "lowNs": 7767.991093363088,
-      "highNs": 7790.644697877991
+      "ns": 1951.1804209023487,
+      "lowNs": 1950.2644475504458,
+      "highNs": 1952.2350167376014
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 2,
       "backend": "faer",
-      "ns": 9009.032023834388,
-      "lowNs": 8997.019506717845,
-      "highNs": 9024.576591745465
+      "ns": 2478.0457179650252,
+      "lowNs": 2470.8990345236234,
+      "highNs": 2484.671308255087
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 2,
       "backend": "nalgebra-lapack",
-      "ns": 7827.597428148128,
-      "lowNs": 7815.289342015343,
-      "highNs": 7843.2661792618965
+      "ns": 1937.8361647079587,
+      "lowNs": 1936.6203122746217,
+      "highNs": 1939.0126503259746
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 2,
       "backend": "ndarray-blas",
-      "ns": 7764.376558212413,
-      "lowNs": 7753.888872725483,
-      "highNs": 7777.816997976627
+      "ns": 1953.3688808561662,
+      "lowNs": 1952.5531891052847,
+      "highNs": 1954.2552373578428
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 8,
       "backend": "vec",
-      "ns": 109461.12953753611,
-      "lowNs": 109356.54292246878,
-      "highNs": 109596.52935307793
+      "ns": 37917.65862316549,
+      "lowNs": 37893.55445983088,
+      "highNs": 37943.07212914053
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 8,
       "backend": "nalgebra",
-      "ns": 57466.76737967725,
-      "lowNs": 57402.66140574418,
-      "highNs": 57530.4295632949
+      "ns": 42700.21140373285,
+      "lowNs": 42672.07403154211,
+      "highNs": 42724.00901822036
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 8,
       "backend": "ndarray",
-      "ns": 106419.26977390148,
-      "lowNs": 106078.74313788221,
-      "highNs": 106942.47793893117
+      "ns": 37379.487296313986,
+      "lowNs": 37290.09521677878,
+      "highNs": 37515.88418546628
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 8,
       "backend": "faer",
-      "ns": 672957.8959099797,
-      "lowNs": 591944.688322403,
-      "highNs": 755242.09923722
+      "ns": 528166.354743472,
+      "lowNs": 453924.2334202088,
+      "highNs": 602665.9934813629
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 8,
       "backend": "nalgebra-lapack",
-      "ns": 56562.0179119266,
-      "lowNs": 56249.07261029577,
-      "highNs": 57133.008053887876
+      "ns": 43537.59203064232,
+      "lowNs": 43459.15961880758,
+      "highNs": 43623.100714124164
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 8,
       "backend": "ndarray-blas",
-      "ns": 56343.122356520915,
-      "lowNs": 56304.28294399193,
-      "highNs": 56388.64926154821
+      "ns": 45135.41812469875,
+      "lowNs": 45075.79841872554,
+      "highNs": 45203.48635727888
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 32,
       "backend": "vec",
-      "ns": 2159367.9100978435,
-      "lowNs": 2158033.414835475,
-      "highNs": 2160764.8541525127
+      "ns": 1903278.6967539266,
+      "lowNs": 1902994.727932677,
+      "highNs": 1903600.6744014448
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 32,
       "backend": "nalgebra",
-      "ns": 2145250.134863558,
-      "lowNs": 2143737.977059691,
-      "highNs": 2147531.8201845614
+      "ns": 1912442.4057021474,
+      "lowNs": 1911781.6725604867,
+      "highNs": 1913205.526662541
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 32,
       "backend": "ndarray",
-      "ns": 2078517.6387545324,
-      "lowNs": 2076017.9090229054,
-      "highNs": 2081875.9280082842
+      "ns": 1900208.0541187224,
+      "lowNs": 1899668.650347759,
+      "highNs": 1900855.9654761616
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 32,
       "backend": "faer",
-      "ns": 4717478.686989349,
-      "lowNs": 4564781.280370041,
-      "highNs": 4872881.963803896
+      "ns": 4414054.831457446,
+      "lowNs": 4301820.679334148,
+      "highNs": 4537838.330216699
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 32,
       "backend": "nalgebra-lapack",
-      "ns": 2058535.3867338817,
-      "lowNs": 2032299.0482822538,
-      "highNs": 2094916.390672598
+      "ns": 1863898.105485318,
+      "lowNs": 1837381.923166686,
+      "highNs": 1892311.6668188497
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 32,
       "backend": "ndarray-blas",
-      "ns": 1967704.6250523545,
-      "lowNs": 1958360.0769060522,
-      "highNs": 1977125.1306059286
+      "ns": 1740163.1036094187,
+      "lowNs": 1718561.021329373,
+      "highNs": 1769478.7035828258
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 64,
       "backend": "vec",
-      "ns": 14374183.93333334,
-      "lowNs": 14368513.15166667,
-      "highNs": 14379970.97566667
+      "ns": 13333001.550000003,
+      "lowNs": 13324646.801805554,
+      "highNs": 13342773.614027778
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 64,
       "backend": "nalgebra",
-      "ns": 13532439.153333327,
-      "lowNs": 13527836.218499998,
-      "highNs": 13537678.738666663
+      "ns": 12584449.2,
+      "lowNs": 12578494.249583336,
+      "highNs": 12591808.581805559
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 64,
       "backend": "ndarray",
-      "ns": 13944442.753333341,
-      "lowNs": 13940820.016666671,
-      "highNs": 13948280.32483334
+      "ns": 13311206.572222222,
+      "lowNs": 13307869.44833333,
+      "highNs": 13315101.85
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 64,
       "backend": "faer",
-      "ns": 15463485.246666664,
-      "lowNs": 15149412.003666667,
-      "highNs": 15787641.932000002
+      "ns": 12531090.561111115,
+      "lowNs": 12271345.071111113,
+      "highNs": 12783349.890555559
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 64,
       "backend": "nalgebra-lapack",
-      "ns": 11674057.347619047,
-      "lowNs": 11518051.382142857,
-      "highNs": 11872570.588571427
+      "ns": 11380660.280952381,
+      "lowNs": 10883318.236785715,
+      "highNs": 12237895.105833333
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 64,
       "backend": "ndarray-blas",
-      "ns": 10561966.866666667,
-      "lowNs": 10484241.002738092,
-      "highNs": 10641879.569047619
+      "ns": 10485590.879166666,
+      "lowNs": 10082546.7765625,
+      "highNs": 11004545.148124998
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 192,
       "backend": "vec",
-      "ns": 486122121.43333334,
-      "lowNs": 485353980.4316667,
-      "highNs": 486856976.28416663
+      "ns": 449066983.3,
+      "lowNs": 447525287.255,
+      "highNs": 450518346.31083333
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 192,
       "backend": "nalgebra",
-      "ns": 1338821723.5333333,
-      "lowNs": 1338138747.1241665,
-      "highNs": 1339255577.605
+      "ns": 1321611310.5,
+      "lowNs": 1321413162.5533333,
+      "highNs": 1321829319.1916668
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 192,
       "backend": "ndarray",
-      "ns": 483619159.3,
-      "lowNs": 482897948.2691667,
-      "highNs": 484325931.615
+      "ns": 450407909.2,
+      "lowNs": 448987595.9508333,
+      "highNs": 451831018.21500003
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 192,
       "backend": "faer",
-      "ns": 141574554.13333333,
-      "lowNs": 138070631.9791667,
-      "highNs": 145310845.25583333
+      "ns": 117109377.26666667,
+      "lowNs": 113935793.4275,
+      "highNs": 120617797.53333332
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 192,
       "backend": "nalgebra-lapack",
-      "ns": 168679159.86666667,
-      "lowNs": 161480269.05916667,
-      "highNs": 177648319.86499998
+      "ns": 147257045.33333334,
+      "lowNs": 143109339.33916667,
+      "highNs": 152018541.39916667
     },
     {
       "solver": "trf",
       "problem": "denselsq",
       "n": 192,
       "backend": "ndarray-blas",
-      "ns": 147662474.33333334,
-      "lowNs": 146061901.35583332,
-      "highNs": 149932747.09916666
+      "ns": 142449611.63333333,
+      "lowNs": 137757266.3625,
+      "highNs": 148717210.84333333
     }
   ]
 }
