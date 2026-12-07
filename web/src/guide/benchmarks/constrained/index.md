@@ -2,6 +2,10 @@
 
 Browse other problem families and backend comparisons in the [benchmark index](../).
 
+## Projected gradient descent
+
+[1,024-variable box-constrained quadratic against Optimization Engine](../../solvers/first-order/projected-gradient-descent/#benchmarks)
+
 ## L-BFGS-B
 
 [20,000-variable extended Rosenbrock against the C reference](../../solvers/quasi-newton/l-bfgs-b/#benchmarks)

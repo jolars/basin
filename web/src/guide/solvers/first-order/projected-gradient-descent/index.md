@@ -105,6 +105,46 @@ work between the cost and gradient. The accepted trial's values are reused.
 If the search exhausts its trials, the solver retains its last accepted
 iterate and reports a numerical failure.
 
+## Benchmarks
+
+Basin and Optimization Engine 0.12.0 take the same fixed-step projected
+gradient update on a box. Both start at zero and take 640 steps of size $1/32$
+in serial `f64` arithmetic. The reference uses the `FBSOptimizer` with a
+rectangle projection. [Optimization Engine's forward-backward splitting API](https://docs.rs/optimization_engine/latest/optimization_engine/core/fbs/index.html)
+
+The objective is $\frac12\sum_{i=0}^{1023} w_i(x_i-c_i)^2$ over $[-1,1]^{1024}$.
+The weights cycle through 1 to 16, and the centers cycle through $-2$, $1/4$,
+and $2$. Clamping each center to its bounds gives the exact minimizer. The
+harness checks that the iterates match and stay feasible. Both finish with an
+objective gap of $1.47\times10^{-18}$ and a unit-step projected gradient
+infinity norm of $3.74\times10^{-10}$, within the common $10^{-8}$ accuracy
+targets. Both runs stop at the step budget. `FBSOptimizer` reports 639
+iterations because it takes its first step before incrementing its counter.
+
+Basin evaluates the objective and gradient at the start and at every published
+iterate. Optimization Engine evaluates the gradient before each update and
+the objective at the final point. The timings include each solver's native
+evaluation work, setup, and teardown. Trajectory recording and final accuracy
+checks run outside the timer.
+
+| Solver | Objective calls | Gradient calls | Median time | Range |
+| --- | ---: | ---: | ---: | ---: |
+| Basin | 641 | 641 | 0.97 ms | 0.96–0.98 ms |
+| Optimization Engine | 1 | 640 | 1.35 ms | 1.34–1.38 ms |
+
+Timings use 21 runs per solver in alternating order after a diagnostic run,
+with Rust 1.89.0 and the workspace release profile on one logical CPU of an
+AMD Ryzen 7 8700G.
+
+From the repository root in the development shell, build the verifier and
+choose an available CPU in place of `4`.
+
+```sh
+cargo build --locked --release -p competitor-bench \
+  --features optimization-engine-reference --bin verify_projected_gradient
+taskset -c 4 target/release/verify_projected_gradient
+```
+
 ## Implementation
 
 Bounds belong to the problem through `Constraints`, using a box-only

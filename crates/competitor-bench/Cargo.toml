@@ -68,6 +68,8 @@ optibo = { version = "=0.2.0", default-features = false, features = ["de"] }
 # Becker's C translation of L-BFGS-B 3.0 needs a C compiler and libclang.
 # Keep bindgen optional for the other competitor benchmarks.
 lbfgsb = { version = "=0.1.1", optional = true }
+# Fixed-step projected gradient reference on rectangle constraints.
+optimization_engine = { version = "=0.12.0", optional = true, default-features = false }
 # Pulled in only by the `parallel` feature: lets the population-scaling
 # bench query the active rayon pool size (`current_num_threads`) so each
 # run self-reports whether it is in the serial (`RAYON_NUM_THREADS=1`) or
@@ -77,6 +79,7 @@ rayon = { version = "1", optional = true }
 
 [features]
 lbfgsb-reference = ["dep:lbfgsb"]
+optimization-engine-reference = ["dep:optimization_engine"]
 basin-latest = ["basin/nalgebra"]
 # Off by default so the axis-3 competitor benches (`compare`, `gd_nm`)
 # compile basin *without* rayon—a single-threaded basin vs a
@@ -95,6 +98,10 @@ criterion = { version = "0.8", default-features = false, features = [
 [[bin]]
 name = "verify_lbfgsb"
 required-features = ["lbfgsb-reference"]
+
+[[bin]]
+name = "verify_projected_gradient"
+required-features = ["optimization-engine-reference"]
 
 [[bench]]
 name = "compare"

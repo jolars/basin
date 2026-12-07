@@ -416,6 +416,7 @@ dependencies = [
  "ndarray 0.17.2",
  "nlopt",
  "optibo",
+ "optimization_engine",
  "rand 0.9.5",
  "rayon",
  "rmpfit",
@@ -1419,6 +1420,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "830d08ce1d1d941e6b30645f1a0eb5643013d835ce3779a5fc208261dbe10f55"
 
 [[package]]
+name = "lbfgs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9fc0f9b082f5ec7327d5092d6617680d0edc657fc7630ec69de3798b7a23b96b"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "lbfgsb"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1911,6 +1921,7 @@ version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "520080814a7a6b4a6e9070823bb24b4531daac8c4627e08ba5de8c5ef2f2752d"
 dependencies = [
+ "approx",
  "cblas-sys",
  "libc",
  "matrixmultiply",
@@ -1963,6 +1974,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "num"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35bd024e8b2ff75562e5f34e7f4905839deb4b22955ef5e73d2fea1b9813cb23"
+dependencies = [
+ "num-bigint",
+ "num-complex",
+ "num-integer",
+ "num-iter",
+ "num-rational",
+ "num-traits",
+]
+
+[[package]]
 name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1990,6 +2015,16 @@ version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
 dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "num-iter"
+version = "0.1.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c92800bd69a1eac91786bcfe9da64a897eb72911b8dc3095decbd07429e8048b"
+dependencies = [
+ "num-integer",
  "num-traits",
 ]
 
@@ -2068,6 +2103,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66bc4c23da5cec777ee663f1e71f84cbc4a79e988c577e45e751cbb6ee9d3173"
 dependencies = [
  "rayon",
+]
+
+[[package]]
+name = "optimization_engine"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c34c9449b94b976c2c8c75012461a8ecafc131af1353ddf6f94cc496174ce4ae"
+dependencies = [
+ "lbfgs",
+ "ndarray 0.17.2",
+ "num",
+ "roots",
+ "web-time",
 ]
 
 [[package]]
@@ -2577,6 +2625,12 @@ name = "rmpfit"
 version = "2.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61612e393bf9916f7cd6c7f91d45986f3613bedb67b2b5064b09d4399e9a9775"
+
+[[package]]
+name = "roots"
+version = "0.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "082f11ffa03bbef6c2c6ea6bea1acafaade2fd9050ae0234ab44a2153742b058"
 
 [[package]]
 name = "rustc-hash"

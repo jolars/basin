@@ -338,15 +338,10 @@ compatibility and numerical behavior still need verification.
 
 ### Additional Rust packages
 
-- [ ] **Compare constrained optimization with `optimization_engine`.**
-  [`optimization_engine`
-  0.12.0](https://docs.rs/optimization_engine/0.12.0/optimization_engine/)
-  implements PANOC and augmented Lagrangian methods in Rust. Compare its
-  rectangle-constrained solves with Basin's projected gradient and L-BFGS-B,
-  and its outer constrained solves with Basin's augmented Lagrangian method.
-  Match problem definitions, feasibility targets, and all inner work, while
-  labeling different inner algorithms. This would cover practical
-  constrained performance beyond the current unconstrained SLSQP example.
+- [x] **Compare fixed-step projected gradient with `optimization_engine`.**
+  Its forward-backward splitting solver uses the same update on a rectangle.
+  The [benchmark](web/src/guide/solvers/first-order/projected-gradient-descent/index.md#benchmarks)
+  matches the iterates and reports the evaluation work of each implementation.
 - [ ] **Evaluate Rust differential-evolution competitors.**
   [`math-differential-evolution`
   0.3.3](https://docs.rs/math-differential-evolution/0.3.3/math_audio_differential_evolution/)

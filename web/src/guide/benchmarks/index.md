@@ -11,6 +11,7 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 
 ## Constrained optimization
 
+- [Projected gradient descent](../solvers/first-order/projected-gradient-descent/#benchmarks)
 - [L-BFGS-B](../solvers/quasi-newton/l-bfgs-b/#benchmarks)
 - [BOBYQA](../solvers/derivative-free/bobyqa/#benchmarks)
 - [SLSQP](../solvers/general-constrained/slsqp/#benchmarks)
