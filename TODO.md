@@ -330,7 +330,9 @@ compatibility and numerical behavior still need verification.
     and matched boundary handling on shifted Ackley and a rotated ellipsoid.
   - [x] **Compare Gauss-Newton against argmin.** Use a common RSS target on
     Rosenbrock and both NIST Gauss1 starts.
-  - [ ] **Compare scalar methods against argmin.**
+  - [x] **Compare scalar methods against argmin.** The
+    [benchmark](web/src/guide/benchmarks/scalar/) covers Brent minimization,
+    golden-section search, and Brent root finding at matched accuracy.
   - [x] **Compare DIRECT against NLopt.** Benchmark `GN_DIRECT` on
     Styblinski–Tang and shifted Ackley with a common objective-evaluation
     budget.

@@ -34,3 +34,7 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 - [Levenberg–Marquardt](../solvers/nonlinear-least-squares/levenberg-marquardt/#benchmarks)
 - [Powell dogleg](../solvers/trust-region/trust-region-newton/#powell-dogleg)
 - [Trust-region reflective](../solvers/nonlinear-least-squares/trust-region-reflective/#benchmarks)
+
+## Scalar methods
+
+[Brent minimization, golden-section search, and Brent root finding against argmin](./scalar/)

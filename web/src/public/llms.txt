@@ -69,6 +69,7 @@
 - [Constrained optimization](https://basin.rs/guide/benchmarks/constrained/)
 - [Derivative-free and global search](https://basin.rs/guide/benchmarks/derivative-free-and-global/)
 - [Nonlinear least squares](https://basin.rs/guide/benchmarks/least-squares/)
+- [Scalar methods](https://basin.rs/guide/benchmarks/scalar/)
 - [Backends](https://basin.rs/guide/benchmarks/backends/)
 
 ## Migration guides

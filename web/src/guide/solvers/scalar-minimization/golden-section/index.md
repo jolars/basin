@@ -112,6 +112,11 @@ probes. They combine with the native test using OR and can stop before the
 interval reaches the requested width. Golden-section search publishes no
 gradient, so gradient convergence settings are absent from its API.
 
+## Benchmarks
+
+See [golden-section search against argmin](../../../benchmarks/scalar/#results)
+for evaluation counts, accuracy, and solve times on two objectives.
+
 ## Implementation
 
 `PointState<F, F>` publishes each evaluated trial. The solver owns the

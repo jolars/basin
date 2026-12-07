@@ -113,6 +113,11 @@ interval test. Those checks compare successive published probes and provide
 different evidence from interval reduction. Brent publishes no gradient, so
 gradient convergence settings are absent from its API.
 
+## Benchmarks
+
+See [Brent minimization against argmin](../../../benchmarks/scalar/#results)
+for evaluation counts, accuracy, and solve times on two objectives.
+
 ## Implementation
 
 Brent uses `PointState<F, F>`. Initialization evaluates one seed, and each

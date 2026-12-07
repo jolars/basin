@@ -98,6 +98,11 @@ type.
 Its variants distinguish an invalid interval, a missing sign change, a
 non-finite function value, and an application error preserved in `Evaluation`.
 
+## Benchmarks
+
+See [Brent root finding against argmin](../../../benchmarks/scalar/#results)
+for evaluation counts, accuracy, and solve times on two equations.
+
 ## Implementation
 
 `RootResult` retains the root estimate, its signed function value, the final

@@ -29,6 +29,7 @@ export const BENCHMARK_LINKS: DocsNavItem[] = [
                 label: "Nonlinear least squares",
                 href: "guide/benchmarks/least-squares/",
             },
+            { label: "Scalar methods", href: "guide/benchmarks/scalar/" },
         ],
     },
     { label: "Backends", href: "guide/benchmarks/backends/" },
