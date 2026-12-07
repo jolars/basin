@@ -43,7 +43,7 @@ argmin-math = { version = "0.5", features = [
 ndarray_reference = { package = "ndarray", version = "0.16" }
 faer_reference = { package = "faer", version = "0.23" }
 # Match argmin's rand version to supply seeded particle-swarm runs.
-rand = "0.9"
+rand = "0.10"
 # gomez bundles its own nalgebra (0.32). That's a major mismatch with
 # the lm/basin nalgebra (0.34) elsewhere in this crate, but gomez is
 # used standalone—its `Function` trait takes a `gomez::nalgebra::DVector`,
