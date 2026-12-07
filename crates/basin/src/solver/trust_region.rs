@@ -152,12 +152,19 @@ where
     model_decrease_from_bd(g, d, &bd)
 }
 
-/// The largest `τ ≥ 0` with `‖z + τ d‖ = radius`: the positive root of the
-/// quadratic `‖z + τ d‖² = radius²`. Used to walk a CG iterate (Steihaug)
-/// or a negative-curvature direction out to the trust-region boundary.
-/// Assumes `z` lies inside the ball (`‖z‖ ≤ radius`), so the discriminant
-/// is non-negative; it is clamped to zero defensively against roundoff.
+/// The forward intersection of `z + τ d` with the trust-region boundary.
 pub(crate) fn tau_to_boundary<V, F>(z: &V, d: &V, radius: F) -> F
+where
+    F: Scalar,
+    V: Dot<F>,
+{
+    boundary_intersections(z, d, radius).1
+}
+
+/// The backward and forward roots of `‖z + τ d‖² = radius²`. The
+/// discriminant is nonnegative for `z` inside the ball and clamped at zero
+/// to allow for roundoff.
+fn boundary_intersections<V, F>(z: &V, d: &V, radius: F) -> (F, F)
 where
     F: Scalar,
     V: Dot<F>,
@@ -167,8 +174,12 @@ where
     let zz = z.dot(z);
     let rr = radius * radius;
     let disc = zd * zd - dd * (zz - rr);
-    let disc = if disc < F::zero() { F::zero() } else { disc };
-    (-zd + disc.sqrt()) / dd
+    let root = if disc < F::zero() {
+        F::zero()
+    } else {
+        disc.sqrt()
+    };
+    ((-zd - root) / dd, (-zd + root) / dd)
 }
 
 /// Cauchy-point subproblem strategy: minimize the model along the

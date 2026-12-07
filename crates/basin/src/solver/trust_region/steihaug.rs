@@ -1,7 +1,8 @@
 //! Steihaug truncated conjugate-gradient trust-region subproblem.
 
 use super::{
-    Step, Subproblem, SubproblemHvp, model_decrease_from_bd, tau_to_boundary,
+    Step, Subproblem, SubproblemHvp, boundary_intersections,
+    model_decrease_from_bd, tau_to_boundary,
 };
 use crate::core::math::{
     Dot, MatVec, NegInPlace, NormSquared, Scalar, ScaleInPlace, ScaledAdd,
@@ -12,10 +13,11 @@ use crate::core::math::{
 /// Wright, *Numerical Optimization*, 2e, Algorithm 7.2; Steihaug 1983).
 ///
 /// Runs conjugate gradient on the model `m(p) = gᵀp + ½ pᵀ B p`, truncating
-/// as soon as it (a) generates a direction of non-positive curvature
-/// `dᵀBd ≤ 0`, or (b) would step outside the trust region. In either case it
-/// follows the current direction to the boundary and stops; otherwise it
-/// converges to the unconstrained model minimizer inside the region, with a
+/// as soon as it generates a direction of non-positive curvature `dᵀBd ≤ 0`
+/// or would step outside the trust region. For non-positive curvature it
+/// chooses the boundary point with the lower model value along the search
+/// line. When a CG step would leave the region, it clips the step to the
+/// forward boundary. Inside the region it solves the model with a
 /// residual tolerance `ε = min(½, √‖g‖) · ‖g‖` (the standard forcing
 /// sequence). Matrix-free, it touches the Hessian only through
 /// Hessian-vector products — [`MatVec`] in
@@ -24,9 +26,9 @@ use crate::core::math::{
 /// [`MatrixFree`](super::MatrixFree) mode — so it runs on every backend and
 /// scales to large, possibly indefinite problems.
 ///
-/// Each returned step costs one extra product for the predicted model
-/// reduction (identically in both modes); recovering the model value from
-/// the CG recurrence instead is a possible future micro-optimization.
+/// The CG residual gives the predicted model reduction. If that reduction
+/// is non-finite or non-positive, the solver checks it with a direct
+/// Hessian-vector product.
 ///
 /// This is [`TrustRegion`](super::TrustRegion)'s default subproblem.
 /// Use [`with_forcing_parameters`](Self::with_forcing_parameters)
@@ -178,22 +180,24 @@ impl Steihaug {
         d.neg_in_place();
 
         let mut bd = g.clone();
+        let mut hit_boundary = false;
         for _ in 0..max_iter {
             bv(&d, &mut bd)?;
             let dbd = d.dot(&bd);
 
-            // Non-positive curvature: the model is unbounded along ±d, so
-            // walk to the trust-region boundary and stop.
             if dbd <= F::zero() {
-                let tau = tau_to_boundary(&z, &d, radius);
+                let (backward, forward) =
+                    boundary_intersections(&z, &d, radius);
+                // A concave quadratic is minimized at an endpoint. Its
+                // slope at the midpoint gives the sign of the difference
+                // between the endpoint values, using the product B d above.
+                let midpoint = half * backward + half * forward;
+                let slope = g.dot(&d) + z.dot(&bd) + midpoint * dbd;
+                let tau = if slope > F::zero() { backward } else { forward };
                 z.scaled_add(tau, &d);
-                bv(&z, &mut bd)?;
-                let predicted_reduction = model_decrease_from_bd(g, &z, &bd);
-                return Ok(Step {
-                    d: z,
-                    predicted_reduction,
-                    hit_boundary: true,
-                });
+                r.scaled_add(tau, &bd);
+                hit_boundary = true;
+                break;
             }
 
             let alpha = r_dot / dbd;
@@ -205,13 +209,9 @@ impl Steihaug {
             if z_next.norm_squared().sqrt() >= radius {
                 let tau = tau_to_boundary(&z, &d, radius);
                 z.scaled_add(tau, &d);
-                bv(&z, &mut bd)?;
-                let predicted_reduction = model_decrease_from_bd(g, &z, &bd);
-                return Ok(Step {
-                    d: z,
-                    predicted_reduction,
-                    hit_boundary: true,
-                });
+                r.scaled_add(tau, &bd);
+                hit_boundary = true;
+                break;
             }
             z = z_next;
 
@@ -223,13 +223,7 @@ impl Steihaug {
             // one caused by underflow in an aggressively tight forcing rule.
             let converged = residual_norm == F::zero() || residual_norm < tol;
             if converged {
-                bv(&z, &mut bd)?;
-                let predicted_reduction = model_decrease_from_bd(g, &z, &bd);
-                return Ok(Step {
-                    d: z,
-                    predicted_reduction,
-                    hit_boundary: false,
-                });
+                break;
             }
 
             // d ← −r + β d.
@@ -241,13 +235,18 @@ impl Steihaug {
             r_dot = r_dot_next;
         }
 
-        // Iteration cap reached: return the best interior iterate so far.
-        bv(&z, &mut bd)?;
-        let predicted_reduction = model_decrease_from_bd(g, &z, &bd);
+        // Since r = g + B z, the model value at z is (gᵀz + rᵀz) / 2.
+        // Recompute B z if roundoff in the recurrence obscures the decrease.
+        let mut predicted_reduction = -half * g.dot(&z) - half * r.dot(&z);
+        if !predicted_reduction.is_finite() || predicted_reduction <= F::zero()
+        {
+            bv(&z, &mut bd)?;
+            predicted_reduction = model_decrease_from_bd(g, &z, &bd);
+        }
         Ok(Step {
             d: z,
             predicted_reduction,
-            hit_boundary: false,
+            hit_boundary,
         })
     }
 }
@@ -412,7 +411,7 @@ mod tests {
                     Ok::<_, ()>(h.matvec(v))
                 })
                 .unwrap();
-            assert_eq!(products, iterations + 1);
+            assert_eq!(products, iterations);
             let expected = if iterations == 1 {
                 [-2.0 * scale / 3.0; 2]
             } else {
@@ -510,7 +509,7 @@ mod tests {
         let (converged, products, step) = run(2 * n);
         assert!(capped > 1e-9, "{capped}");
         assert!(converged < 1e-9, "{converged}");
-        assert!(products > n + 1 && products <= 2 * n + 1);
+        assert!(products > n && products <= 2 * n);
         assert!(step.d.iter().all(|p| (p + 1.0).abs() < 1e-6));
         assert!(
             (step.predicted_reduction - diagonal.iter().sum::<f64>() / 2.0)
@@ -528,9 +527,14 @@ mod tests {
             let g = vec![3.0, 4.0];
             for (kappa, theta) in [(1e-9, 0.0), (0.1, 1.0)] {
                 let sub = Steihaug::new().with_forcing_parameters(kappa, theta);
+                let mut products = 0;
                 let free = sub
-                    .solve_hvp(&g, 0.5, |v| Ok::<_, ()>(h.matvec(v)))
+                    .solve_hvp(&g, 0.5, |v| {
+                        products += 1;
+                        Ok::<_, ()>(h.matvec(v))
+                    })
                     .unwrap();
+                assert_eq!(products, 1);
                 for step in [sub.solve(&g, &h, 0.5), free] {
                     assert!(step.hit_boundary);
                     assert!((step.d.norm_squared().sqrt() - 0.5).abs() < 1e-12);
@@ -541,6 +545,54 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn model_decrease_uses_the_clipped_residual() {
+        let g = vec![1.0, 1.0];
+        let h = DenseMatrix::from_row_slice(2, 2, &[1.0, 0.0, 0.0, 3.0]);
+        let radius = 0.875_f64;
+        let mut products = 0;
+        let step = Steihaug::new()
+            .with_forcing_parameters(0.1, 0.0)
+            .solve_hvp(&g, radius, |v| {
+                products += 1;
+                Ok::<_, ()>(h.matvec(v))
+            })
+            .unwrap();
+
+        assert_eq!(products, 2);
+        assert!(step.hit_boundary);
+        assert!((step.d.norm_squared().sqrt() - radius).abs() < 1e-12);
+        let direct = model_decrease_from_bd(&g, &step.d, &h.matvec(&step.d));
+        assert!((step.predicted_reduction - direct).abs() < 1e-12);
+    }
+
+    #[test]
+    fn negative_curvature_can_choose_the_backward_boundary() {
+        let g = vec![1.0, 2.0];
+        let h = DenseMatrix::from_row_slice(2, 2, &[-2.0, 0.0, 0.0, 1.0]);
+        let radius = 58.25_f64.sqrt();
+        let strategy = Steihaug::new();
+        let exact = strategy.solve(&g, &h, radius);
+        let mut products = 0;
+        let matrix_free = strategy
+            .solve_hvp(&g, radius, |v| {
+                products += 1;
+                Ok::<_, ()>(h.matvec(v))
+            })
+            .unwrap();
+        assert_eq!(products, 2);
+
+        // After the first CG step, z = (-2.5, -5) and d = (-15, -15).
+        // The backward endpoint has model value -19.75 versus -11.875
+        // at the forward endpoint (-4, -6.5).
+        for step in [exact, matrix_free] {
+            assert!(step.hit_boundary);
+            assert!((step.d[0] - 6.5).abs() < 1e-12);
+            assert!((step.d[1] - 4.0).abs() < 1e-12);
+            assert!((step.predicted_reduction - 19.75).abs() < 1e-12);
         }
     }
 
@@ -560,7 +612,7 @@ mod tests {
                     step.d,
                     g.iter().map(|g| -g / 2.0).collect::<Vec<_>>()
                 );
-                assert_eq!(products, if g[0] == 0.0 { 0 } else { 2 });
+                assert_eq!(products, usize::from(g[0] != 0.0));
             }
         }
     }

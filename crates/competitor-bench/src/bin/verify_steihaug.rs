@@ -8,12 +8,14 @@ use argmin::solver::trustregion::{
 };
 use basin::problems::{rosenbrock, rosenbrock_gradient};
 use basin::{
-    CostFunction, Executor, Gradient, Hessian, TerminationCode, TrustRegion,
+    CostFunction, Executor, FirstOrderState, Gradient, Hessian,
+    OptimizationResult, Solver, Steihaug, TerminationCode, TrustRegion,
 };
 use nalgebra::{DMatrix, DVector};
 
 const TARGET: f64 = 1e-10;
 const PARAMETER_TOLERANCE: f64 = 1e-4;
+const FIXED_CG_TOLERANCE: f64 = 1e-9;
 const MAX_ITER: u64 = 1_000;
 const SAMPLES: usize = 25;
 const SOLVES_PER_SAMPLE: usize = 128;
@@ -125,22 +127,46 @@ fn measure<B, A>(
     })
 }
 
-fn run_case(start: &Vector, verify_only: bool) -> bool {
+fn run_basin(
+    start: &Vector,
+    solver: impl Solver<Rosenbrock, FirstOrderState<Vector>, Error = Infallible>,
+) -> OptimizationResult<FirstOrderState<Vector>> {
+    Executor::new(
+        Rosenbrock,
+        solver,
+        FirstOrderState::new(black_box(start).clone()),
+    )
+    .max_iter(MAX_ITER)
+    .target_objective(TARGET)
+    .run()
+    .unwrap()
+}
+
+fn run_case(start: &Vector, verify_only: bool, matched_cg: bool) -> bool {
     let n = start.len();
     let basin = || {
-        Executor::from_start(
-            Rosenbrock,
-            TrustRegion::new().with_absolute_gradient_infinity_tolerance(None),
-            black_box(start).clone(),
-        )
-        .max_iter(MAX_ITER)
-        .target_objective(TARGET)
-        .run()
-        .unwrap()
+        if matched_cg {
+            let strategy = Steihaug::new()
+                .with_forcing_parameters(FIXED_CG_TOLERANCE, 0.0);
+            run_basin(
+                start,
+                TrustRegion::with_subproblem(strategy)
+                    .with_absolute_gradient_infinity_tolerance(None),
+            )
+        } else {
+            run_basin(
+                start,
+                TrustRegion::new()
+                    .with_absolute_gradient_infinity_tolerance(None),
+            )
+        }
     };
     let argmin = || {
         let solver = ArgminTrustRegion::new(
-            ArgminSteihaug::new().with_max_iters(n as u64),
+            ArgminSteihaug::new()
+                .with_epsilon(FIXED_CG_TOLERANCE)
+                .unwrap()
+                .with_max_iters(n as u64),
         );
         argmin_core::Executor::new(Rosenbrock, solver)
             .configure(|state| {
@@ -161,7 +187,11 @@ fn run_case(start: &Vector, verify_only: bool) -> bool {
     let argmin_stop = state.get_termination_reason().unwrap();
     let results = [
         (
-            "Basin",
+            if matched_cg {
+                "Basin (fixed CG)"
+            } else {
+                "Basin"
+            },
             b.param(),
             b.current_record().unwrap().cost.unwrap(),
             [
@@ -210,18 +240,29 @@ fn run_case(start: &Vector, verify_only: bool) -> bool {
 }
 
 fn main() -> Result<(), &'static str> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    let verify_only = match args.as_slice() {
-        [] => false,
-        [arg] if arg == "--verify-only" => true,
-        _ => return Err("usage: verify_steihaug [--verify-only]"),
-    };
+    let mut verify_only = false;
+    let mut matched_cg = false;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--verify-only" => verify_only = true,
+            "--matched-cg" => matched_cg = true,
+            _ => {
+                return Err(
+                    "usage: verify_steihaug [--verify-only] [--matched-cg]",
+                );
+            }
+        }
+    }
     println!(
         "| Variables | Solver | Objective calls | Gradient calls | Hessian calls | Final objective | Median time (25th–75th percentile) |"
     );
     println!("| --- | --- | ---: | ---: | ---: | ---: | ---: |");
-    let small = run_case(&Vector::from_column_slice(&[-1.2, 1.0]), verify_only);
-    let large = run_case(&Vector::zeros(32), verify_only);
+    let small = run_case(
+        &Vector::from_column_slice(&[-1.2, 1.0]),
+        verify_only,
+        matched_cg,
+    );
+    let large = run_case(&Vector::zeros(32), verify_only, matched_cg);
     if small && large {
         Ok(())
     } else {
