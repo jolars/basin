@@ -20,6 +20,7 @@ older comments still call `competitor-bench` by its former name, `lm-bench`.
   | Convergence across libraries                  | `crates/competitor-bench/src/bin/trace.rs`                                         |
   | Population solver thread scaling              | `crates/competitor-bench/benches/population_scaling.rs`                            |
   | Active CMA-ES solver and eigen-kernel comparisons | `crates/competitor-bench/src/bin/verify_cmaes.rs` and `benches/cmaes.rs` in that crate |
+  | Small dense workspace phases, allocations, and CPU stacks | [Small dense solver workspaces](small_dense/README.md) |
   | Finite-difference kernels, callback work, and allocations | `crates/competitor-bench/benches/numdiff.rs`, `src/bin/verify_numdiff.rs`, and `NUMDIFF.md` in that crate |
 
 For example, verify and then list or run a focused comparison:

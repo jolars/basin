@@ -252,14 +252,11 @@ tests already cover fixed parameter and residual lengths.
 - [x] **Add matrix entry access for native arrays.** Implement `MatrixIndex` for
   nested arrays so trust-region reflective can accept array Jacobians and
   BFGS can accept array-backed initial inverse Hessians.
-- [ ] **Profile the remaining small dense solver workspaces.** Fixed-size
-  pivoted QR and symmetric eigen still use heap scratch with both native
-  arrays and nalgebra, and trust-region reflective builds a dynamic SVD
-  workspace. Measure phase by phase before changing storage. For CMA-ES,
-  compare eigen kernels on identical covariances because the eigensolver can
-  change the seeded trajectory. Profile internal work separately from
-  parameter storage in SLSQP and the Powell solvers, where active sets and
-  model sizes can vary at runtime.
+- [x] **Profile the remaining small dense solver workspaces.** The
+  [profiling report](crates/basin/benches/small_dense/README.md) measures fixed-size
+  pivoted QR and reflective trust-region phases, compares CMA-ES eigen kernels
+  on identical covariances, and separates the effect of parameter storage from
+  internal work in SLSQP and the Powell solvers.
 
 ### Finite-difference performance
 

@@ -202,6 +202,12 @@ name = "trf_backends"
 harness = false
 required-features = ["nalgebra_v0_35", "ndarray_v0_17", "faer_v0_24"]
 
+[[bench]]
+name = "small_dense"
+path = "benches/small_dense/driver.rs"
+harness = false
+required-features = ["nalgebra_v0_35"]
+
 # Examples included in the website solver guides.
 
 [[example]]
