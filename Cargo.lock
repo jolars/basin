@@ -226,7 +226,6 @@ dependencies = [
  "faer 0.23.2",
  "faer 0.24.4",
  "faer-traits 0.22.1",
- "faer-traits 0.23.2",
  "faer-traits 0.24.0",
  "generativity",
  "lapack 0.20.0",

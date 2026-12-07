@@ -155,7 +155,7 @@ faer = { version = "0.24", optional = true, default-features = false, features =
   "linalg",
 ] }
 faer_traits_0_22 = { package = "faer-traits", version = "0.22", optional = true, default-features = false }
-faer_traits_0_23 = { package = "faer-traits", version = "0.23", optional = true, default-features = false }
+faer_traits_0_23 = { package = "faer-traits", version = "0.24", optional = true, default-features = false }
 generativity = { version = "1", optional = true }
 faer-traits = { version = "0.24", optional = true, default-features = false }
 web-time = "1"
