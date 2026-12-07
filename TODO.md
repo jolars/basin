@@ -209,53 +209,6 @@ numerical work against analytic cases and reference implementations.
   useful coverage beyond the existing global methods. Treat dual annealing
   as a distinct algorithm from the current simulated annealing solver.
 
-## Competitor benchmarks
-
-Investigation dated 2026-10-22. Scope: Rust solver packages, with C libraries
-considered when they already have Rust bindings. Keep every comparison in a Rust
-harness. A C interface to a Fortran or C++ implementation does not by itself put
-that implementation in scope.
-
-The site's competitor page currently covers gradient descent, Nelder-Mead,
-L-BFGS, NEWUOA, and unconstrained SLSQP. Four cases use Rosenbrock at `n = 2`;
-NEWUOA uses Styblinski-Tang at `n = 5`. LM and COBYLA comparisons, all 27 NIST
-regression datasets with two starts, and constrained SLSQP workloads already
-exist in `crates/competitor-bench`, but are not exposed on the competitor page.
-Prioritize those assets and uncovered algorithm families before adding more
-libraries to the same cases. New packages below are research candidates; build
-compatibility and numerical behavior still need verification.
-
-### Measurement and publication prerequisites
-
-### First additions
-
-- [ ] **Expand comparisons using existing argmin and NLopt dependencies.** Use
-  [argmin](https://docs.rs/argmin/0.11.0/argmin/solver/index.html) and the C
-  implementations exposed through the existing [`nlopt` Rust
-  bindings](https://docs.rs/nlopt/0.8.1/nlopt/). For constrained
-  comparisons, check feasibility, stationarity, and complementarity where
-  available.
-
-  - [x] **Compare trust-region Steihaug against argmin.** The
-    [benchmark](web/src/guide/solvers/trust-region/trust-region-newton/index.md#steihaug-against-argmin)
-    uses a common objective target on two- and 32-variable Rosenbrock.
-  - [x] **Compare trust-region dogleg against argmin.** The
-    [benchmark](web/src/guide/solvers/trust-region/trust-region-newton/index.md#dogleg-against-argmin)
-    uses a common objective target on two- and 32-variable Rosenbrock.
-  - [x] **Compare particle swarm against argmin.** Use paired starting swarms
-    and matched boundary handling on shifted Ackley and a rotated ellipsoid.
-  - [x] **Compare Gauss-Newton against argmin.** Use a common RSS target on
-    Rosenbrock and both NIST Gauss1 starts.
-  - [x] **Compare scalar methods against argmin.** The
-    [benchmark](web/src/guide/benchmarks/scalar/) covers Brent minimization,
-    golden-section search, and Brent root finding at matched accuracy.
-  - [x] **Compare DIRECT against NLopt.** Benchmark `GN_DIRECT` on
-    Styblinski–Tang and shifted Ackley with a common objective-evaluation
-    budget.
-  - [x] **Compare augmented Lagrangian methods against NLopt.** Use L-BFGS inner
-    solves on an equality-constrained quadratic and count all nested
-    evaluations.
-
 ## General design
 
 ### Fixed-size backends
