@@ -1,16 +1,7 @@
 # Non-published benchmark harness comparing basin against competing
-# optimization libraries (axis 3 of the bench plan): the
-# `levenberg-marquardt` crate for NLLS, `argmin` and `gomez` for the
-# gradient-based and derivative-free solvers, and `nlopt` (a C-linked
-# wrapper around NLopt 2.9.1) on the derivative-free/L-BFGS cases.
-# This crate keeps the competitor libraries separate from Basin's library
-# dependencies, MSRV checks, and WASM build.
-#
-# Backend-vs-backend (axis 1) and solver-vs-solver (axis 2) benchmarks
-# are basin-internal and live in `crates/basin/benches/` instead.
-#
-# The Criterion LM comparison holds nalgebra fixed at 0.34 by default.
-# The published trace harness uses the supported dense backends for each library.
+# optimization libraries This crate keeps the competitor libraries separate
+# from Basin's library dependencies, MSRV checks, and WASM build.
+
 [package]
 name = "competitor-bench"
 version = "4.0.0"
@@ -20,7 +11,13 @@ license.workspace = true
 publish = false
 
 [dependencies]
-basin = { path = "../basin", features = ["nalgebra_v0_34", "nalgebra_v0_35", "ndarray_v0_17", "faer_v0_24", "problems"] }
+basin = { path = "../basin", features = [
+  "nalgebra_v0_34",
+  "nalgebra_v0_35",
+  "ndarray_v0_17",
+  "faer_v0_24",
+  "problems",
+] }
 levenberg-marquardt = "0.15"
 # Pin the CMPFIT release audited by verify_diagnostics.
 rmpfit = "=2.0.3"
@@ -37,7 +34,12 @@ faer = { version = "0.24", default-features = false, features = [
 ] }
 # Use each backend version supported by argmin-math for the published traces.
 argmin = "0.11"
-argmin-math = { version = "0.5", features = ["vec", "nalgebra_v0_34", "ndarray_v0_16-nolinalg", "faer_v0_23"] }
+argmin-math = { version = "0.5", features = [
+  "vec",
+  "nalgebra_v0_34",
+  "ndarray_v0_16-nolinalg",
+  "faer_v0_23",
+] }
 ndarray_reference = { package = "ndarray", version = "0.16" }
 faer_reference = { package = "faer", version = "0.23" }
 # Match argmin's rand version to supply seeded particle-swarm runs.
