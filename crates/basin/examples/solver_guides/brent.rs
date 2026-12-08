@@ -37,7 +37,7 @@ fn main() {
     assert!(search.bracketed());
 
     let (lower, middle, upper) = search.bracket();
-    let solver = Brent::new().with_absolute_position_tolerance(1e-10);
+    let solver = Brent::new();
     let result = Executor::new(
         Quadratic { lower, upper },
         solver,

@@ -4,128 +4,63 @@
 
 # LINCOA
 
-LINCOA is a local derivative-free optimizer for smooth functions with linear
-constraints. It builds a quadratic model from objective values, then searches
-that model inside a trust region while accounting for the active constraints.
-You supply the objective, any box bounds, and the matrices defining linear
-equalities and inequalities.
+LINCOA builds a quadratic model from function values and uses an active set
+of linear constraints to find a step.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/lincoa/struct.Lincoa.html)
 
-  | Property    | Requirement                                             |
-  | ----------- | ------------------------------------------------------- |
-  | Objective   | A scalar function, preferably smooth                     |
-  | Evaluations | `CostFunction`; no derivatives                           |
-  | Search      | Local, from one starting point                           |
-  | Constraints | Bounds, linear equalities, and linear inequalities       |
-  | Parameters  | All four dense backends, with `f32` or `f64`              |
+| Property | Requirement |
+| --- | --- |
+| Objective | A scalar function, preferably smooth |
+| Evaluations | `CostFunction` |
+| Search | Local, from one starting point |
+| Constraints | Bounds, linear equalities, and linear inequalities |
+| Parameters | All four dense backends, with `f32` or `f64` |
 
 ## When to use it
 
-Consider LINCOA when gradients are unavailable or expensive and the feasible
-region is described by linear constraints. Its quadratic model can capture
-curvature that a linear approximation misses. Powell's [2015
-paper](#ref-powell-2015-lincoa) describes the constrained trust-region step.
-
-For a problem with only box bounds, compare [BOBYQA](../bobyqa/). For an
-unconstrained problem, compare [NEWUOA](../newuoa/). If any constraint is
-nonlinear, use a method that supports that block, such as
-[COBYLA](../cobyla/). When the objective is nonsmooth, compare
-[MADS](../mads/) when its supported constraint modes fit the problem; it does
-not accept LINCOA's general linear blocks.
-
-LINCOA follows a local model, so the starting point matters. The objective
-should also be defined outside the feasible region: interpolation and geometry
-steps can sample infeasible points even though the published incumbent comes
-from the feasible model points.
+The model is useful when the objective is expensive or gradients are
+unavailable, but the constraint matrices are known. [BOBYQA](../bobyqa/)
+specializes in boxes, and [COBYLA](../cobyla/) can use nonlinear constraints.
 
 ## How it works
 
-LINCOA maintains an interpolation set and a quadratic objective model shared in
-structure with NEWUOA and BOBYQA. Updating the model minimizes the change in its
-Hessian in the Frobenius norm while satisfying the interpolation conditions.
-This allows a quadratic model to use fewer points than a fully determined
-quadratic would require.
+As in [NEWUOA](../newuoa/), the quadratic $q_k$ interpolates objective
+values at a set of nearby points. The next step approximately solves
 
-A projected truncated conjugate-gradient method searches for a step that
-reduces the model inside the trust region and the linear feasible region. An
-active-set QR factorization tracks constraint normals that restrict the step.
-Other iterations improve the interpolation geometry so the model remains
-useful.
+$$
+\min_p q_k(p)
+\quad\text{subject to}\quad
+\|p\|_2\le\Delta_k,\quad A(x_k+p)\le b.
+$$
 
-Basin converts every present constraint block to inequalities `A x <= b`.
-Bounds contribute coordinate rows, equalities contribute two rows with
-opposite signs, and each nonzero row is normalized. The resolution `rho`
-decreases toward the configured final radius as the run progresses.
+Basin searches the model with projected truncated conjugate gradient. A QR
+factorization of the active constraint normals gives the subspace in which
+the step can move. Basin also takes steps to improve the geometry of the
+interpolation set. [Powell (2015)](#ref-powell-2015-lincoa)
 
 ## Example
 
-The unconstrained minimum of this quadratic is `[2.0, 2.0]`. Requiring
-`x[0] + x[1] <= 2.0` moves the minimum to `[1.0, 1.0]`. The starting point is
-feasible, and the constraint matrix uses Basin's pure-Rust `DenseMatrix` type.
+The unconstrained minimum is $(2,2)$. Adding $x_1+x_2\le2$ moves it to
+$(1,1)$. The example attaches this constraint with `Constrained`.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/lincoa.rs
 
 [View `lincoa.rs` on GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/lincoa.rs)
 
-`Constrained` attaches the declaration to the objective without requiring a
-separate `Constraints` implementation. Add bounds or linear equalities to the
-same `ConstraintSet` when the problem needs them. Nonlinear blocks are
-unsupported and are rejected by the solver's type requirements.
-
 ## Practical considerations
 
-### Start inside the intended feasible region
-
-LINCOA does not project an infeasible starting point. It relaxes each offending
-right-hand side to admit that point, following Powell's algorithm. This changes
-the region being optimized, including any affected bounds or equalities.
-Provide a feasible start and check the returned point against your original
-constraints. Zero-normal rows are dropped, so validate degenerate rows before
-passing them to the solver.
-
-The objective must accept infeasible interpolation and geometry probes. Linear
-constraints limit the accepted search point; they do not make every objective
-evaluation safe for a function defined only on the feasible region.
-
-### Scale the variables and model resolution
-
-The initial radius defaults to `1.0` and the final radius to `1e-6`, with
-`initial_radius > final_radius > 0`. Choose the first for a useful initial
-change in your parameters and the second for the resolution your objective
-evaluations can support. A small radius is a geometric stopping condition,
-not a bound on the error in the parameters or objective.
-
-The default interpolation set contains `2n + 1` points for `n` parameters.
-`with_npt` changes that size. More points increase initialization evaluations
-and model storage, so keep the default unless you have a reason to change it.
-
-### Separate convergence from the evaluation budget
-
-The algorithm stops naturally when its final-radius stage finishes.
-`with_absolute_radius_tolerance` adds an optional earlier check on `rho`; it
-does not change the radius schedule. Keep evaluation and iteration limits on
-the executor and inspect the termination report. Radius convergence alone
-does not establish feasibility for the original constraints or global
-optimality.
+Start at a feasible point. If a row is violated at the start, LINCOA relaxes
+its right-hand side to admit that point, which changes the problem. The
+objective must also be defined at infeasible points because interpolation and
+geometry steps can sample outside the constraints.
 
 ## Implementation
 
-LINCOA publishes the feasible model incumbent and objective through
-`PointState`. The solver owns the interpolation model, active-set factors, and
-radius schedule. Use `Executor::run_with_solver` to retain the solver and read
-`rho()` or `geometry_diagnostics()`. The diagnostic gradient belongs to the
-quadratic model, not the objective.
-
-Fresh initialization rebuilds the model and reevaluates its interpolation
-points. Preserve a `Checkpoint` when continuing the same numerical run.
-
-Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
-`ndarray::Array1<F>`, and `faer::Col<F>`, with `F = f32` or `f64`. Present
-linear blocks require matrix operations supplied by the corresponding dense
-backends. Model calculations use internal pure-Rust buffers without a
-BLAS/LAPACK provider and work on WASM. Basin cross-validates the implementation
-against [PRIMA](https://github.com/libprima/prima).
+Basin converts bounds to coordinate inequalities and represents each equality
+by two inequalities. It drops zero-normal rows and normalizes the remaining
+rows. `PointState` reports the feasible incumbent for the resulting
+constraints.
 
 <References :entries='["powell-2015-lincoa"]' />

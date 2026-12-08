@@ -4,108 +4,57 @@
 
 # Secant root finding
 
-Basin's secant method solves a scalar equation `f(x) = 0` using linear
-interpolation between recent samples. It preserves a sign-changing bracket
-and falls back to bisection when a proposal is unsafe or progress is slow.
+The secant method estimates a root from the slope between two recent
+function values. Basin keeps a bracket and bisects when interpolation
+would give a poor step.
 
 [API
 reference](https://docs.rs/basin/latest/basin/root/secant/struct.SecantRoot.html)
 
-  | Property    | Requirement                                               |
-  | ----------- | --------------------------------------------------------- |
-  | Equation    | A continuous, deterministic scalar function                |
-  | Evaluations | A fallible function-value callback                        |
-  | Search      | One root inside a supplied bracket                        |
-  | Interval    | Finite, strictly ordered endpoints with a sign change      |
-  | Parameters  | Scalar `f32` or `f64`, without optional features            |
+| Property | Requirement |
+| --- | --- |
+| Equation | A continuous, deterministic scalar function |
+| Evaluations | A fallible function-value callback |
+| Search | One root inside a supplied bracket |
+| Interval | Finite, strictly ordered endpoints with a sign change |
+| Parameters | Scalar `f32` or `f64`, without optional features |
 
 ## When to use it
 
-Consider safeguarded secant iteration when you want a simple interpolation
-method without derivatives. It can accelerate a nearly linear root search
-while retaining the bracket. Compare [Brent](../brent/) or
-[TOMS 748](../toms748/) for higher-order interpolation, or
-[bisection](../bisection/) for predictable interval halving.
-
-This API always needs a bracket. Ordinary secant iteration starts from two
-guesses and can leave their interval; Basin's method checks the endpoint
-signs and safeguards each proposal. Roots of even multiplicity need an exact
-endpoint zero because their function values do not change sign.
+The secant proposal costs one new function evaluation. If the function
+is smooth and evaluations are expensive, [Brent](../brent/) and
+[TOMS 748](../toms748/) can use additional samples to fit higher-order
+interpolants.
 
 ## How it works
 
-Given the two most recently evaluated points, the secant line proposes its
-zero as the next trial. For points `x₀` and `x₁`, this is
-`x₁ - f(x₁) * (x₁ - x₀) / (f(x₁) - f(x₀))`.
+Through the last two samples $x_{k-1},x_k$, draw a line through the
+points on the graph of $f$. Its zero is
 
-The secant update follows [SciPy 1.16.3's `newton` routine without
-derivatives](#ref-scipy-2025-newton). Basin adds bracket preservation:
-non-finite, exterior, or non-advancing proposals become midpoint trials. If
-two trials fail to halve the bracket, the next trial is a bisection. Recent
-samples drive interpolation; the live bracket separately tracks enclosure.
+$$
+x_{k+1}=x_k-f(x_k)\frac{x_k-x_{k-1}}{f(x_k)-f(x_{k-1})}.
+$$
 
-Each iteration evaluates one trial, updates the bracket by sign, and retains
-the evaluated endpoint with the smaller absolute residual as the result's
-estimate. An exact zero collapses the bracket immediately.
+If that proposal is unusable, outside the bracket, or repeats the current
+point, Basin uses the midpoint. It also bisects if the previous two
+trials did too little to narrow the bracket. The next interval has
+endpoints of opposite signs, unless the new value is exactly zero.
+[SciPy's secant update](#ref-scipy-2025-newton)
 
 ## Example
 
-The positive zero of `x² - 2` is bracketed by `[0, 2]`. `Infallible` supplies
-the error type for this callback, which cannot fail.
+Find the positive zero of $x^2-2$ in $[0,2]$. The callback returns only
+the function value.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/root_secant.rs
 
 [View `root_secant.rs` on GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/root_secant.rs)
 
-## Practical considerations
-
-### Validate the interval and the function
-
-The endpoints must be finite and strictly ordered, with finite width. Their
-function values must have opposite signs unless one is exactly zero. All
-evaluated function values must be finite, and the function must be
-deterministic and continuous throughout the interval.
-
-[`RootBracketer`](https://docs.rs/basin/latest/basin/bracket/root/struct.RootBracketer.html)
-can discover an interval first; the [Brent example](../brent/#example) shows
-the two stages. A discontinuity can satisfy an endpoint sign test without
-enclosing a zero. Multiple enclosed roots do not select a particular solution.
-
-### Use bracket width to judge convergence
-
-Convergence requires an exact zero or a bracket width at most
-`absolute + relative * abs(root)`. A small secant step alone does not stop
-the search. The defaults are absolute position tolerance `1e-12` and relative
-position tolerance `4ε` for the selected scalar type.
-
-Set them with `with_absolute_position_tolerance` and
-`with_relative_position_tolerance`. The absolute value must be finite and
-positive, and the relative value must be finite and at least `4ε`; invalid
-settings panic. These are position tolerances. Inspect the signed `value()`
-separately if your application also requires a small residual.
-
-### Inspect the termination reason
-
-The default limit is 100 trial steps. `with_max_iter(0)` evaluates only the
-endpoints, stopping after the first if it is an exact root. An exhausted limit
-returns `Ok` with `RootTerminationReason::MaxIter`, so check `converged()` or
-`reason()` before accepting the estimate.
-
-Invalid intervals, missing sign changes, and non-finite function values
-return typed `RootError` variants. Callback errors are preserved in
-`RootError::Evaluation`.
-
 ## Implementation
 
-Every `solve` starts afresh and reevaluates the endpoints. The direct callback
-API uses no optimization state or executor. `RootResult` keeps the estimate,
-its signed value, the final ordered bracket, termination, and work counts.
-`function_evals()` includes the endpoints and equals `callback_evals()`;
-derivative counts are zero.
-
-Scalar `f32` and `f64` work without a linear-algebra backend or optional
-feature, including on WASM. The safeguards and bracket-based stopping rule
-differ from SciPy's ordinary secant interface, so matching trajectories are
-not part of the API contract.
+The recent samples determine the proposed step, while the two endpoints
+of the bracket determine the reported estimate. Basin returns the
+endpoint with the smaller absolute function value and its signed value
+in `RootResult`.
 
 <References :entries='["scipy-2025-newton"]' />

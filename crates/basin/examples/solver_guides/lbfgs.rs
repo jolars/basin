@@ -22,9 +22,7 @@ impl Gradient for Quadratic {
 }
 
 fn main() {
-    let solver = Lbfgs::new()
-        .with_m_capacity(10)
-        .with_absolute_gradient_l2_tolerance(1e-8);
+    let solver = Lbfgs::new();
 
     let result = Executor::from_start(Quadratic, solver, vec![-3.0, 5.0])
         .max_iter(200)

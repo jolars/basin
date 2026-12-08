@@ -14,11 +14,7 @@ impl CostFunction for Quadratic {
 }
 
 fn main() {
-    let solver = NelderMead::new()
-        .with_absolute_simplex_size_tolerance(1e-9)
-        .with_relative_simplex_size_tolerance(None)
-        .with_absolute_simplex_cost_tolerance(1e-14)
-        .with_relative_simplex_cost_tolerance(None);
+    let solver = NelderMead::new();
 
     let result = Executor::from_start(Quadratic, solver, vec![-3.0, 5.0])
         .max_iter(2_000)

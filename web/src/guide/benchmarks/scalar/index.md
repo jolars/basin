@@ -48,15 +48,5 @@ golden-section search used 40 and 41. Timings cover the complete public solve,
 including setup, callbacks, and teardown. Basin's root finder uses a direct
 callback API, while argmin's root finder runs through its optimizer executor.
 
-## Reproduce the comparison
-
-The benchmark uses the workspace release profile with Rust 1.89.0 on one
-logical CPU of an AMD Ryzen 7 8700G. After warm-up, it alternates solver order
-across 25 paired batches of 4,096 fresh solves per library. From the repository
-root in the development shell, choose an available CPU in place of `7`.
-
-```sh
-cargo build --locked --release -p competitor-bench --bin verify_scalar
-target/release/verify_scalar --verify-only
-taskset -c 7 target/release/verify_scalar
-```
+See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#scalar-methods)
+for details on the comparison.

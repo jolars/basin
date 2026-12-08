@@ -1,4 +1,6 @@
+use std::cell::RefCell;
 use std::convert::Infallible;
+use std::time::Instant;
 
 use basin::{
     BoxBounds, ConstraintSet, Constraints, DenseMatrix, EvaluationKind,
@@ -29,7 +31,7 @@ pub(super) struct Case {
     lower: Vec<f64>,
     upper: Vec<f64>,
     solution: [f64; PARAMETERS],
-    rss: f64,
+    pub rss: f64,
 }
 
 impl Case {
@@ -134,8 +136,16 @@ impl Case {
     }
 
     pub fn verify(&self) -> [Run; 2] {
-        let basin = BasinFit::solve(self);
-        let (point, mpfit, calls) = MpFit::<true>::solve(self);
+        drop(BasinFit::solve(self, None));
+        drop(MpFit::<false>::solve(self, None));
+
+        let basin_trace = Trace::new();
+        let basin = BasinFit::solve(self, Some(&basin_trace));
+        let basin_rss_trace = basin_trace.finish(basin.counts.residual_evals);
+        let mpfit_trace = Trace::new();
+        let (point, mpfit, calls) =
+            MpFit::<true>::solve(self, Some(&mpfit_trace));
+        let mp_rss_trace = mpfit_trace.finish(calls.residual_calls);
         let basin_stop = match &basin.report.termination {
             Termination::Converged(reason) => reason
                 .criteria()
@@ -166,14 +176,54 @@ impl Case {
                     .state
                     .current()
                     .and_then(|(x, _)| self.quality(x)),
+                rss_trace: basin_rss_trace,
             },
             Run {
                 solver: "rmpfit",
                 stop: mp_stop,
                 calls,
                 quality: mp_quality,
+                rss_trace: mp_rss_trace,
             },
         ]
+    }
+}
+
+pub(super) struct Trace {
+    start: Instant,
+    samples: RefCell<Vec<(u128, f64)>>,
+}
+
+impl Trace {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            samples: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn record(&self, residual: &[f64]) {
+        let time = self.start.elapsed().as_nanos();
+        let rss = residual.iter().map(|r| r * r).sum();
+        self.samples.borrow_mut().push((time, rss));
+    }
+
+    fn finish(self, calls: u64) -> Vec<(u128, f64)> {
+        let time = self.start.elapsed().as_nanos();
+        let mut samples = self.samples.into_inner();
+        assert_eq!(samples.len() as u64, calls);
+        let mut best = f64::INFINITY;
+        samples.retain_mut(|(_, rss)| {
+            if rss.is_finite() {
+                best = best.min(*rss);
+            }
+            *rss = best;
+            best.is_finite()
+        });
+        if best.is_finite() {
+            samples.push((time, best));
+        }
+        samples
     }
 }
 
@@ -207,6 +257,7 @@ pub(super) struct Run {
     pub stop: String,
     pub calls: Calls,
     pub quality: Option<FitQuality>,
+    rss_trace: Vec<(u128, f64)>,
 }
 
 impl Run {
@@ -215,16 +266,22 @@ impl Run {
     }
 }
 
-pub(super) struct BasinFit<'a>(&'a Case);
+pub(super) struct BasinFit<'a> {
+    case: &'a Case,
+    trace: Option<&'a Trace>,
+}
 
 impl BasinFit<'_> {
-    pub fn solve(case: &Case) -> OptimizationResult<PointState<Vec<f64>>> {
+    pub fn solve(
+        case: &Case,
+        trace: Option<&Trace>,
+    ) -> OptimizationResult<PointState<Vec<f64>>> {
         let solver = TrustRegionReflective::new()
             .with_absolute_scaled_gradient_tolerance(TOL)
             .with_relative_cost_change_tolerance(TOL)
             .with_relative_iterate_change_tolerance(TOL);
         Executor::new(
-            BasinFit(case),
+            BasinFit { case, trace },
             solver,
             PointState::new(case.start.to_vec()),
         )
@@ -242,8 +299,8 @@ impl Constraints for BasinFit<'_> {
         &self,
     ) -> <Self::Set as basin::ConstraintDescription>::Borrowed<'_> {
         ConstraintSet::new().with_bounds(BoxBounds::new(
-            Some(&self.0.lower),
-            Some(&self.0.upper),
+            Some(&self.case.lower),
+            Some(&self.case.upper),
         ))
     }
 }
@@ -264,8 +321,11 @@ impl Residual for BasinFit<'_> {
         x: &Vec<f64>,
         out: &mut Vec<f64>,
     ) -> Result<(), Infallible> {
-        out.resize(self.0.len(), 0.0);
-        self.0.residuals(x, out);
+        out.resize(self.case.len(), 0.0);
+        self.case.residuals(x, out);
+        if let Some(trace) = self.trace {
+            trace.record(out);
+        }
         Ok(())
     }
 }
@@ -275,8 +335,8 @@ impl Jacobian for BasinFit<'_> {
 
     fn jacobian(&self, x: &Vec<f64>) -> Result<DenseMatrix, Infallible> {
         let mut rows = [[0.0; PARAMETERS]; EXPONENTIAL_ROWS];
-        let rows = &mut rows[..self.0.len()];
-        for (out, row) in rows.iter_mut().zip(self.0.jacobian_rows(x)) {
+        let rows = &mut rows[..self.case.len()];
+        for (out, row) in rows.iter_mut().zip(self.case.jacobian_rows(x)) {
             *out = row;
         }
         Ok(DenseMatrix::from_row_slice(
@@ -292,15 +352,20 @@ pub(super) struct MpFit<'a, const COUNT: bool> {
     config: MPConfig,
     parameters: Vec<MPPar>,
     calls: Calls,
+    trace: Option<&'a Trace>,
 }
 
 impl<const COUNT: bool> MpFit<'_, COUNT> {
-    pub fn solve(case: &Case) -> (Vec<f64>, MPResult<MPStatus>, Calls) {
+    pub fn solve(
+        case: &Case,
+        trace: Option<&Trace>,
+    ) -> (Vec<f64>, MPResult<MPStatus>, Calls) {
         let mut fit = MpFit::<COUNT> {
             case,
             config: mp_config(MAX_ITERATIONS),
             parameters: mp_parameters(&case.lower, &case.upper),
             calls: Calls::default(),
+            trace,
         };
         let mut point = case.start.to_vec();
         let result = fit.mpfit(&mut point);
@@ -314,6 +379,9 @@ impl<const COUNT: bool> MPFitter for MpFit<'_, COUNT> {
             self.calls.residual_calls += 1;
         }
         self.case.residuals(x, residual);
+        if COUNT && let Some(trace) = self.trace {
+            trace.record(residual);
+        }
         Ok(())
     }
 

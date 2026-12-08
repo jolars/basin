@@ -4,11 +4,9 @@
 
 # Globalized bounded Nelder–Mead
 
-Globalized bounded Nelder–Mead (GBNM) combines local simplex search with
-random restarts inside a finite box. It uses objective values alone and
-remembers previous search starts and possible local optima. Restart
-locations favor less explored regions, while additional simplex tests
-check whether a local search has collapsed or become trapped at a bound.
+Globalized bounded Nelder–Mead (GBNM) restarts simplex searches inside a
+box. The restart mechanism uses previous start locations and possible local
+minima to steer new searches toward less explored regions.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/gbnm/struct.Gbnm.html)
@@ -23,148 +21,45 @@ reference](https://docs.rs/basin/latest/basin/solver/gbnm/struct.Gbnm.html)
 
 ## When to use it
 
-Consider GBNM when derivatives are unavailable, several local solutions
-may exist, and bounded Nelder–Mead searches are a reasonable way to explore
-each region. [Luersen and Le Riche (2004)](#ref-luersen-le-riche-2004)
-developed the method for engineering optimization with a limited
-evaluation budget.
-
-Unlike a fresh uniform restart each time, GBNM uses its search history to
-spread later starts through the box. The first local search starts around
-the point you provide, after projecting it into the bounds, so you can
-begin with a useful existing design.
-
-For one local search, compare [Nelder–Mead](../../derivative-free/nelder-mead/).
-[DIRECT](../direct/) gives deterministic box partitioning, while
-[differential evolution](../de/) maintains a population
-instead of a sequence of simplexes. On a smooth problem where a local
-model is useful, compare [BOBYQA](../../derivative-free/bobyqa/).
-
-Restarts broaden the search but do not certify global optimality in a
-finite run. Evaluate the best result against the budget, several seeds,
-and any known reference solution.
+GBNM is suited to small problems with several basins. The simplex
+refines a solution within a basin and is cheap to store at low dimension.
+[Luersen and Le Riche (2004)](#ref-luersen-le-riche-2004)
 
 ## How it works
 
-With `n` free coordinates, each local search maintains `n + 1` vertices.
-It uses Nelder–Mead reflection, expansion, contraction, and shrink moves,
-projecting trial points into the box before evaluation. Basin starts each
-search with a regular simplex whose edge length is a fraction of the
-smallest free-coordinate box width.
+Each local search starts with a regular simplex in the free coordinates
+and uses the steps of [Nelder–Mead](../../derivative-free/nelder-mead/).
+Basin projects trials into the box. A small or degenerate simplex can
+trigger a test with a new simplex around the best vertex or a new search
+elsewhere.
 
-Small-simplex, flat-cost, and degeneracy tests trigger the restart logic.
-Depending on the current test and location, the solver either constructs
-a small or large test simplex around the current best vertex, or makes a
-probabilistic restart elsewhere. These tests help distinguish a possible
-local optimum from a simplex damaged by projection or collapse. Possible
-local optima are retained when the restart tests justify doing so.
-
-For a probabilistic restart, Basin samples 10 candidate centers uniformly
-by default. It selects the candidate with the lowest Parzen density
-relative to previous starts and retained local optima. The Gaussian
-mixture gives greater density near previously visited regions. Its
-default coordinate variance is `0.01 * (upper - lower)²`.
-
-The new simplex edge is then sampled between 2% and 10% of the smallest
-free-coordinate box width. Local convergence starts another search; it
-does not establish convergence of the global algorithm.
+For a global restart, let $z_1,\ldots,z_m$ be the stored start locations
+and possible minima. The solver draws candidate centers uniformly and
+chooses the one with the lowest density under Gaussian kernels centered
+at the $z_i$. The default kernel variance for coordinate $j$ is
+$0.01(u_j-\ell_j)^2$. This gives preference to candidates farther from
+visited regions.
 
 ## Example
 
-This sphere has its minimum at `[0.0, 0.0]`. The example makes the box
-declaration explicit, seeds the restart generator, and runs a fixed
-evaluation budget. Even on this simple objective, the result should use
-the historical best: the active local search can move to a worse point
-when a restart begins.
+Run a seeded search for the minimum of a sphere in a box. Use
+`selected_record()` for the best point across all the local searches.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/gbnm.rs
 
 [View `gbnm.rs` on GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/gbnm.rs)
 
-The assertions check an analytic reference and bound feasibility. Reaching
-the budget is an execution limit, rather than a global convergence claim.
-
 ## Practical considerations
 
-### Declare bounds and scale the coordinates
-
-GBNM requires `ConstraintSet<BoxBounds<V>>` with both bound vectors
-present, finite, ordered, and matching the parameter dimension.
-Declarations with additional constraint blocks are unsupported. Equal
-endpoints pin a coordinate and remove it from simplex geometry, density
-calculations, and local tests. An all-fixed box evaluates its single
-feasible point once.
-
-The smallest free-coordinate interval sets the simplex edge scale. Very
-different coordinate widths can therefore produce small initial moves in
-wide intervals. Rescale the problem when the natural parameter units make
-this geometry unsuitable. `with_initial_simplex_fraction` defaults to
-`0.05` and adjusts the first search's scale.
-
-### Treat tolerances as restart controls
-
-`with_normalized_simplex_size_tolerance` defaults to `1e-6`, and
-`with_absolute_simplex_cost_tolerance` defaults to `1e-20`. These tests
-trigger another local search. They do not stop the outer algorithm.
-The edge-ratio and normalized-determinant degeneracy thresholds both
-default to `1e-7` and have separate setters.
-
-Small- and large-test simplex fractions default to `1e-5` and `0.05`.
-`with_test_simplex_fractions` changes them together. The paper prescribes
-their relative roles without universal numerical sizes; Basin's defaults
-make the small test larger than the default local size tolerance. If you
-change those scales, keep that relationship deliberate.
-
-### Spend restarts where they help
-
-`with_restart_candidates` changes how many possible centers the density
-test compares. Candidate selection uses geometry and history, without
-objective evaluations. More candidates add that work and may choose a
-less explored center, but do not guarantee a better objective.
-`with_gaussian_variance_factor` controls how broadly visited regions
-contribute to the density.
-
-Use `max_evaluations`, `max_iter`, `max_time`, or `target_objective` on the
-executor. One local simplex operation or restart completes before the
-next budget check. For `n` free coordinates, a local step can evaluate up
-to `n + 2` points, and a restart evaluates `n + 1`, so the cost budget can
-be exceeded by up to `n + 1` evaluations.
-
-### Distinguish the active search from the incumbent
-
-`param()` and `cost()` describe the best vertex of the active local
-search. They can worsen after a restart. `selected_record()`
-retain the historical objective incumbent across searches. Use checked
-`current()` and `best()` state readers when non-finite evaluations may
-leave either unavailable.
-
-`NaN` costs sort behind comparable values, and positive infinity can
-reject an unsuitable point. A completely non-finite fixed box reports
-failure. Flat regions can trigger many restarts, so inspect the result
-and evaluation budget before interpreting repeated local tests as useful
-exploration.
+The first simplex edge is a fraction of the narrowest free interval.
+Rescale the problem if one narrow interval would make every other
+initial move too small. The simplex size and cost tolerances control when
+to try a restart. Use an executor budget to limit the whole search.
 
 ## Implementation
 
-`PointState` publishes the active local result, historical incumbent, and
-raw evaluation counts. The solver owns the simplex, local Nelder–Mead
-workspace, restart history, and seeded `ChaCha8Rng`. Retain it with
-`Executor::run_with_solver` to inspect `vertices()`, `costs()`,
-`search_starts()`, `local_optima()`, and `restart_count()`.
-
-Fresh initialization resets the RNG to the configured seed, clears the
-history, projects the supplied point, and evaluates a new regular simplex.
-A state-only snapshot therefore starts a new search from its current
-point. Exact solver-and-state checkpoints preserve the live simplex,
-history, RNG, and evaluation counts and skip initialization. The solver
-and progress support serialization with `serde`.
-
-Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
-`ndarray::Array1<F>`, and `faer::Col<F>`, with `F = f32` or `f64`. The
-degeneracy test uses internal pure-Rust algebra, without a backend matrix
-operation or BLAS/LAPACK provider. See the API's [Backends
-section](https://docs.rs/basin/latest/basin/solver/gbnm/struct.Gbnm.html#backends)
-for the vector, projection, and uniform-sampling capabilities required by
-custom parameter types.
+`param()` and `cost()` describe the active local search, so they can get
+worse after a restart. Keep the solver with `run_with_solver` to inspect
+the restart locations and the current simplex.
 
 <References :entries='["luersen-le-riche-2004"]' />

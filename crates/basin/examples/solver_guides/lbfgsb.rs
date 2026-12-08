@@ -43,10 +43,7 @@ fn main() {
         lower: vec![-1.0, -1.0],
         upper: vec![0.5, 1.0],
     };
-    let solver = Lbfgsb::new()
-        .with_m_capacity(10)
-        .with_absolute_projected_gradient_tolerance(1e-8)
-        .with_relative_cost_reduction_tolerance(None);
+    let solver = Lbfgsb::new();
 
     let result = Executor::from_start(problem, solver, vec![-3.0, 5.0])
         .max_iter(200)

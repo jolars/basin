@@ -44,8 +44,7 @@ fn main() {
         lower: 0.0,
         upper: 2.0,
     };
-    let solver =
-        BrentDerivative::new().with_absolute_gradient_l2_tolerance(1e-8);
+    let solver = BrentDerivative::new();
     let result = Executor::new(problem, solver, FirstOrderState::new(0.5))
         .max_iter(100)
         .run()

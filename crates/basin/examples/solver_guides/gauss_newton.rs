@@ -22,8 +22,7 @@ impl Jacobian for Fit {
 }
 
 fn main() {
-    let solver =
-        GaussNewton::new().with_absolute_gradient_infinity_tolerance(1e-8);
+    let solver = GaussNewton::new();
     let result = Executor::from_start(Fit, solver, vec![0.0, 0.0])
         .max_iter(100)
         .run()

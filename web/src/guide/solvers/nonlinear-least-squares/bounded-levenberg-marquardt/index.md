@@ -4,50 +4,46 @@
 
 # Bounded Levenberg–Marquardt
 
-Bounded Levenberg–Marquardt combines damped normal equations with Coleman–Li box
-scaling. It takes strictly feasible steps and adapts damping with Nielsen's
-gain-ratio update.
+Bounded Levenberg–Marquardt adapts the damped least-squares step to the
+distance to each bound. It shortens a trial that would leave the box.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/bounded_levenberg_marquardt/struct.BoundedLevenbergMarquardt.html)
 
-  | Property    | Requirement                                                         |
-  | ----------- | ------------------------------------------------------------------- |
-  | Objective   | A smooth sum of squared residuals, or an adapted robust loss        |
-  | Evaluations | `Residual` and `Jacobian`                                           |
-  | Search      | Local, from one starting point                                      |
-  | Constraints | Box bounds only                                                     |
-  | Parameters  | All four dense backends, with `f32` or `f64`; also sparse Jacobians |
+| Property | Requirement |
+| --- | --- |
+| Objective | A smooth sum of squared residuals, or an adapted robust loss |
+| Evaluations | `Residual` and `Jacobian` |
+| Search | Local, from one starting point |
+| Constraints | Box bounds only |
+| Parameters | All four dense backends, plus nalgebra-sparse and faer-sparse |
 
 ## When to use it
 
-Consider bounded LM for a nonlinear least-squares fit with box bounds,
-particularly when you need sparse Jacobians. For dense problems needing
-reflected steps, an explicit trust radius, or fixed-parameter elimination,
-compare [trust-region reflective](../trust-region-reflective/).
-
-The bound scaling follows [Branch, Coleman, and Li
-(1999)](#ref-branch-coleman-li-1999). Basin combines it with LM damping rather
-than implementing the paper's complete STIR algorithm. As with unconstrained LM,
-the starting point determines which local solution the solver approaches.
+Use bounded LM for a nonlinear least-squares fit with box bounds, including
+fits with sparse Jacobians. Use [trust-region reflective](../trust-region-reflective/)
+if a dense fit needs minimum-norm steps or fixed parameters.
 
 ## How it works
 
-At each iterate, Coleman–Li scaling measures distance to the bound in the
-descent direction and supplies a diagonal curvature correction. The solver adds
-this correction and damping to `JᵀJ`, then solves the scaled normal equations by
-Cholesky.
+Write $g=J^\top r$. The Coleman–Li scale $v_i$ is the distance from $x_i$ to
+the bound toward which $-g_i$ points. It is $1$ when that side is unbounded
+or $g_i=0$. Let $D=\operatorname{diag}(v_i^{-1/2})$ and let $C$ have diagonal
+entry $|g_i|/v_i$ on coordinates with a bound in the descent direction and
+zero elsewhere. Basin computes a step from
 
-A step that would leave the box is shortened to stay strictly inside it. Damping
-changes according to the gain ratio using the smooth Nielsen update. There is no
-reflected step or explicit trust-region radius. This differs from [unconstrained
-LM](../levenberg-marquardt/), whose default damping strategy uses a scaled
-radius.
+$$
+(J^\top J+C+\mu D^2)p=-g.
+$$
+
+A step that would reach a box face is shortened to stay in the interior.
+Basin adjusts $\mu$ using Nielsen's gain-ratio update.
+The scaling is due to [Branch, Coleman, and Li (1999)](#ref-branch-coleman-li-1999).
 
 ## Example
 
-The unconstrained residual minimum is `[3.0, 2.0]`, outside the declared box.
-The bounded solution is `[2.0, 2.0]` and has cost `0.5`.
+The unconstrained fit is $(3,2)$. The upper bound on the first coordinate
+moves the solution to $(2,2)$, where the cost is $1/2$.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/bounded_levenberg_marquardt.rs
 
@@ -55,52 +51,13 @@ The bounded solution is `[2.0, 2.0]` and has cost `0.5`.
 
 ## Practical considerations
 
-### Supply a box-only declaration
-
-Attach `ConstraintSet::new().with_bounds(...)` to the residual problem using
-`Constrained::new`. This solver requires a complete box-only declaration; it
-does not handle additional linear or nonlinear constraint blocks. Initialization
-moves the starting point strictly inside the box because the affine scaling is
-undefined on a finite face. Use TRF when coordinates need to be fixed with equal
-bounds.
-
-### Check scaled stationarity and damping failures
-
-`with_absolute_scaled_gradient_tolerance` tests `max_i |g_i| |v_i|`, where
-`g = Jᵀr` and `v` is the distance-to-bound scaling. The threshold defaults to
-`1e-8` for `f64` and `1e-6` for `f32`. The metric remains sensitive to
-residual and parameter units. `None` disables it; zero requests exact
-stationarity. Optional observed step and cost checks combine with OR.
-
-`with_tau` controls initial damping, and `with_max_inner_attempts` limits
-retries (default `50`). Cholesky breakdowns trigger increased damping;
-exhausting retries or overflowing damping produces `SolverFailed`. A small step
-alone does not establish stationarity. Keep execution budgets on the executor
-and inspect the returned fit and termination report.
+Declare the bounds on the residual problem. Basin moves the starting point
+into the strict interior because the scaling involves inverse distances to
+the bounds. Each interval must leave room for the coordinate to move.
 
 ## Implementation
 
-Bounded Levenberg–Marquardt publishes matching parameters and cost through
-`PointState`. It computes the gradient internally; the state does not expose it
-through `GradientState`. Residuals, Jacobians, and model caches belong to the
-solver. Fresh runs reset them, while exact solver-and-state checkpoints retain
-them.
-
-For ordinary residuals, the reported cost is `0.5 * sum(r[i]^2)`. The solver
-requires `Residual` and `Jacobian`, without a `CostFunction` implementation.
-Wrapping the problem in
-[`RobustLeastSquares`](https://docs.rs/basin/latest/basin/core/least_squares/struct.RobustLeastSquares.html)
-selects a robust loss and residual scale. The adapter supplies a safeguarded
-model, while costs and convergence use the robust objective and its gradient.
-Custom Jacobians additionally need `ScaleRowsInPlace` for robust losses.
-
-Supported dense pairs are `Vec<F>`/`DenseMatrix<F>`,
-`nalgebra::DVector<F>`/`DMatrix<F>`, `ndarray::Array1<F>`/`Array2<F>`, and
-`faer::Col<F>`/`Mat<F>`, with `F = f32` or `f64`. The default `Vec` path needs
-no BLAS/LAPACK provider.
-
-Nalgebra-sparse and faer-sparse Jacobians are also supported. Their Gram
-matrices must contain the diagonal in the CSC pattern for damping. Use
-`BoundedLevenbergMarquardt::default()` for `f32`.
+Basin uses Cholesky for the damped system. For nalgebra-sparse and faer-sparse
+Jacobians, the sparsity pattern of $J^\top J$ must include the diagonal.
 
 <References :entries='["branch-coleman-li-1999"]' />

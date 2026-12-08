@@ -3,8 +3,6 @@ use std::convert::Infallible;
 
 fn main() {
     let result = BisectionRoot::new(0.0, 2.0)
-        .with_absolute_position_tolerance(1e-10)
-        .with_max_iter(100)
         .solve(|x| Ok::<_, Infallible>(x * x - 2.0))
         .unwrap();
 

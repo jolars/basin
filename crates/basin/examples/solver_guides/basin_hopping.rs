@@ -18,9 +18,7 @@ impl CostFunction for Ackley {
 }
 
 fn main() {
-    let inner = NelderMead::adaptive()
-        .with_absolute_simplex_size_tolerance(1e-10)
-        .with_absolute_simplex_cost_tolerance(1e-10);
+    let inner = NelderMead::adaptive();
     let solver = BasinHopping::new(inner, 7)
         .with_stepsize(1.0)
         .with_temperature(1.0)

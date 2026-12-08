@@ -4,61 +4,52 @@
 
 # Barrier method
 
-`BarrierMethod` minimizes a scalar objective subject to linear inequalities
-`A x <= b`. It solves a sequence of unconstrained log-barrier problems with a
-configurable inner solver. An automatic Phase I searches for a strictly feasible
-point when the supplied start lies on or outside the boundary.
+The barrier method solves a sequence of unconstrained problems to minimize
+$f(x)$ under linear inequalities $Ax\le b$. A log term makes it increasingly
+expensive to approach the boundary of the feasible region.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/barrier_method/struct.BarrierMethod.html)
 
-  | Property    | Requirement                                                        |
-  | ----------- | ------------------------------------------------------------------ |
-  | Objective   | A differentiable scalar function inside the feasible region        |
-  | Evaluations | `CostFunction` and `Gradient`, plus a compatible `WarmStart` inner |
-  | Search      | Local continuation through barrier subproblems                     |
-  | Constraints | A linear inequality block with a nonempty strict interior          |
-  | Parameters  | All four dense backends with a compatible inner                    |
+| Property | Requirement |
+| --- | --- |
+| Objective | A differentiable scalar function inside the feasible region |
+| Evaluations | `CostFunction` and `Gradient`, plus a compatible `WarmStart` inner |
+| Search | Local continuation through barrier subproblems |
+| Constraints | A linear inequality block with a nonempty strict interior |
+| Parameters | All four dense backends with a compatible inner |
 
 ## When to use it
 
-Use this wrapper when your constraints are linear inequalities and you want to
-reuse an unconstrained solver. It follows the barrier and feasibility methods in
-[Boyd and Vandenberghe (2004)](#ref-boyd-vandenberghe-2004), §§11.3–11.4.1.
-Convex objectives give the usual central-path interpretation; on a nonconvex
-objective, the inner solves remain local searches.
-
-The complete declaration must contain only a linear inequality block. Bounds,
-equalities, and nonlinear blocks are unsupported. For box bounds alone, compare
-[L-BFGS-B](../../quasi-newton/l-bfgs-b/) or [projected gradient
-descent](../../first-order/projected-gradient-descent/). For mixed constraint
-blocks, compare [SLSQP](../slsqp/). Linear equalities have a separate [augmented
-Lagrangian method](../augmented-lagrangian-method/).
+The feasible region needs a strict interior, and the original objective
+only has to be defined there. For linear equalities, see the
+[augmented Lagrangian method](../augmented-lagrangian-method/).
 
 ## How it works
 
-Phase II minimizes `phi_mu(x) = f(x) - mu * sum(log(b[i] - a[i]^T x))`. Each
-subproblem starts at the current point with a fresh inner run. Once that point
-sufficiently centers the subproblem, the wrapper divides `mu` by the reduction
-factor and repeats. The barrier returns positive infinity outside the strict
-domain, encouraging accepted iterates to stay inside it.
+For rows $a_i^\top$ of $A$, the inner solver minimizes
 
-If the start is not strictly feasible, Phase I first minimizes an auxiliary
-feasibility objective. Basin eliminates the auxiliary scalar analytically, so
-the inner solver still uses the original parameter type. As soon as a strict
-point appears, Phase II starts with the initial barrier weight.
+$$
+\phi_\mu(x)=f(x)-\mu\sum_{i=1}^{m}\log(b_i-a_i^\top x).
+$$
 
-For an exactly centered convex subproblem, `m * mu` bounds objective
-suboptimality, where `m` is the number of inequalities. Basin checks numerical
-centering separately; a small scheduled gap alone does not establish that bound
-for an approximate inner solution.
+The log terms diverge as their slacks approach zero. Starting from the current
+point, the inner solver finds an approximate minimizer at the current weight
+$\mu$. Once the subproblem is centered, Basin reduces $\mu$ and starts the next
+solve. For a convex objective, an exact minimizer of $\phi_\mu$ is within
+$m\mu$ of the optimal objective value.
+
+If the start is on or outside the boundary, Basin first looks for $Ax<b$.
+This phase relaxes every inequality by a common scalar $s$, with the goal of
+making $s$ negative. Basin minimizes out $s$ for each $x$, so the inner solver
+still works in the original parameter space.
+[Boyd and Vandenberghe (2004), Sections 11.3–11.4.1](#ref-boyd-vandenberghe-2004)
 
 ## Example
 
-This quadratic has its unconstrained minimum at `[2.0, 2.0]`. The inequality
-`x[0] + x[1] <= 2.0` moves the solution to `[1.0, 1.0]`, with cost `2.0`. The
-example starts strictly inside the region and uses Armijo backtracking to keep
-the inner search from accepting steps through the barrier.
+The unconstrained minimum is $(2,2)$. The inequality $x_1+x_2\le2$ moves
+the solution to $(1,1)$. The example starts in the interior and uses
+backtracking on the barrier objective.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/barrier_method.rs
 
@@ -66,69 +57,17 @@ the inner search from accepting steps through the barrier.
 
 ## Practical considerations
 
-### Choose an inner solver that respects the barrier
-
-Pair gradient descent, BFGS, or unbounded L-BFGS with
-[`Backtracking`](https://docs.rs/basin/latest/basin/line_search/backtracking/struct.Backtracking.html).
-A fixed step can cross the boundary, and strong Wolfe searches can stall at the
-infinity wall. Gradient-descent momentum can also carry an iterate outside the
-region because its velocity lies outside the line search's control.
-
-Inners implement `WarmStart` and optimize a `CostFunction + Gradient` surrogate.
-Least-squares inners need residuals and a Jacobian and cannot consume this
-adapter. A derivative-free inner can find feasible points, but Phase I needs a
-gradient convergence certificate to report an empty strict interior. The
-original problem still needs `Gradient` for independent centering checks.
-
-### Allow enough work for centering
-
-The defaults are `mu0 = 1.0`, reduction factor `10.0`, and `50` inner iterations
-per segment. `with_absolute_duality_gap_tolerance` tests `m * mu` and defaults
-to `1e-8`. Centering additionally requires a surrogate-gradient infinity norm at
-most `1e-8` for `f64` or `1e-6` for `f32`. A reduction to `1e-3` of its
-initial norm at that weight also satisfies centering.
-
-Configure those guards with `with_absolute_stationarity_tolerance` and
-`with_relative_stationarity_tolerance`. They combine with OR. `None` disables an
-optional test; disabling both stationarity guards permits gap-only continuation
-and stopping. Zero requests exact stationarity.
-
-A capped inner solve supplies a candidate and retries the same weight until
-centering passes. Near active constraints, the barrier can be ill conditioned.
-Choose attainable tolerances, scale variables and constraint rows, and budget
-outer iterations as well as inner segments. Independent verification adds up to
-two counted gradient calls per consumed Phase II result. Executor budgets are
-checked between outer steps, so a segment can exceed a remaining allowance.
-
-### Require a strict interior
-
-A feasible set confined to a boundary has no strict interior. If a centered
-Phase I subproblem reaches `with_absolute_phase_one_gap_tolerance` (default
-`1e-8`) without finding a strict point, the solver reports `SolverFailed`. That
-decision has a numerical scale: finite precision cannot distinguish an empty
-interior from an arbitrarily thin one. Exhausting an inner iteration budget
-alone does not establish infeasibility.
+Use an inner solver with Armijo backtracking, such as BFGS or gradient descent
+with `Backtracking::new()`. The barrier gives out-of-domain trials infinite
+cost, and backtracking can shorten the step until it stays inside. Use
+gradient descent without momentum so the accepted line-search point is the
+one it takes.
 
 ## Implementation
 
-`PointState` publishes the original objective at strictly feasible points and
-positive infinity elsewhere. Phase I rejects points outside the strict domain
-without calling the original objective or gradient. Only strictly feasible
-points with eligible costs can establish an incumbent, so use checked state
-access when a run stops before finding one. The outer state exposes no gradient.
-
-Each inner solve starts fresh. Fresh outer initialization resets the phase,
-weight schedule, and progress. A `Checkpoint` retains them along with the
-inner solver and evaluation counts. Enable `with_inner_diagnostics(true)` and
-use `run_with_solver` to inspect the last attempted segment, including its
-phase, weight, gap, and native outcome. With `serde`, solver checkpoints are
-serializable when their constituent types are.
-
-Supported dense pairs are `Vec<F>`/`DenseMatrix<F>`,
-`nalgebra::DVector<F>`/`DMatrix<F>`, `ndarray::Array1<F>`/`Array2<F>`, and
-`faer::Col<F>`/`Mat<F>`, with `F = f32` or `f64`, when the chosen inner supports
-them. The outer method uses matrix-vector products and transpose products
-without a linear solve. Custom inners can add requirements; the default `Vec`
-example needs no BLAS/LAPACK provider.
+`PointState` reports the original objective at strictly feasible points.
+Use checked access to the best point when the run may finish during Phase I.
+To see the last inner outcome, enable `with_inner_diagnostics(true)` and
+retain the solver with `run_with_solver`.
 
 <References :entries='["boyd-vandenberghe-2004"]' />

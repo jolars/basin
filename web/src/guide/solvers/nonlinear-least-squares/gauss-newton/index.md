@@ -5,50 +5,45 @@
 
 # Gauss–Newton
 
-Gauss–Newton minimizes a nonlinear least-squares objective by linearizing its
-residuals and taking the full least-squares step. It uses no damping or line
-search, so a good starting point and a well-conditioned Jacobian matter.
+Gauss–Newton fits a linear approximation to the residuals and takes the
+resulting least-squares step.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/gauss_newton/struct.GaussNewton.html)
 
-  | Property    | Requirement                                                   |
-  | ----------- | ------------------------------------------------------------- |
-  | Objective   | A smooth sum of squared residuals, or an adapted robust loss  |
-  | Evaluations | `Residual` and `Jacobian`                                     |
-  | Search      | Local, from one starting point                                |
-  | Constraints | Unconstrained                                                 |
-  | Parameters  | All four dense backends, plus nalgebra-sparse and faer-sparse |
+| Property | Requirement |
+| --- | --- |
+| Objective | A smooth sum of squared residuals, or an adapted robust loss |
+| Evaluations | `Residual` and `Jacobian` |
+| Search | Local, from one starting point |
+| Constraints | Unconstrained |
+| Parameters | All four dense backends, plus nalgebra-sparse and faer-sparse |
 
 ## When to use it
 
-Consider Gauss–Newton when the residual model is nearly linear near your
-starting point and the Jacobian has full column rank. It is a useful baseline
-for understanding the effect of damping. [Madsen, Nielsen, and Tingleff
-(2004)](#ref-madsen-nielsen-tingleff-2004), §3.1, describe the method.
-
-For a less reliable start, compare
-[Levenberg–Marquardt](../levenberg-marquardt/) or
+Gauss–Newton is a natural choice when the residuals are nearly linear around
+your starting point and the Jacobian has full column rank. If the full step
+can take you too far, try [Levenberg–Marquardt](../levenberg-marquardt/) or
 [least-squares dogleg](../../trust-region/trust-region-newton/#least-squares-dogleg).
-For ill-conditioned dense
-Jacobians, compare its [QR variant](../levenberg-marquardt-qr/). These are local
-methods; a stationary point need not be the global minimum.
+[Madsen, Nielsen, and Tingleff (2004), Section 3.1](#ref-madsen-nielsen-tingleff-2004)
 
 ## How it works
 
-At each iterate, Gauss–Newton forms the gradient `g = Jᵀr` and Gram matrix
-`JᵀJ`. It solves `(JᵀJ) h = -g` by Cholesky and moves to `x + h` without
-checking whether the objective decreased. This approximates the least-squares
-Hessian by omitting terms involving second derivatives of the residuals.
+For the objective $f(x)=\tfrac12\|r(x)\|_2^2$, write $r=r(x_k)$ and
+$J=J(x_k)$. Linearizing $r(x_k+p)$ gives the subproblem
 
-Forming `JᵀJ` squares the Jacobian's condition number in exact arithmetic. A
-rank-deficient Jacobian can make Cholesky fail, and a highly nonlinear model can
-send the full step away from a solution.
+$$
+\min_p \tfrac12\|r+Jp\|_2^2.
+$$
+
+Basin solves the normal equations $(J^\top J)p=-J^\top r$ by Cholesky and
+takes the full step $x_{k+1}=x_k+p$. The Hessian approximation $J^\top J$
+leaves out the second derivatives of the residuals.
 
 ## Example
 
-This affine residual model has its unique zero at `[1.0, 2.0]`. Its Jacobian has
-full column rank, so the full Gauss–Newton step solves it directly.
+These residuals are affine, so the linear model is exact. One full
+Gauss–Newton step reaches the solution $(1,2)$.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/gauss_newton.rs
 
@@ -56,67 +51,25 @@ full column rank, so the full Gauss–Newton step solves it directly.
 
 ## Practical considerations
 
-### Check rank and the starting point
-
-A non-positive-definite Gram matrix produces `SolverFailed`. Use damping or a
-rank-aware method rather than expecting pure Gauss–Newton to regularize it. A
-full step can also increase the cost. Keep iteration and residual-evaluation
-budgets on the executor, and inspect the termination report and returned fit.
-
-### Choose a gradient tolerance for the residual scale
-
-`with_absolute_gradient_infinity_tolerance` tests `‖Jᵀr‖∞`, with defaults of `1e-8` for
-`f64` and `1e-6` for `f32`. `None`
-disables the test; zero requests exact stationarity. Multiplying every residual
-by a constant scales this gradient by its square. Optional observed step and
-cost-change tests combine with the gradient test using OR; a small change alone
-does not establish stationarity or a good fit.
+Forming $J^\top J$ squares the condition number of $J$. If the columns of $J$
+are nearly dependent, try [pivoted QR with damping](../levenberg-marquardt-qr/).
 
 ## Benchmarks
 
-Basin and [argmin 0.11.0][argmin-gn] take full Gauss–Newton steps on 2D
-Rosenbrock from `[-1.2, 1.0]` and on the 250-observation, eight-parameter
-[NIST Gauss1 fit][gauss1] from both published starts. They use the same
-analytic Jacobians and nalgebra 0.34.2 with `f64`. Basin solves the normal
-equations by Cholesky. Argmin forms and applies the inverse of `JᵀJ`.
-
-The plots show the RSS gap at each iterate against elapsed time, starting
-with the initial residual evaluation. Each gap is divided by the larger of
-one and the reference RSS. Both solvers aim for a scaled gap of $10^{-10}$
-within 100 iterations. The logarithmic display floors gaps at $10^{-14}$.
-Both solvers reach the target after two full steps on Rosenbrock and four
-from each Gauss1 start.
+Basin and argmin take full Gauss–Newton steps on the Rosenbrock
+least-squares problem and on the NIST Gauss1 regression problem. For
+Gauss1, the comparison uses both published starting points.
 
 <GaussNewtonFigure />
 
-[Reproduce the Gauss–Newton benchmark](https://github.com/jolars/basin/blob/main/web/README.md#gaussnewton)
-
-[argmin-gn]: https://argmin-rs.github.io/argmin/argmin/solver/gaussnewton/struct.GaussNewton.html
-[gauss1]: https://www.itl.nist.gov/div898/strd/nls/data/gauss1.shtml
-
-[Sparse Gauss–Newton backend benchmark](../../../benchmarks/backends/#gaussnewton)
+See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#gaussnewton)
+for details on the comparison.
 
 ## Implementation
 
-Gauss–Newton publishes matching parameters and cost through `PointState`. It
-computes the gradient internally; the state does not expose it through
-`GradientState`. Residuals, Jacobians, and model caches belong to the solver.
-Fresh runs reset them, while exact solver-and-state checkpoints retain them.
-
-For ordinary residuals, the reported cost is `0.5 * sum(r[i]^2)`. The solver
-requires `Residual` and `Jacobian`, without a `CostFunction` implementation.
-Wrapping the problem in
-[`RobustLeastSquares`](https://docs.rs/basin/latest/basin/core/least_squares/struct.RobustLeastSquares.html)
-selects a robust loss and residual scale. The adapter supplies a safeguarded
-model, while costs and convergence use the robust objective and its gradient.
-Custom Jacobians additionally need `ScaleRowsInPlace` for robust losses.
-
-Supported dense pairs are `Vec<F>`/`DenseMatrix<F>`,
-`nalgebra::DVector<F>`/`DMatrix<F>`, `ndarray::Array1<F>`/`Array2<F>`, and
-`faer::Col<F>`/`Mat<F>`, with `F = f32` or `f64`. The default `Vec` path needs
-no BLAS/LAPACK provider.
-
-Nalgebra-sparse and faer-sparse Jacobians are also supported. Use
-`GaussNewton::default()` when selecting `f32`.
+Basin supports nalgebra-sparse and faer-sparse Jacobians as well as dense
+ones. The cost in `PointState` is half the residual sum of squares. Wrap the
+problem in `RobustLeastSquares` to fit a robust loss.
+[RobustLeastSquares API](https://docs.rs/basin/latest/basin/core/least_squares/struct.RobustLeastSquares.html)
 
 <References :entries='["madsen-nielsen-tingleff-2004"]' />

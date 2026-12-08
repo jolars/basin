@@ -7,7 +7,7 @@ const plottedProblems = ["Styblinski–Tang (6D)", "Shifted Ackley (6D)"];
 const charts = data
     .filter(({ name }) => plottedProblems.includes(name))
     .map((comparison) => ({
-        ...comparison,
+        name: comparison.name,
         series: comparison.results.map((result) => ({
             label: result.library,
             color:
@@ -20,8 +20,6 @@ const charts = data
             })),
         })),
     }));
-
-const formatCalls = new Intl.NumberFormat("en-US").format;
 </script>
 
 <template>
@@ -38,33 +36,7 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
         />
         <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
             Basin and NLopt DIRECT on {{ chart.name }}. Each curve tracks the
-            best objective gap within the shared evaluation budget. A gap of
-            {{ chart.target_gap.toExponential() }} or less meets the target.
+            best objective gap within the shared evaluation budget.
         </figcaption>
     </figure>
-
-    <details>
-        <summary>Objective calls and final gaps</summary>
-        <div v-for="comparison in data" :key="comparison.name">
-            <p>
-                <strong>{{ comparison.name }}</strong>
-            </p>
-            <ul>
-                <li v-for="result in comparison.results" :key="result.library">
-                    <strong>{{ result.library }}</strong>
-                    <template v-if="result.first_target_call === null">
-                        missed the target.
-                    </template>
-                    <template v-else>
-                        reached the target after
-                        {{ formatCalls(result.first_target_call) }} calls.
-                    </template>
-                    The best gap within budget was
-                    {{ result.points.at(-1)?.[1].toExponential(2) }}. The run
-                    ended with <code>{{ result.stop }}</code> after
-                    {{ formatCalls(result.objective_calls) }} calls.
-                </li>
-            </ul>
-        </div>
-    </details>
 </template>

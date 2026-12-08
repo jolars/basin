@@ -78,6 +78,13 @@ disabled:
 cargo bench --locked -p competitor-bench --bench nonlinear_cg
 ```
 
+The [trace harness](../crates/competitor-bench/src/bin/trace.rs) and its shared
+fixtures define the problems and settings. The
+[collection script](scripts/collect-competitors.ts) validates the results and
+adds machine and version metadata before updating the committed data.
+
+### Powell dogleg
+
 The Powell dogleg figure shows the best relative RSS gap against elapsed
 time. From the repository root in the development shell, build a release
 binary and choose an available CPU in place of 7:
@@ -88,10 +95,43 @@ taskset -c 7 target/release/verify_dogleg --trace > target/dogleg-convergence.js
   mv target/dogleg-convergence.json web/src/lib/data/dogleg-convergence.json
 ```
 
-The [trace harness](../crates/competitor-bench/src/bin/trace.rs) and its shared
-fixtures define the problems and settings. The
-[collection script](scripts/collect-competitors.ts) validates the results and
-adds machine and version metadata before updating the committed data.
+### Steihaug and dogleg
+
+The verifiers compare Basin and argmin on two- and 32-variable Rosenbrock
+problems with exact Hessians. Pass `--matched-cg` to the Steihaug verifier to
+use argmin's relative inner residual tolerance in Basin.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_steihaug --bin verify_dogleg_argmin
+target/release/verify_steihaug --verify-only
+target/release/verify_dogleg_argmin --verify-only
+taskset -c 7 target/release/verify_steihaug
+taskset -c 7 target/release/verify_steihaug --matched-cg
+taskset -c 7 target/release/verify_dogleg_argmin
+```
+
+### Projected gradient descent
+
+The verifier compares fixed-step projected gradient descent with Optimization
+Engine's forward-backward splitting solver on a box-constrained quadratic.
+
+```sh
+cargo build --locked --release -p competitor-bench \
+  --features optimization-engine-reference --bin verify_projected_gradient
+taskset -c 7 target/release/verify_projected_gradient
+```
+
+### Scalar methods
+
+The verifier compares Brent minimization, golden-section search, and Brent root
+finding with argmin. After warm-up, it alternates solver order across 25 paired
+batches of 4,096 fresh solves per library.
+
+```sh
+cargo build --locked --release -p competitor-bench --bin verify_scalar
+target/release/verify_scalar --verify-only
+taskset -c 7 target/release/verify_scalar
+```
 
 ### DIRECT
 
@@ -302,8 +342,12 @@ taskset -c 7 target/release/verify_trf --out web/src/lib/data/trf-competitor-ben
 The harness warms up both solvers and alternates their order over 25 paired
 batches. Time per solve includes solver construction, callbacks, and teardown.
 Fixture setup and independent accuracy checks run outside the timer. The
-[committed results](src/lib/data/trf-competitor-benchmarks.json) include
-evaluation counts, stop reasons, fit quality, and run metadata.
+convergence plots use a separate instrumented solve per solver and fit, after
+warm-up. Each curve tracks the lowest residual sum of squares observed at a
+residual callback. This includes the residual calls made during rmpfit's
+Jacobian evaluations. The
+[committed results](src/lib/data/trf-competitor-benchmarks.json) include the
+traces, reference RSS, evaluation counts, stop reasons, and run metadata.
 
 ## Backends
 

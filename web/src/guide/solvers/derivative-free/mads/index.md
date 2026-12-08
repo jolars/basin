@@ -4,67 +4,46 @@
 
 # MADS
 
-Mesh adaptive direct search (MADS) is a local derivative-free optimizer that
-tests directions around an incumbent on an adaptive mesh. Basin implements
-OrthoMADS, which generates orthogonal poll directions deterministically. The
-method needs no interpolating objective model and can handle nonsmooth
-functions.
+Mesh adaptive direct search (MADS) tests a set of directions around the
+current point and adjusts the mesh as the search progresses. It can work
+with a nonsmooth objective because it ranks trial points by their values.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/mads/struct.Mads.html)
 
-  | Property    | Requirement                                             |
-  | ----------- | ------------------------------------------------------- |
-  | Objective   | A scalar function, including nonsmooth functions          |
-  | Evaluations | `CostFunction`; nonlinear values in constrained mode      |
-  | Search      | Local and deterministic, from one starting point          |
-  | Constraints | Unconstrained, box-only, or nonlinear-inequality-only mode |
-  | Parameters  | All four dense backends, with `f32` or `f64`              |
+| Property | Requirement |
+| --- | --- |
+| Objective | A scalar function, including nonsmooth functions |
+| Evaluations | `CostFunction` and nonlinear values in constrained mode |
+| Search | Local and deterministic, from one starting point |
+| Constraints | Unconstrained, box-only, or nonlinear-inequality-only mode |
+| Parameters | All four dense backends, with `f32` or `f64` |
 
 ## When to use it
 
-Consider MADS when derivatives are unavailable and nonsmoothness makes a local
-linear or quadratic model unreliable. For a smooth objective, compare
-[NEWUOA](../newuoa/) or [BOBYQA](../bobyqa/), which use quadratic models to
-capture curvature. MADS polls directions explicitly, so its evaluation cost
-can grow quickly with the number of parameters.
-
-[Audet and Dennis (2006)](#ref-audet-dennis-2006) establish the MADS framework;
-read it with the [2008 erratum](#ref-audet-custodio-dennis-2008).
-[Abramson et al. (2009)](#ref-abramson-audet-dennis-le-digabel-2009) introduce
-the deterministic OrthoMADS directions used here.
-
-The nonsmooth convergence results concern refining subsequences and their
-limit points under regularity and direction-density assumptions. Clarke
-stationarity requires appropriate local Lipschitz assumptions; constrained
-results also depend on constraint qualifications. Those results do not imply
-global optimality or certify a finite run. Although the implementation can
-evaluate discontinuous objectives, the same stationarity conclusion does not
-automatically extend to an arbitrary discontinuous function.
+Use MADS when a local model based on derivatives or interpolation would be
+hard to fit. A poll can take up to $2n$ evaluations around one point in $n$
+dimensions. For expensive evaluations of a smooth objective, compare
+[NEWUOA](../newuoa/) or [BOBYQA](../bobyqa/).
 
 ## How it works
 
-Each iteration constructs an orthogonal integer basis using a Halton sequence
-and a scaled Householder reflection. The positive and negative columns form
-`2n` candidate poll directions for `n` parameters. Basin polls opportunistically:
-an improvement can end the poll before all candidates have been evaluated.
+At an incumbent $x$, Basin polls trial points of the form
+$x\pm\Delta_m d_j$ for an orthogonal integer basis $d_1,\ldots,d_n$. It
+constructs the directions deterministically from a Halton sequence and a
+Householder reflection. The poll can stop as soon as it finds an improvement.
 
-Trial points lie on a mesh around the incumbent. An improving poll coarsens
-the mesh, and an unsuccessful poll refines it. The fine mesh size shrinks
-faster than the poll size, making increasingly varied directions available as
-the search refines. The Halton schedule chooses the directions without a
-random seed.
-
-The default mode accepts objective improvements. Box-bounded mode rejects
-infeasible probes without evaluating their objective. The progressive-barrier
-mode instead tracks objective and aggregate constraint violation, retaining
-feasible and infeasible search histories.
+A successful poll coarsens the mesh and a failed poll refines it. The mesh
+size $\Delta_m$ can shrink faster than the poll size. This makes more
+directions available as the search refines. See
+[Audet and Dennis (2006)](#ref-audet-dennis-2006),
+[the 2008 erratum](#ref-audet-custodio-dennis-2008), and
+[Abramson et al. (2009)](#ref-abramson-audet-dennis-le-digabel-2009).
 
 ## Example
 
-This nonsmooth absolute-value valley has its unique minimum at `[1.0, 2.0]`.
-The example sets the minimum poll size on the solver and the evaluation budget
-on the executor.
+The absolute-value valley below has a corner at its minimum, $(1,2)$.
+The solver searches it using objective values alone.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/mads.rs
 
@@ -72,84 +51,34 @@ on the executor.
 
 ## Practical considerations
 
-### Choose the mode that matches your constraints
+`Mads::new()` runs an unconstrained poll. Select `.bounded()` for box
+bounds or `.constrained()` for a declaration containing only nonlinear
+inequalities. The box mode projects the start and skips trials outside the
+box. The progressive barrier can start infeasible and search around both
+feasible and infeasible points. Its violation measure is
 
-`Mads::new()` is unconstrained and ignores any constraint declaration on the
-problem. Select a constrained mode explicitly to enforce constraints.
+$$
+h(x)=\sum_j \max(c_j(x),0)^2.
+$$
 
-  | Mode                             | Complete constraint declaration                   | Behavior                                                      |
-  | -------------------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
-  | `Mads::new()`                     | None required                                     | Accepts objective improvements                                |
-  | `Mads::new().bounded()`           | Box bounds only                                   | Clamps the start, then rejects out-of-box probes               |
-  | `Mads::new().constrained()`       | Nonlinear inequalities only                       | Allows an infeasible start and uses a progressive barrier      |
+As the search proceeds, the barrier lowers the amount of violation it
+admits. [Audet and Dennis (2009)](#ref-audet-dennis-2009)
 
-The bounded mode uses an extreme barrier: a point outside the box is treated
-as having infinite cost without calling the objective. Declare bounds with
-`ConstraintSet::new().with_bounds(BoxBounds::new(lower, upper))` and attach
-them to the problem with `Constrained::new`.
+### Progressive barrier example
 
-The constrained mode implements the progressive-barrier approach of
-[Audet and Dennis (2009)](#ref-audet-dennis-2009). It aggregates residuals as
-`h(x) = sum(max(c[j](x), 0)^2)` and progressively lowers an admissible violation
-threshold. It can explore around both feasible and infeasible incumbents.
-The current mode requires a nonlinear-inequality-only declaration and the
-`NonlinearInequalityValues` callback. It does not accept additional bounds,
-linear blocks, or nonlinear equalities. Compare [COBYLA](../cobyla/) for a
-problem that combines those blocks.
-
-### Check the progressive barrier's selected result
-
-This example starts outside the unit disk and uses the constrained mode. The
-unconstrained minimum is `[2.0, 0.0]`; the constrained minimum is `[1.0, 0.0]`.
+Start outside the unit disk and minimize a quadratic whose constrained
+minimum is $(1,0)$.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/mads_constrained.rs
 
 [View `mads_constrained.rs` on GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/mads_constrained.rs)
 
-The violation report contains the squared-sum measure, not the largest
-constraint residual. Inspect the selected point and individual constraints
-before accepting it: reaching the poll-size floor does not certify
-feasibility. Selection can increase the objective as feasibility improves,
-so objective-only executor targets and stall checks are unavailable in this
-mode.
-
-Return finite constraint values. The current positive-part aggregation skips
-NaN residuals, so a NaN must not be used to represent an infeasible evaluation.
-Report callback failures through `ConstraintSolveError::Evaluation` instead.
-
-### Scale the poll sizes and allow enough evaluations
-
-The initial poll size defaults to `1.0`, and the minimum defaults to `1e-6`.
-Choose positive values with the minimum below the initial size. Rescale
-parameters so a common poll scale makes sense across coordinates. A small
-minimum poll size controls geometric resolution; it does not bound parameter
-error or establish stationarity in a finite run.
-
-`with_absolute_poll_size_tolerance` adds an optional earlier stopping check
-without changing the mesh schedule. A failed poll can require `2n` objective
-evaluations in the unconstrained mode. Constrained iterations may poll around
-more than one center. Keep an evaluation budget on the executor, and budget
-nonlinear callbacks separately with
-`max_evaluations(EvaluationKind::ConstraintValues, limit)` when needed.
-
 ## Implementation
 
-Unconstrained and box-bounded MADS publish their incumbent through
-`PointState`. Progressive-barrier MADS uses `SelectedState` with an unscaled
-`SquaredL2` violation report and identity transformation. Each attempted
-nonlinear inequality callback counts once. Box-rejected probes skip the
-objective callback.
-
-The solver owns the mesh, Halton counters, and barrier history. Use
-`Executor::run_with_solver` to retain it and inspect `poll_size()` and
-`mesh_index()`. Fresh initialization resets those histories and reevaluates
-the starting point. An `Checkpoint` retains them for exact continuation.
-
-Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
-`ndarray::Array1<F>`, and `faer::Col<F>`, with `F = f32` or `f64`, in every
-mode. Poll geometry uses internal integer and floating-point buffers without
-matrix capabilities, a BLAS/LAPACK provider, or an RNG. The implementation is
-deterministic and works on WASM.
+The progressive-barrier mode reports $h(x)$ with its selected point in
+`SelectedState`. Return finite constraint residuals and use the callback's
+error type for failed evaluations. The unconstrained and box modes report
+their incumbents through `PointState`.
 
 <References
     :entries='[

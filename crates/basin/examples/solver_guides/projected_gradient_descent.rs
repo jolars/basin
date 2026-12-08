@@ -43,8 +43,7 @@ fn main() {
         lower: vec![-1.0, -1.0],
         upper: vec![0.5, 1.0],
     };
-    let solver = ProjectedGradientDescent::new(0.1)
-        .with_absolute_projected_gradient_tolerance(1e-8);
+    let solver = ProjectedGradientDescent::new(0.1);
 
     let result = Executor::from_start(problem, solver, vec![-3.0, 5.0])
         .max_iter(200)

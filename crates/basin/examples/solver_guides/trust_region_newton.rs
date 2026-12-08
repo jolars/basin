@@ -32,8 +32,7 @@ impl HessianProduct for Quadratic {
 }
 
 fn main() {
-    let solver =
-        TrustRegion::matrix_free().with_absolute_gradient_l2_tolerance(1e-10);
+    let solver = TrustRegion::matrix_free();
     let result = Executor::from_start(Quadratic, solver, vec![5.0, 1.0])
         .max_iter(100)
         .run()

@@ -4,9 +4,9 @@
 
 # Differential evolution with local search
 
-`DeInject` combines differential evolution with local refinement of the best
-population members. The outer search explores the landscape, while a
-configurable inner solver polishes selected points after each generation.
+Differential evolution with local search refines selected population
+members using a second solver. It keeps a refinement if the resulting
+point improves on the original member.
 
 [API reference](https://docs.rs/basin/latest/basin/solver/de_inject/struct.DeInject.html)
 
@@ -20,40 +20,30 @@ configurable inner solver polishes selected points after each generation.
 
 ## When to use it
 
-Use this hybrid when local refinement improves useful basins cheaply
-enough to justify fewer global samples at the same evaluation budget.
-Compare the unmodified outer solver before increasing local work: repeated
-polishing of one basin can reduce exploration on a multimodal objective.
-For searches that retain each basin's learned local model, compare
-[local-search chains](../ma-ls-ch/).
-
-The inner solver determines derivative requirements. Nelder–Mead uses cost
-values alone, Levenberg–Marquardt needs residuals and a Jacobian, and
-L-BFGS-B uses gradients and a box declaration. Custom inners implement
-`MemeticInner`, extending `WarmStart` with a scale-aware seed.
+Use this wrapper when differential evolution finds useful basins but
+progress inside them is expensive. Local search can make better use of
+the remaining evaluations once a promising point is available.
 
 ## How it works
 
-After a DE generation, the solver refines the best `k` members. Each local
-solve starts fresh. The refined point is clipped to the box and reevaluated;
-it replaces its source only on a strict cost improvement. The population
-is then sorted again. The current best cost therefore remains non-increasing.
+After a generation of [differential evolution](../../global-and-stochastic/de/),
+Basin runs a fresh local solve from each of the best $k$ members. Let $x_i$
+be one of these members and $z_i$ the point returned by the inner solver.
+For the box $B$, the replacement rule is
 
-`with_refine_every(n)` schedules refinement at outer iterations
-`0, n, 2n, …`; the default is every iteration. The scale hint supplied to the
-inner is `1.0`: DE has no distribution step size. Nelder–Mead uses it as
-its initial simplex edge; LM and L-BFGS-B ignore it.
+$$
+x_i \leftarrow P_B(z_i)
+\qquad\text{if}\qquad f(P_B(z_i))< f(x_i).
+$$
 
-[Noman and Iba (2008)](#ref-noman-iba-2008) studied DE with adaptive local
-search. Basin accepts a general inner solver instead of reproducing their
-specific simplex-crossover operator or adaptive local-search length.
+The next generation uses the revised population. Basin refines every
+generation by default, or at the interval set by `with_refine_every`.
+[Noman and Iba (2008)](#ref-noman-iba-2008)
 
 ## Example
 
-The sphere has its minimum at the origin, with cost zero. This example
-uses a fixed seed and checks the historical best against that analytic
-reference. A successful result on this objective does not certify global
-optimality on a general problem.
+Search a bounded sphere with differential evolution and use Nelder–Mead
+to refine the best candidates.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/de_inject.rs
 
@@ -61,60 +51,16 @@ optimality on a general problem.
 
 ## Practical considerations
 
-### Budget both searches
-
-`with_k` defaults to `1`, and `with_inner_max_iter` defaults to `50` per
-local solve. Increasing either can spend most of the evaluation budget on
-polishing. Outer `max_iter` counts generations, not local iterations.
-Executor budgets are checked between outer steps, so a generation and its
-local work can exceed the remaining allowance.
-
-All inner evaluations use the outer problem's counters. `cost_evals()`
-counts cost requests alone; gradients, residuals, Jacobians, and Hessian
-work keep their own categories. Use
-`max_evaluations(EvaluationKind::TotalWork, n)` to budget their sum.
-Enable `with_inner_diagnostics(true)` and retain the solver to inspect
-`inner_diagnostics()` when local stopping reasons matter.
-
-### Choose a compatible inner solver
-
-The outer requires a complete box-only `Constraints` declaration, with
-finite, ordered endpoints of the correct dimension. Additional constraint
-blocks are unsupported. Pass a box-respecting inner such as L-BFGS-B
-directly so both searches use the same box.
-
-Wrap unconstrained Nelder–Mead or LM in `RelaxedInner::new(inner)` as the
-example does. This permits the local objective evaluations to leave the
-box. Outer repair protects the published point, but the objective must
-remain valid wherever the local solver explores. Use a compatible bounded
-inner if evaluating outside the box is invalid.
-
-### Refine sparingly when exploration matters
-
-Increase `with_refine_every`, reduce the inner iteration cap, or add a
-per-local-solve cost allowance with `with_ls_intensity`. These controls
-limit how often and how long the search exploits its current best region.
-They do not implement an adaptive trigger based on population fitness.
-Scale coordinates deliberately: the fixed unit scale hint can make a
-Nelder–Mead simplex too large or too small for the problem.
-
+Use a bounded inner solver if local evaluations must stay inside the box.
+`RelaxedInner` allows an unconstrained inner solver on objectives that can
+also be evaluated outside. Adjust `with_refine_every` or
+`with_ls_intensity` if you want to reserve more of the budget for the
+population search.
 
 ## Implementation
 
-`PopulationProgress` publishes population points, objective costs, and the
-historical incumbent. The wrapper owns the outer solver and inner executor;
-it does not store a persistent chain for each member. Each refinement
-initializes its own local run.
-
-Exact solver-and-state checkpoints retain the outer search, inner solver,
-progress, RNG, and all evaluation categories. Fresh runs initialize the
-outer search again. With `serde`, serialization requires serializable
-constituent solvers and parameters; application hooks require an owned
-checkpoint.
-
-Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
-`ndarray::Array1<F>`, and `faer::Col<F>`, with `F = f32` or `f64`, when
-the chosen inner supports them. Custom inners can narrow coverage.
-The DE outer needs only vector operations.
+Basin reevaluates each projected refinement before comparing it with its
+source. The local solver's work and the reevaluation both count toward the
+executor's evaluation budget, which is checked after the outer iteration.
 
 <References :entries='["noman-iba-2008"]' />

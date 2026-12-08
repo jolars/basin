@@ -54,7 +54,7 @@ impl ConstraintJacobian for Disk {
 fn main() {
     let constraints = ConstraintSet::new().with_nonlinear_inequalities(1);
     let problem = Constrained::new(Disk, constraints);
-    let solver = Slsqp::new().with_absolute_accuracy_tolerance(1e-10);
+    let solver = Slsqp::new();
     let result = Executor::from_start(problem, solver, vec![2.0, 0.5])
         .max_iter(100)
         .run_with_solver()

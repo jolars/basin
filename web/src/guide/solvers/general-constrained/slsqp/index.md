@@ -1,66 +1,60 @@
 <script setup lang="ts">
     import References from "#lib/docs/References.vue";
     import CompetitorFigure from "#lib/benchmarks/CompetitorFigure.vue";
-    import { COMPETITOR_BENCHMARKS as data } from "#lib/data/competitors.ts";
 </script>
 
 # SLSQP
 
-Sequential least-squares programming (SLSQP) minimizes smooth scalar functions
-with bounds, linear constraints, and nonlinear constraints. It combines
-objective and constraint derivatives with a dense approximation to the
-Lagrangian Hessian. You do not need to supply a Hessian.
+Sequential least-squares programming (SLSQP) uses derivatives of the objective
+and constraints to build a constrained quadratic problem at each step. Basin
+estimates the Lagrangian Hessian from the steps it accepts.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/slsqp/struct.Slsqp.html)
 
-  | Property    | Requirement                                                                           |
-  | ----------- | ------------------------------------------------------------------------------------- |
-  | Objective   | A smooth scalar function                                                              |
-  | Evaluations | `CostFunction`, `Gradient`, and derivatives of present nonlinear blocks               |
-  | Search      | Local, from one starting point                                                        |
-  | Constraints | Bounds, linear equalities and inequalities, and nonlinear equalities and inequalities |
-  | Parameters  | All four dense backends, with `f32` or `f64`                                          |
+| Property | Requirement |
+| --- | --- |
+| Objective | A smooth scalar function |
+| Evaluations | `CostFunction`, `Gradient`, and derivatives of present nonlinear blocks |
+| Search | Local, from one starting point |
+| Constraints | Bounds, linear equalities and inequalities, and nonlinear equalities and inequalities |
+| Parameters | All four dense backends, with `f32` or `f64` |
 
 ## When to use it
 
-Consider SLSQP for small and medium dense problems with reliable derivatives and
-several kinds of constraints. The starting point may violate linear or nonlinear
-constraints. Basin clips initial and trial points to any declared box and
-eliminates fixed coordinates internally.
-
-For box bounds alone, compare [L-BFGS-B](../../quasi-newton/l-bfgs-b/). For
-linear constraints and an existing unconstrained inner solver, compare the
-[barrier method](../barrier-method/) for inequalities or the [augmented
-Lagrangian method](../augmented-lagrangian-method/) for equalities. If
-derivatives are unreliable, compare [COBYLA](../../derivative-free/cobyla/).
-SLSQP finds a local solution, so the starting point still matters.
+Try SLSQP for small or medium smooth problems that mix bounds, linear
+constraints, and nonlinear constraints. You can start outside the linear or
+nonlinear feasible region. If you have only bounds, see
+[L-BFGS-B](../../quasi-newton/l-bfgs-b/). If derivatives are unavailable, see
+[COBYLA](../../derivative-free/cobyla/).
 
 ## How it works
 
-Basin implements Kraft's Han–Powell method from the [1988
-report](#ref-kraft-1988), §§2.2 and 3.2. At each accepted point, it linearizes
-the constraints and builds a quadratic objective model using a positive
-definite, damped BFGS approximation to the Lagrangian Hessian. Constrained
-least-squares routines solve the resulting quadratic subproblem.
+Write $h(x)=0$ for the equalities and $c(x)\le 0$ for the inequalities.
+At $x$, with objective gradient $g$ and Lagrangian Hessian approximation $B$,
+the step solves
 
-An inexact line search balances the objective against an L1 constraint penalty.
-An additional slack variable can recover from an inconsistent linearization, and
-Hessian resets can recover a descent direction. Failed factorizations or
-exhausted recovery produce a numerical failure.
+$$
+\begin{aligned}
+\min_p\quad &g^\top p+\tfrac12p^\top Bp\\
+\text{subject to}\quad
+& h(x)+J_h(x)p=0,\\
+& c(x)+J_c(x)p\le0,\\
+& \ell\le x+p\le u.
+\end{aligned}
+$$
 
-The public convention is `h(x) = 0` for equalities and `c(x) <= 0` for
-inequalities. Linear blocks supply exact values and derivatives. Each present
-nonlinear block needs its value callback, and `ConstraintJacobian` supplies rows
-for nonlinear equalities first, followed by nonlinear inequalities. Linear rows
-are excluded from this Jacobian.
+Basin solves the quadratic subproblem as a constrained least-squares problem.
+A line search along $p$ balances a reduction in the objective against an
+$\ell_1$ penalty for constraint violations. After accepting the step, it
+updates $B$ with damped BFGS. A slack variable helps when the linearized
+constraints are inconsistent. [Kraft (1988), Sections 2.2 and 3.2](#ref-kraft-1988)
 
 ## Example
 
-The unconstrained minimum of this quadratic is `[2.0, 0.0]`. Restricting the
-point to the unit disk moves the solution to `[1.0, 0.0]`, with cost `1.0`. The
-example starts outside the disk and supplies analytic derivatives of both the
-objective and the nonlinear inequality.
+The unit disk moves the minimum of this quadratic from $(2,0)$ to $(1,0)$.
+The example starts outside the disk and supplies the derivatives of the
+objective and the disk constraint.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/slsqp.rs
 
@@ -68,107 +62,28 @@ objective and the nonlinear inequality.
 
 ## Practical considerations
 
-### Declare every constraint block
-
-Attach the complete typed `ConstraintSet` with `Constrained`, or implement
-`Constraints` directly. Constraint counts, dimensions, bounds, and linear
-coefficients must stay fixed during the solve. Linear-only declarations need no
-nonlinear callback or `ConstraintJacobian` implementation.
-
-[`FiniteDiff`](https://docs.rs/basin/latest/basin/core/numdiff/struct.FiniteDiff.html)
-can synthesize derivatives. Use
-[`BoundedFiniteDiff`](https://docs.rs/basin/latest/basin/core/numdiff/bounded/struct.BoundedFiniteDiff.html)
-when numerical perturbations must respect the box. Callbacks must still accept
-points that violate linear or nonlinear constraints.
-
-### Scale constraints and interpret accuracy
-
-`with_absolute_accuracy_tolerance` defaults to `1e-6`. Kraft's composite tests
-require a small sum of constraint violations together with a small QP optimality
-measure, objective change, or step norm. After five Hessian resets, the
-reference also permits the objective-change or step test at ten times that
-accuracy. These tests do not establish a strict KKT certificate.
-
-Keep constraint residuals and objective values on useful scales. A tolerance on
-a sum of violations depends on both the units and the number of rows. `f32`
-generally needs a looser accuracy. `None` disables the convergence tests, and
-zero requests exact-zero comparisons.
-
-### Inspect diagnostics and budget all evaluations
-
-Retain the solver with `run_with_solver` to read `constraint_violation()`,
-`stationarity()`, `complementarity()`, and multiplier estimates. Stationarity
-uses the projected Lagrangian gradient. Complementarity and returned inequality
-multipliers exclude bound multipliers. Diagnostic readers return `None` until
-their values are available.
-
-Numerical failures report `SolverFailed` with details in `failure()`; callback
-errors propagate through the typed error. `with_max_subproblem_iterations`
-overrides the NNLS active-set limit. Set overall limits on the executor since
-one iteration can contain several line-search trials.
-Use `EvaluationKind::ConstraintValues` to budget nonlinear block callbacks
-and `EvaluationKind::ConstraintJacobian` to budget requests for the combined
-nonlinear Jacobian.
+Declare the full constraint set with `Constrained` or implement `Constraints`
+directly. The rows of `ConstraintJacobian` are the nonlinear equalities
+followed by the nonlinear inequalities. Linear derivatives come from their
+declared matrices. Callbacks should accept points outside the nonlinear and
+linear feasible region. Basin clips trials to the declared box.
 
 ## Benchmarks
 
-SLSQP minimizes the coupled quadratic
-
-$$
-f(\mathbf{x}) = \sum_{i=1}^{n}(x_i - 1)^2 + \sum_{i=1}^{n-1}(x_{i+1} - x_i)^2,
-$$
-
-with $n = 100$, subject to the nonlinear constraint
-
-$$
-\frac{1}{n}\sum_{i=1}^{n}x_i^2 \le 0.75^2.
-$$
-
-The unique optimum has every coordinate equal to $0.75$, with
-$f^\star = 6.25$. The start is $x_i = 0.3 + 0.4(i - 1)/n$. Both the objective
-gradient and constraint Jacobian are analytic. Dividing the constraint by $n$
-keeps its scale independent of dimension.
-
-Basin is compared with [slsqp](https://docs.rs/slsqp/latest/slsqp/)
-{{ data.versions.slsqp }}, a Rust translation of NLopt, and native NLopt. Basin uses
-Kraft's composite accuracy test at $10^{-10}$. The references use an absolute
-function-change tolerance of $10^{-10}$, with their other optional objective and
-step tolerances disabled. Basin has a 200-iteration safety cap; the references
-have a 200-objective-evaluation cap. The objective curve uses a
-constraint-violation tolerance of $10^{-8}$.
+Basin, the `slsqp` crate, and NLopt minimize a quadratic that couples
+adjacent coordinates. The feasible region is a ball defined by
+$\sum_i x_i^2/n\le0.75^2$ for $n$ coordinates.
 
 <CompetitorFigure solver="slsqp" problem="constrained_quadratic" />
 
-Termination statuses and independent accuracy and feasibility checks are
-reported in the run details. Passing an independent solution check does not mean
-that the solver reported convergence. The convergence curve records best feasible
-trials, which can differ from the returned point.
-
-[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
-
-[Backend benchmark](../../../benchmarks/backends/#slsqp)
+See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+for details on the comparison.
 
 ## Implementation
 
-`SelectedFirstOrderState` publishes the latest accepted point with its matching
-objective, objective gradient, and unscaled L1 violation report. Its `best_*`
-readers follow the solver's explicit selection of accepted iterates. Inspect
-feasibility alongside cost when reporting a result.
-
-Fresh initialization reevaluates the clipped seed and rebuilds the Hessian model
-and constraint layout. An `Checkpoint` retains the solver and state for
-continuation. With `serde`, checkpoints support serialization and rebuild
-disposable scratch on demand.
-
-Supported dense pairs are `Vec<F>`/`DenseMatrix<F>`,
-`nalgebra::DVector<F>`/`DMatrix<F>`, `ndarray::Array1<F>`/`Array2<F>`, and
-`faer::Col<F>`/`Mat<F>`, with `F = f32` or `f64`. Constraint blocks can use
-independent storage. Internal dense factorizations need no BLAS/LAPACK provider
-and work on WASM; storage grows quadratically with problem dimensions.
-
-Reference comparisons use [Jacob Williams's SLSQP
-1.6.1](https://github.com/jacobwilliams/slsqp/tree/97884f98042624007f736dc536fa5636906ff26a)
-with the original NNLS kernel and inexact line search. Basin does not expose the
-reference's exact line search or alternative BVLS kernel.
+`SelectedFirstOrderState` pairs each accepted point's objective and gradient
+with its constraint violation. Keep the solver with `run_with_solver` to
+inspect the multiplier estimates, projected Lagrangian gradient, or the
+details reported by `failure()`.
 
 <References :entries='["kraft-1988"]' />

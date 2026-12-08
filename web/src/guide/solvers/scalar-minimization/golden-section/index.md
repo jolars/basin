@@ -4,127 +4,64 @@
 
 # Golden-section search
 
-`GoldenSection` minimizes a function of one scalar variable by repeatedly
-reducing a finite interval. It compares two interior objective values and
-reuses one evaluation after each reduction, without derivatives or an
-interpolation model.
+Golden-section search narrows an interval by comparing the objective at
+two interior points. The placement lets it reuse one of the values after
+each reduction.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/golden_section/struct.GoldenSection.html)
 
-  | Property    | Requirement                                              |
-  | ----------- | -------------------------------------------------------- |
-  | Objective   | A deterministic scalar function                          |
-  | Evaluations | `CostFunction`                                           |
-  | Search      | Local interval reduction, ideally on a unimodal function  |
-  | Constraints | Scalar box bounds with finite `lower < upper`             |
-  | Parameters  | Scalar `f32` or `f64`, without optional features           |
+| Property | Requirement |
+| --- | --- |
+| Objective | A deterministic scalar function |
+| Evaluations | `CostFunction` |
+| Search | Local interval reduction, ideally on a unimodal function |
+| Constraints | Scalar box bounds with finite `lower < upper` |
+| Parameters | Scalar `f32` or `f64`, without optional features |
 
 ## When to use it
 
-Consider golden-section search when a minimum lies in a known interval and
-you want predictable progress from objective comparisons. It does not need
-smoothness or a derivative, making it useful for unimodal functions with
-kinks. [Brent](../brent/) usually needs fewer evaluations on smooth objectives
-because it adds parabolic interpolation. Compare [Brent with
-derivatives](../brent-derivative/) when reliable derivatives are cheap.
-
-The interval should contain a function that decreases toward a minimum and
-increases afterward, or is monotone toward a boundary minimum. Multiple local
-minima, noise, or broad flat regions can cause comparisons to discard a better
-region. A small final interval alone does not certify global optimality.
+Use golden-section search for a unimodal scalar function, including one
+with a kink at its minimum. For a smooth objective, [Brent](../brent/)
+can take advantage of parabolic interpolation.
 
 ## How it works
 
-Golden-section search belongs to the sequential interval-search methods of
-[Kiefer (1953)](#ref-kiefer-1953). Basin uses the one-dimensional procedure
-described in [Press et al. (1992)](#ref-press-etal-1992), §10.1.
+For an interval $[a,b]$, let $r=(\sqrt{5}-1)/2$. The interior points are
 
-For an interval `[a, b]`, let `r = (sqrt(5) - 1) / 2`, approximately `0.618`.
-The two interior points are `c1 = a + (1 - r) * (b - a)` and
-`c2 = a + r * (b - a)`. If `f(c1) <= f(c2)`, discard the region to the right
-of `c2`; otherwise, discard the region to the left of `c1`.
+$$
+c=a+(1-r)(b-a),\qquad d=a+r(b-a).
+$$
 
-The retained interval has `r` times the previous width, up to rounding. The
-golden ratio places one old interior point at the correct position for the
-next pair, so only one new objective evaluation is needed per iteration.
-The interval width converges linearly.
+If $f(c)\le f(d)$, retain $[a,d]$. Otherwise, retain $[c,b]$. For a
+unimodal function this comparison keeps a minimum within the interval.
+The width is multiplied by $r$ and one interior point falls at the
+right place in the new interval because $1-r=r^2$.
+See [Kiefer (1953)](#ref-kiefer-1953) and
+[Press et al. (1992), Section 10.1](#ref-press-etal-1992).
 
 ## Example
 
-The unconstrained minimum of `(x - 2)^2` is at `2`. Restricting the interval to
-`[3, 5]` moves the solution to its lower boundary, `3`, with cost `1`.
-Golden-section search approaches that boundary from the interior.
+Restrict $(x-2)^2$ to $[3,5]$. The minimizer is the lower endpoint, and
+the search approaches it from inside the interval.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/golden_section.rs
 
 [View `golden_section.rs` on GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/golden_section.rs)
 
-## Practical considerations
-
-### Let the interval determine the search
-
-Declare the complete constraint set as `ConstraintSet<BoxBounds<F>>`, with
-both finite endpoints present and `lower < upper`. Linear and nonlinear
-constraint blocks are unsupported. Use a scale where interval arithmetic
-remains finite, and return finite objective values at all sampled points.
-
-Golden-section search ignores the starting point in `PointState`; the bounds
-determine its two initial interior points. It does not separately evaluate
-the endpoints. A monotone objective therefore gives an approximation to its
-boundary minimum rather than an explicit endpoint comparison.
-
-For an unknown interval,
-[`MinimumBracketer`](https://docs.rs/basin/latest/basin/bracket/minimum/struct.MinimumBracketer.html)
-can search for an interior minimum bracket; see the [Brent
-example](../brent/#example). Check `bracketed()` before using its outer
-endpoints. A boundary minimum need not produce an interior bracket, so supply
-known domain bounds directly in that case.
-
-### Choose a width tolerance and a budget
-
-The native test is `b - a <= 2 * tol`, where
-`tol = relative * abs(x) + absolute` and `x` is the better of the two current
-interior points. `with_absolute_position_tolerance` defaults to `1e-12`, and
-`with_relative_position_tolerance` defaults to `sqrt(ε)` for the scalar type.
-Both must be finite and strictly positive; invalid settings panic.
-
-Ignoring rounding, the interval width after `n` iterations is its initial
-width times `r^n`. Budget enough iterations for that reduction with
-`Executor::max_iter`, or limit objective requests with
-`max_evaluations(EvaluationKind::Cost, limit)`.
-Initialization costs two evaluations, and each completed iteration adds one.
-Check `result.report` to distinguish a budget stop from native convergence.
-
-Tolerances measure position resolution. They do not bound objective error or
-compensate for noisy comparisons. With `f32`, account for its larger machine
-epsilon when choosing meaningful accuracy.
-
-### Read the best recorded objective
-
-The current `param()` and `cost()` describe the new probe, which can be worse
-than a retained point. Use `selected_record()` for the lowest
-recorded objective, especially if the executor stops before interval
-convergence.
-
-Optional cost-change and step-change tolerances compare successive published
-probes. They combine with the native test using OR and can stop before the
-interval reaches the requested width. Golden-section search publishes no
-gradient, so gradient convergence settings are absent from its API.
-
 ## Benchmarks
 
-See [golden-section search against argmin](../../../benchmarks/scalar/#results)
-for evaluation counts, accuracy, and solve times on two objectives.
+Basin and argmin use golden-section search on two unimodal functions,
+the quadratic $(x-2)^2$ and the quartic $d^2(1+d+d^2)$ with $d=x-1.25$.
+
+See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#scalar-methods)
+for details on the comparison.
 
 ## Implementation
 
-`PointState<F, F>` publishes each evaluated trial. The solver owns the
-interval, two interior points, and their cached costs. A fresh run rebuilds
-them from the bounds; an exact solver-and-state checkpoint preserves them
-alongside evaluation counts. Automatic bracketing counts its work separately.
-
-Scalar `f32` and `f64` require no linear-algebra backend or optional feature
-and work on WASM.
+The bounds determine the first two probes, regardless of the starting
+value in `PointState`. After those two evaluations, each step needs one
+more. Read `selected_record()` for the lowest objective seen during
+the search.
 
 <References :entries='["kiefer-1953", "press-etal-1992"]' />

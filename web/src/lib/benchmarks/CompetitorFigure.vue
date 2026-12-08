@@ -47,8 +47,7 @@ const results = computed(() =>
         caseResults.value,
         selectedBackend.value ? [selectedBackend.value] : [],
     ).map((r) => ({
-        ...r,
-        key: `${r.library}/${r.backend ?? "legacy"}`,
+        points: r.points,
         label: competitorLabel(r),
         color: LIBRARY_COLORS[r.library],
     })),
@@ -57,13 +56,6 @@ const results = computed(() =>
 
 <template>
     <div class="not-prose my-8">
-        <template v-if="results.some((r) => r.summary?.verified === false)">
-            <p class="mb-4 text-sm text-red-700 dark:text-red-400">
-                A returned solution failed the independent accuracy check. See
-                the run details below.
-            </p>
-        </template>
-
         <figure class="benchmark-figure w-full max-w-lg">
             <label
                 v-if="backends.length > 1"
@@ -99,88 +91,6 @@ const results = computed(() =>
                 reference minimum.
             </figcaption>
         </figure>
-
-        <template v-if="results.some((r) => r.summary)">
-            <details
-                class="mt-6 rounded-lg border border-stone-200 px-4 py-3 text-sm text-stone-600 dark:border-stone-800 dark:text-stone-300"
-            >
-                <summary class="cursor-pointer font-medium">
-                    Returned solutions and evaluation counts
-                </summary>
-                <template v-for="r in results" :key="r.key">
-                    <template v-if="r.summary">
-                        <p class="mt-3">
-                            <strong>{{ r.label }}</strong>
-                            <template v-if="r.seed !== undefined"
-                                >seed {{ r.seed }};</template
-                            >
-                            {{ r.summary.status }}. Independent accuracy check
-                            {{ r.summary.verified ? "passed" : "failed" }}.
-                            Returned ({{
-                                r.summary.point
-                                    .slice(0, 6)
-                                    .map(
-                                        (x) => x?.toPrecision(6) ?? "nonfinite",
-                                    )
-                                    .join(", ")
-                            }}{{ r.n > 6 ? ", …" : "" }}), objective
-                            {{
-                                r.summary.cost?.toExponential(3) ?? "nonfinite"
-                            }}.
-                            <template v-if="solver === 'lm'">
-                                {{ r.summary.residualCalls }} residual and
-                                {{ r.summary.jacobianCalls }} Jacobian calls. </template
-                            ><template v-else-if="solver === 'lbfgsb'">
-                                {{ r.summary.iterations }} iterations;
-                                {{ r.summary.objectiveCalls }} objective and
-                                {{ r.summary.gradientCalls }} gradient calls
-                                (fused); bound violation
-                                {{
-                                    r.summary.violation?.toExponential(3) ??
-                                    "nonfinite"
-                                }}; projected-gradient norm
-                                {{
-                                    r.summary.projectedGradient?.toExponential(
-                                        3,
-                                    ) ?? "nonfinite"
-                                }}. </template
-                            ><template
-                                v-else-if="
-                                    solver === 'bfgs' ||
-                                    solver === 'nonlinear_cg'
-                                "
-                            >
-                                {{ r.summary.iterations }} iterations;
-                                {{ r.summary.objectiveCalls }} objective and
-                                {{ r.summary.gradientCalls }} gradient calls. </template
-                            ><template v-else-if="solver === 'cmaes'">
-                                {{ r.summary.iterations }} sampled generations;
-                                {{ r.summary.objectiveCalls }} objective calls. </template
-                            ><template v-else>
-                                Violation
-                                {{
-                                    r.summary.violation?.toExponential(3) ??
-                                    "nonfinite"
-                                }};
-                                <template v-if="solver === 'slsqp'">
-                                    {{ r.summary.gradientCalls }} gradient
-                                    calls;
-                                </template>
-                                {{ r.summary.objectiveCalls }} objective and
-                                {{ r.summary.constraintCalls }} constraint calls
-                                ({{
-                                    r.library === "basin"
-                                        ? solver === "cobyla"
-                                            ? "vector callbacks, including bounds"
-                                            : "vector callbacks"
-                                        : "scalar nonlinear callbacks; native bounds excluded"
-                                }}).
-                            </template>
-                        </p>
-                    </template>
-                </template>
-            </details>
-        </template>
     </div>
 </template>
 

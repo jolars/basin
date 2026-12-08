@@ -44,6 +44,7 @@ impl Measurement {
 #[derive(Serialize)]
 struct Comparison {
     name: &'static str,
+    reference_rss: f64,
     results: [Measurement; 2],
 }
 
@@ -62,10 +63,10 @@ fn batch_size(solve: &mut impl FnMut()) -> usize {
 
 fn measure(case: &Case) -> [Timing; 2] {
     let mut basin = || {
-        let _ = black_box(BasinFit::solve(black_box(case)));
+        let _ = black_box(BasinFit::solve(black_box(case), None));
     };
     let mut rmpfit = || {
-        let _ = black_box(MpFit::<false>::solve(black_box(case)));
+        let _ = black_box(MpFit::<false>::solve(black_box(case), None));
     };
     for _ in 0..5 {
         basin();
@@ -187,6 +188,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
                 stop,
                 calls,
                 quality,
+                ..
             } = &result.run;
             let rss = quality.as_ref().map_or_else(
                 || "unavailable".into(),
@@ -204,6 +206,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         }
         comparisons.push(Comparison {
             name: case.name,
+            reference_rss: case.rss,
             results,
         });
     }

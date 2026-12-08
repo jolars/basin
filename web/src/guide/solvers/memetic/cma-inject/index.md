@@ -4,9 +4,9 @@
 
 # CMA-ES with local search
 
-`CmaInject` combines CMA-ES with local refinement of the best
-population members. The outer search explores the landscape, while a
-configurable inner solver polishes selected points after each generation.
+CMA injection runs a local solver on promising members of a CMA-ES
+population. The refined points can influence the next update of the search
+distribution.
 
 [API reference](https://docs.rs/basin/latest/basin/solver/cma_inject/struct.CmaInject.html)
 
@@ -20,42 +20,30 @@ configurable inner solver polishes selected points after each generation.
 
 ## When to use it
 
-Use this hybrid when local refinement improves useful basins cheaply
-enough to justify fewer global samples at the same evaluation budget.
-Compare the unmodified outer solver before increasing local work: repeated
-polishing of one basin can reduce exploration on a multimodal objective.
-For searches that retain each basin's learned local model, compare
-[local-search chains](../ma-ls-ch/).
-
-The inner solver determines derivative requirements. Nelder–Mead uses cost
-values alone, Levenberg–Marquardt needs residuals and a Jacobian, and
-L-BFGS-B uses gradients and a box declaration. Custom inners implement
-`MemeticInner`, extending `WarmStart` with a scale-aware seed.
+Use this combination when a local solver can improve an approximate
+solution more cheaply than further Gaussian samples. For problems with
+box constraints, use [bounded CMA injection](../bounded-cma-inject/).
 
 ## How it works
 
-A complete CMA generation runs before the best `k` ranked candidates are
-locally refined. Each inner run starts fresh at its selected candidate,
-with the current CMA step size as a scale hint. Nelder–Mead uses this hint
-for its initial simplex.
+After a [CMA-ES](../../global-and-stochastic/cma-es/) generation, Basin
+starts fresh local solves from the best $k$ members. Let $z$ be a local
+solution and $m,\sigma,C$ the updated mean, scale, and covariance shape.
+Basin forms the standardized displacement $y=(z-m)/\sigma$ and shortens
+it if necessary,
 
-The refined displacement from the post-update mean is divided by sigma,
-then clipped in Mahalanobis distance using CMA's covariance. The default
-threshold is `sqrt(n) + 2*n/(n+2)`; `with_c_y` overrides it. The clipped point
-is reconstructed and reevaluated, then enters the population for the next
-ordinary CMA update. This follows
-[Hansen's injection mechanism (2011)](#ref-hansen-2011). Clipping can move
-the point away from the local solver's returned solution.
+$$
+y' = \frac{y}{\max(1,\|C^{-1/2}y\|_2/c_y)}.
+$$
 
-Injection replaces selected members without DE's strict-improvement test.
-Use `selected_record()` when reporting the historical selected point and cost.
+It reevaluates $m+\sigma y'$ and puts it into the population. Bounding
+the displacement in the current covariance geometry keeps a faraway
+local solution from pulling the distribution too abruptly.
+[Hansen (2011)](#ref-hansen-2011)
 
 ## Example
 
-The sphere has its minimum at the origin, with cost zero. This example
-uses a fixed seed and checks the historical best against that analytic
-reference. A successful result on this objective does not certify global
-optimality on a general problem.
+Use Nelder–Mead to refine members of a seeded CMA-ES search on a sphere.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/cma_inject.rs
 
@@ -63,54 +51,15 @@ optimality on a general problem.
 
 ## Practical considerations
 
-### Budget both searches
-
-`with_k` defaults to `1`, and `with_inner_max_iter` defaults to `50` per
-local solve. Increasing either can spend most of the evaluation budget on
-polishing. Outer `max_iter` counts generations, not local iterations.
-Executor budgets are checked between outer steps, so a generation and its
-local work can exceed the remaining allowance.
-
-All inner evaluations use the outer problem's counters. `cost_evals()`
-counts cost requests alone; gradients, residuals, Jacobians, and Hessian
-work keep their own categories. Use
-`max_evaluations(EvaluationKind::TotalWork, n)` to budget their sum.
-Enable `with_inner_diagnostics(true)` and retain the solver to inspect
-`inner_diagnostics()` when local stopping reasons matter.
-
-### Choose a compatible inner solver
-
-The unconstrained outer provides no projection. An unconstrained local
-solver can explore freely, and problem constraint declarations do not turn
-this composition into a constrained method. Use
-[bounded CMA injection](../bounded-cma-inject/) for a shared box.
-
-### Keep the outer distribution useful
-
-Configure the initial sigma, population size, and coordinate scales on the
-CMA solver before wrapping it. A local solution far from the current
-search distribution can be shortened substantially by injection clipping.
-Raising `with_c_y` admits longer injected steps but also changes how strongly
-external solutions can affect the learned distribution. The outer
-`with_absolute_distribution_size_tolerance` remains available on the wrapper.
-
+The default is one refinement per generation. `with_k` sets how many
+members to refine and `with_inner_max_iter` limits the work on each.
+Increasing either spends more of the evaluation budget on the basins
+already found.
 
 ## Implementation
 
-`PopulationProgress` publishes population points, objective costs, and the
-historical incumbent. The wrapper owns the outer solver and inner executor;
-it does not store a persistent chain for each member. Each refinement
-initializes its own local run.
-
-Exact solver-and-state checkpoints retain the outer search, inner solver,
-progress, RNG, and all evaluation categories. Fresh runs initialize the
-outer search again. With `serde`, serialization requires serializable
-constituent solvers and parameters; application hooks require an owned
-checkpoint.
-
-Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
-`ndarray::Array1<F>`, and `faer::Col<F>`, with `F = f32` or `f64`, when
-the chosen inner supports them. Custom inners can narrow coverage.
-CMA injection also needs CMA-ES's dense matrix capabilities.
+Basin passes the current CMA scale to the inner solver as a starting
+hint. Nelder–Mead uses it to size its initial simplex. Read
+`selected_record()` for the best point across both searches.
 
 <References :entries='["hansen-2011"]' />

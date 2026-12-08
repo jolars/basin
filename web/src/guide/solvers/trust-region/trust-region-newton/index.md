@@ -5,63 +5,61 @@
 
 # Trust-region Newton
 
-`TrustRegion` limits each quadratic-model step to a ball and adjusts the
-radius according to how well the model predicts objective reduction. It can
-use a full Hessian, Hessian-vector products, or a Gauss–Newton model for
-least squares.
+A trust-region step uses the gradient and curvature to predict how much the
+objective will decrease. When the prediction is poor, the solver shrinks the
+region and tries a smaller step.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/trust_region/struct.TrustRegion.html)
 
-  | Property    | Requirement                                                    |
-  | ----------- | -------------------------------------------------------------- |
-  | Objective   | A smooth scalar function or a nonlinear least-squares fit      |
-  | Evaluations | `CostFunction`, `Gradient`, and `Hessian` or `HessianProduct` for Newton. `Residual` and `Jacobian` for Gauss–Newton. |
-  | Search      | Local, from one starting point                                 |
-  | Constraints | Unconstrained; the trust-region ball is an internal step limit |
-  | Parameters  | All four dense backends, with `f32` or `f64`                   |
+| Property | Requirement |
+| --- | --- |
+| Objective | A smooth scalar function or a nonlinear least-squares fit |
+| Evaluations | `CostFunction`, `Gradient`, and `Hessian` or `HessianProduct` for Newton. `Residual` and `Jacobian` for Gauss–Newton. |
+| Search | Local, from one starting point |
+| Constraints | Unconstrained |
+| Parameters | All four dense backends, with `f32` or `f64` |
 
 ## When to use it
 
-Consider this solver when you can supply useful second-order information. The
-matrix-free mode is useful when forming and storing a Hessian is too expensive.
-If you only have a gradient, compare [L-BFGS](../../quasi-newton/l-bfgs/).
-For a fit expressed as residuals, [least-squares dogleg](#least-squares-dogleg)
-limits the Gauss–Newton step using the trust radius.
-
-[Nocedal and Wright (2006)](#ref-nocedal-wright-2006), Chapter 4 and Algorithm
-4.1, describe the trust-region framework. Its convergence results require
-assumptions on the objective and model quality. A finite run does not certify a
-global minimum, and a small gradient alone need not exclude a saddle.
+Use trust-region Newton when you can compute a Hessian or apply it to a
+vector. The second option is useful when forming the matrix would be
+expensive. For residual problems, the same driver can use a
+[Gauss–Newton model](#least-squares-dogleg).
 
 ## How it works
 
-Each iteration approximately minimizes `gᵀp + 0.5 pᵀBp` subject to `‖p‖ ≤ Δ`,
-where `B` is the curvature of the model.
-The ratio of actual to predicted reduction determines whether to accept the
-trial and shrink or grow `Δ`. Rejected trials solve the model again at a smaller
-radius.
+At $x_k$ with gradient $g_k$ and curvature matrix $B_k$, the solver
+approximately minimizes
 
-The default Steihaug strategy uses truncated conjugate gradient. It clips a
-step that would leave the trust region. When it detects non-positive curvature,
-it chooses the boundary point with the lower model value along the search line.
-Other strategies trade subproblem cost against model accuracy:
+$$
+m_k(p)=g_k^\top p+\tfrac12 p^\top B_kp,\qquad
+\|p\|_2\le\Delta_k.
+$$
 
-  | Strategy       | Model operations                | Behavior                                                                   |
-  | -------------- | ------------------------------- | -------------------------------------------------------------------------- |
-  | `Steihaug`     | Hessian-vector products         | Truncated CG; supports matrix-free mode                                    |
-  | `CauchyPoint`  | Hessian-vector products         | Minimizes along the negative gradient; supports matrix-free mode           |
-  | `Dogleg`       | Matrix products and Cholesky    | Combines Cauchy and Newton steps; falls back to Cauchy for a non-SPD model |
-  | `MoreSorensen` | Eigendecomposition and Cholesky | Near-exact secular solve with explicit hard-case handling                  |
+It compares the decrease in $f$ with the one predicted by the model,
 
-[Moré and Sorensen (1983)](#ref-more-sorensen-1983) describe the near-exact
-subproblem method. Even a globally solved quadratic subproblem does not make the
-outer nonlinear search global.
+$$
+\rho_k=\frac{f(x_k)-f(x_k+p)}{-m_k(p)}.
+$$
+
+A poor ratio shrinks the radius. A good ratio can expand it when the step
+reaches the boundary. Rejected trials reuse the model with a smaller radius.
+See [Nocedal and Wright (2006), Chapter 4](#ref-nocedal-wright-2006).
+
+| Strategy | Subproblem step |
+| --- | --- |
+| `Steihaug` | Truncated conjugate gradient. Stops at the boundary or follows a direction of nonpositive curvature to it. |
+| `CauchyPoint` | Minimizes the model along the negative gradient within the radius. |
+| `Dogleg` | Follows a piecewise linear path through the Cauchy and Newton steps. Uses the Cauchy step if Cholesky fails. |
+| `MoreSorensen` | Uses an eigendecomposition and a secular solve, including the hard case where the gradient is orthogonal to the eigenspace of the smallest eigenvalue. |
+
+See [Moré and Sorensen (1983)](#ref-more-sorensen-1983) for the last strategy.
 
 ## Example
 
-This quadratic supplies Hessian-vector products directly. The example uses
-matrix-free Steihaug with a gradient tolerance and an iteration budget.
+This quadratic implements Hessian-vector products. `TrustRegion::matrix_free()`
+uses them directly in Steihaug's method.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/trust_region_newton.rs
 
@@ -69,185 +67,52 @@ matrix-free Steihaug with a gradient tolerance and an iteration budget.
 
 ## Practical considerations
 
-### Match the strategy to the derivative interface
-
-`TrustRegion::new()` uses a full `Hessian` and Steihaug.
-`TrustRegion::with_subproblem(Dogleg)` selects another matrix strategy.
-`TrustRegion::matrix_free()` requires `HessianProduct` instead;
-`matrix_free_with(CauchyPoint)` is also available. Dogleg and Moré–Sorensen
-require a matrix and cannot run in matrix-free mode.
-
-`FiniteDiff` can synthesize Hessian-vector products on every backend. With
-ndarray, exact-Hessian mode needs a supplied `Array2` Hessian because the
-adapter cannot construct one. Numerical derivatives add evaluations and
-approximation error; set budgets and tolerances accordingly.
+`TrustRegion::new()` uses Steihaug with a full Hessian. Use
+`with_subproblem` to choose another full-matrix strategy. The matrix-free
+constructors accept Steihaug and the Cauchy point, since both need only
+products with $B_k$. Scale parameters so that a Euclidean radius gives
+meaningful steps on all coordinates.
 
 ### Least-squares dogleg
 
-`TrustRegion::least_squares_with(Dogleg)` takes a problem implementing
-`Residual` and `Jacobian`. It uses the model `0.5 ‖r + Jp‖²` and measures
-actual reduction using the residuals at the trial point. Rejected steps reuse
-the current model. With `RobustLeastSquares`, the solver uses the safeguarded
-model and measures reduction in the robust objective.
-
-Dogleg forms the full Gauss–Newton step by Cholesky on `JᵀJ`. If factorization
-fails, for example when the Jacobian is rank deficient, it uses a Cauchy step.
-The mode publishes `FirstOrderState` and supports Vec, nalgebra, ndarray, and
-faer with both `f32` and `f64`.
+`TrustRegion::least_squares_with(Dogleg)` takes a residual problem. The
+model is $\tfrac12\|r+Jp\|_2^2$, with curvature $J^\top J$. Dogleg takes a
+Cauchy step if a rank-deficient Jacobian causes Cholesky to fail.
 [Constructor example](https://docs.rs/basin/latest/basin/solver/trust_region/struct.TrustRegion.html#method.least_squares_with)
-
-### Configure resolution and stopping separately
-
-`with_radius` and `with_max_radius` control the model's step scale; `with_eta`
-controls acceptance. Scale parameters so one Euclidean radius is meaningful.
-These settings are algorithm controls, not accuracy tolerances.
-
-By default, the solver checks the gradient infinity norm at the starting point
-and before each subsequent subproblem. The threshold is `1e-8` in `f64` and
-`1e-6` in `f32`. In exact-Hessian mode, `MoreSorensen` examines the model
-first so it can find negative curvature even at a zero gradient.
-
-Use `with_absolute_gradient_infinity_tolerance` to set an early infinity-norm
-check, or use `with_absolute_gradient_l2_tolerance` or
-`with_relative_gradient_tolerance` for a Euclidean gradient check. Any of these
-checks can stop at a saddle before the solver examines the model. Pass `None`
-to disable the early gradient check. Steihaug's forcing parameters control
-how accurately it solves the subproblem.
-
-Observed step and cost-change checks are opt-in. If a finite model predicts no
-decrease, an exactly zero gradient reports convergence and a nonzero gradient
-reports `NumericalNoProgress`. Set iteration and evaluation budgets on the executor.
-
-### Budget Hessian-vector products
-
-Exact mode reuses the Hessian across radius retries at one point. Matrix-free
-mode repeats CG products when it retries with a smaller radius. Steihaug uses
-the CG residual to compute the predicted model reduction. Count and limit
-`EvaluationKind::HessianProduct` separately when those calls dominate the cost.
 
 ## Benchmarks
 
+These comparisons use exact Hessians for Rosenbrock and a Gauss–Newton
+model for a nonlinear regression problem.
+
 ### Steihaug against argmin
 
-Basin and argmin 0.11.0 solve the same Rosenbrock problem with analytic
-gradients and exact Hessians in `f64` using nalgebra 0.34.2. The
-two-variable run starts at `[-1.2, 1]`, and the 32-variable run starts at
-zero. Both executors use an objective target of $10^{-10}$ and a limit of
-1,000 outer iterations. The verifier recomputes the objective at the returned
-point and checks that every coordinate is within $10^{-4}$ of 1.
-
-Both start with radius 1, cap it at 100, accept a reduction ratio above
-0.125, and cap conjugate gradient at the problem dimension. Basin retries
-rejected steps within an outer iteration and forms the Hessian when the next
-step needs it. Argmin starts a new outer iteration after each trial and
-evaluates the Hessian at every accepted point, including the final one. The
-runs use the common objective stop with Basin's early gradient stop disabled.
-[Argmin's trust-region driver](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/trustregion_method.rs.html)
-
-Argmin uses a fixed relative inner residual tolerance of $10^{-9}$. Basin's
-default is $\min(0.5, \sqrt{\lVert g\rVert_2})$, where $g$ is the gradient at
-the start of the subproblem. The fixed-CG run passes
-`Steihaug::new().with_forcing_parameters(1e-9, 0.0)` to
-`TrustRegion::with_subproblem` to match argmin's relative tolerance.
-[Argmin's Steihaug source](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/steihaug.rs.html)
-
-On 2D Rosenbrock, median solve times were 3.75 µs for Basin with its
-default tolerance, 3.49 µs for Basin with the fixed tolerance, and 14.44 µs
-for argmin. In 32 dimensions, the medians were 209.30 µs, 271.60 µs, and
-455.84 µs, respectively. Matching the inner tolerance brought Basin's
-objective call count from 158 to 103 on the 32-variable problem, compared
-with 104 for argmin.
-
-All runs reach the objective target and pass the parameter check. A tighter
-inner solve can spend more Hessian-vector products per model while reducing
-the number of objectives, gradients, and Hessians the solver evaluates.
-
-Each Basin configuration runs in a separate comparison against argmin, using
-25 paired batches of 128 fresh solves per solver in alternating order after
-warm-up. The argmin medians come from the comparison with Basin's default.
-Timing includes executor setup, callbacks, and teardown. Verification runs
-separately. The benchmark uses Rust 1.89.0 and the workspace release profile on
-one logical CPU of an AMD Ryzen 7 8700G.
-
-From the repository root in the development shell, choose an available CPU in
-place of `7` for the timed run.
-
-```sh
-cargo build --locked --release -p competitor-bench --bin verify_steihaug
-target/release/verify_steihaug --verify-only
-taskset -c 7 target/release/verify_steihaug
-taskset -c 7 target/release/verify_steihaug --matched-cg
-```
+Basin and argmin use truncated conjugate gradient on two- and
+32-variable Rosenbrock problems, with analytic gradients and Hessians.
 
 ### Dogleg against argmin
 
-Basin and argmin 0.11.0 solve Rosenbrock with analytic gradients and exact
-Hessians in `f64` using nalgebra 0.34.2. The two-variable run starts at
-`[-1.2, 1]`, and the 32-variable run starts at zero. Both start with radius 1,
-cap it at 100, and accept a reduction ratio above 0.125. The executors use
-an objective target of $10^{-10}$ and a limit of 1,000 outer iterations.
-Basin's early gradient stop is disabled.
-
-Basin solves the Newton system by Cholesky and falls back to a Cauchy step if
-factorization fails. Argmin computes the Newton step with an explicit Hessian
-inverse. Basin retries rejected trials within an outer iteration and forms the
-Hessian when the next step needs it. Argmin starts a new outer iteration after
-each trial and evaluates the Hessian at every accepted point.
-[Argmin's dogleg source](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/dogleg.rs.html)
-and [trust-region driver](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/trustregion_method.rs.html)
-
-On 2D Rosenbrock, Basin took a median of 2.97 µs and argmin took 10.80 µs.
-Both used 25 objective calls. In 32 dimensions, Basin took 222.19 µs and used
-78 calls, while argmin took 1.24 ms and used 82 calls.
-
-All four runs reach the target and return parameters within $10^{-4}$ of 1
-in every coordinate. The verifier checks the objective at each returned point
-outside the timed runs. Timing includes executor setup, callbacks, and teardown.
-After warm-up, the benchmark runs 25 paired batches of 128 fresh solves per
-solver in alternating order. It uses Rust 1.89.0 and the workspace release
-profile on one logical CPU of an AMD Ryzen 7 8700G.
-
-From the repository root in the development shell, choose an available CPU in
-place of `7` for the timed run.
-
-```sh
-cargo build --locked --release -p competitor-bench --bin verify_dogleg_argmin
-target/release/verify_dogleg_argmin --verify-only
-taskset -c 7 target/release/verify_dogleg_argmin
-```
+The two implementations use Newton dogleg on the same pair of
+Rosenbrock problems.
 
 ### Powell dogleg
 
-The Powell dogleg comparison uses the first published start for BoxBOD, one of
-the 27 NIST Statistical Reference Datasets for nonlinear regression. All three
-configurations use the same residuals and analytic Jacobian, with `f64` and
-nalgebra 0.34.
-
-Basin's dogleg uses the Gauss–Newton least-squares model, with Cholesky on
-$J^\top J$ and a Cauchy step if the solve fails. The
-[`dogleg` 0.1.1 crate](https://docs.rs/dogleg/0.1.1/dogleg/) uses an SVD of
-the Jacobian. The unscaled configuration shares Basin's Euclidean trust region
-and initial radius of 1. The default configuration uses the crate's own
-scaling and initial radius. Each implementation applies its own acceptance
-and stopping rules.
+Basin and the dogleg crate fit the NIST BoxBOD model from its first
+published starting point. The model describes a response approaching
+an asymptote, $a(1-e^{-bt})$.
 
 <DoglegFigure />
 
-[Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
+See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#steihaug-and-dogleg)
+for the Rosenbrock comparisons and its
+[Powell dogleg section](https://github.com/jolars/basin/blob/main/web/README.md#powell-dogleg)
+for the BoxBOD fit.
 
 ## Implementation
 
-The solver publishes matching parameters, cost, and gradient through
-`FirstOrderState`. It owns the trust radius and rejection history. Fresh
-initialization restores the configured radius and reevaluates the start; exact
-solver-and-state checkpoints retain the current history. Use
-`Executor::run_with_solver` and `radius()` to inspect the retained radius.
-
-Supported parameter types are `Vec<F>`, `nalgebra::DVector<F>`,
-`ndarray::Array1<F>`, and `faer::Col<F>`, with `F = f32` or `f64`. All four
-dense backends provide the operations for every shipped matrix strategy.
-Matrix-free mode binds no matrix type. Pure-Rust configurations work on WASM
-without a BLAS/LAPACK provider; optional LAPACK acceleration has separate
-platform requirements.
+In matrix-free mode, each retry can use more Hessian-vector products even
+though the current point stays the same. Those calls have their own
+`EvaluationKind::HessianProduct` counter. Use `run_with_solver` and
+`radius()` to inspect the final radius.
 
 <References :entries='["nocedal-wright-2006", "more-sorensen-1983"]' />

@@ -4,7 +4,7 @@ import { LIBRARY_COLORS } from "#lib/data/competitors.ts";
 import data from "#lib/data/gauss-newton-benchmarks.json";
 
 const charts = data.comparisons.map((comparison) => ({
-    ...comparison,
+    name: comparison.name,
     series: comparison.results.map((result) => {
         const argmin = result.library === "argmin";
         return {
@@ -47,18 +47,6 @@ const charts = data.comparisons.map((comparison) => ({
             sum of squares (RSS) at one iterate with the reference RSS. The
             plotted gap divides that difference by the larger of 1 and the
             reference RSS.
-            <p
-                v-for="result in chart.results"
-                :key="result.library"
-                class="mt-2"
-            >
-                <strong>{{ result.library }}</strong>
-                used {{ result.residual_calls }} residual and
-                {{ result.jacobian_calls }} Jacobian evaluations.
-                <template v-if="!result.meets_target">
-                    The run missed the target ({{ result.stop }}).
-                </template>
-            </p>
         </figcaption>
     </figure>
 </template>

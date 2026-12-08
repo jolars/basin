@@ -35,7 +35,7 @@ fn main() {
         lower: 3.0,
         upper: 5.0,
     };
-    let solver = GoldenSection::new().with_absolute_position_tolerance(1e-10);
+    let solver = GoldenSection::new();
     let result = Executor::new(problem, solver, PointState::new(4.0))
         .max_iter(100)
         .run()

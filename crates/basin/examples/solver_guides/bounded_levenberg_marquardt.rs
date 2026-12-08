@@ -25,8 +25,7 @@ impl Jacobian for Fit {
 }
 
 fn main() {
-    let solver = BoundedLevenbergMarquardt::new()
-        .with_absolute_scaled_gradient_tolerance(1e-8);
+    let solver = BoundedLevenbergMarquardt::new();
     let constraints = ConstraintSet::new().with_bounds(BoxBounds::new(
         Some(vec![0.0, 0.0]),
         Some(vec![2.0, 4.0]),

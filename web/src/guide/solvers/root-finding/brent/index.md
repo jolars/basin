@@ -4,114 +4,69 @@
 
 # Brent root finding
 
-Brent's method solves a scalar equation `f(x) = 0` by combining interpolation
-with bisection. It uses only function values and retains a bracket throughout
-the search.
+Brent's root finder combines interpolation with bisection to locate a
+zero inside a sign-changing bracket.
 
 [API
 reference](https://docs.rs/basin/latest/basin/root/brent/struct.BrentRoot.html)
 
-  | Property    | Requirement                                               |
-  | ----------- | --------------------------------------------------------- |
-  | Equation    | A continuous, deterministic scalar function                |
-  | Evaluations | A fallible function-value callback                        |
-  | Search      | One root inside a supplied bracket                        |
-  | Interval    | Finite, strictly ordered endpoints with a sign change      |
-  | Parameters  | Scalar `f32` or `f64`, without optional features            |
+| Property | Requirement |
+| --- | --- |
+| Equation | A continuous, deterministic scalar function |
+| Evaluations | A fallible function-value callback |
+| Search | One root inside a supplied bracket |
+| Interval | Finite, strictly ordered endpoints with a sign change |
+| Parameters | Scalar `f32` or `f64`, without optional features |
 
 ## When to use it
 
-Consider Brent as a general starting point when you can bracket a scalar root
-and do not have derivatives. Interpolation can make it substantially faster
-than [bisection](../bisection/), while fallback steps preserve progress when
-the interpolation model is poor. Compare [TOMS 748](../toms748/) when function
-evaluations are expensive and the function is smooth.
-
-If reliable derivatives are cheap, compare [Newton](../newton/) or
-[Halley](../halley/). All of these Basin methods require a sign-changing
-interval, or an exact endpoint root. An even-multiplicity root generally has
-no sign change, and an interval with several roots does not select a
-particular one.
+Use Brent when you have a continuous scalar function and want it to work
+from values alone. For minimizing a scalar function, see
+[Brent minimization](../../scalar-minimization/brent/).
 
 ## How it works
 
-[Brent (1971)](#ref-brent-1971) combines secant and inverse quadratic
-interpolation with interval halving. Basin keeps a sign-changing pair and
-recent evaluated points. Two distinct function values support a secant
-proposal; additional history permits inverse quadratic interpolation.
+Given two points $a,b$ with different function values, the secant proposal is
 
-The solver accepts interpolation only when its size and recent progress pass
-the safeguards. Otherwise, it bisects the current bracket. Each trial
-evaluates the function once and updates the interval. This combines fast
-local interpolation with the reliability of bracket reduction, provided the
-function satisfies the continuity contract.
+$$
+x_\mathrm{sec}=b-f(b)\frac{b-a}{f(b)-f(a)}.
+$$
+
+With three distinct values, Brent can interpolate a quadratic $q$ through
+the pairs $(f(x_i),x_i)$ and try $q(0)$. This interpolates the inverse
+relation, so evaluating the polynomial at zero estimates the root directly.
+The solver bisects when the proposed step is unsafe or too large relative
+to recent progress. After each trial, it keeps a bracket with opposite signs.
+[Brent (1971)](#ref-brent-1971)
 
 ## Example
 
-This example first discovers a bracket for the positive zero of `x² - 2`.
-The initial interval `[0, 1]` does not bracket the root, so `RootBracketer`
-expands it while respecting the lower domain limit. Always check the bracket
-search result before starting the solve.
+Start with $[0,1]$ for $f(x)=x^2-2$. `RootBracketer` expands the interval
+within the supplied domain until it finds a sign change. Then
+`BrentRoot::new` takes the resulting endpoints.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/root_brent.rs
 
 [View `root_brent.rs` on GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/root_brent.rs)
 
-If you already know a bracket, pass its endpoints directly to `BrentRoot::new`.
-The interval belongs to the root finder; it needs no `BoxBounds` declaration,
-optimization state, or `Executor`.
-
 ## Practical considerations
 
-### Check continuity and domain limits
-
-The endpoints must be finite and strictly ordered, their difference must be
-finite, and their values must have opposite signs unless an endpoint is
-exactly a root. All evaluated function values must be finite. A sign change
-across a pole or jump can shrink the bracket without locating a zero.
-
-An automatic bracket search can skip roots of a nonmonotonic function.
-Use domain knowledge to choose seeds and optional search limits. Failure to
-find a bracket does not prove there is no root.
-
-### Set position accuracy and an iteration limit
-
-`with_absolute_position_tolerance` defaults to `1e-12`, and
-`with_relative_position_tolerance` defaults to `4ε` for the scalar type.
-Convergence requires an exact zero or a bracket width at most
-`absolute + relative * abs(root)`. These settings bound position error under
-the function contract; inspect `value()` separately if residual size matters.
-
-The absolute tolerance must be finite and positive, and the relative tolerance
-must be finite and at least `4ε`. Invalid tolerance settings panic. For `f32`,
-choose accuracy consistent with its larger machine epsilon.
-
-The default limit is 100 evaluated trial steps. `with_max_iter(0)` still
-checks the endpoint values, stopping early on an exact lower-endpoint root.
-Reaching the limit returns a clean `RootResult` with reason `MaxIter`.
-Check `converged()` or `reason()` before treating the estimate as a solution.
-
-### Handle typed errors
-
-Brent returns the shared `RootError<E, F>`, where `E` is the callback's error
-type.
-Its variants distinguish an invalid interval, a missing sign change, a
-non-finite function value, and an application error preserved in `Evaluation`.
+Keep the interval inside a continuous part of the function's domain.
+For a function with several roots, choose endpoints around the region
+where you want to find one.
 
 ## Benchmarks
 
-See [Brent root finding against argmin](../../../benchmarks/scalar/#results)
-for evaluation counts, accuracy, and solve times on two equations.
+Basin and argmin use Brent's method to find the positive root of
+$x^2-2$ on $[0,2]$ and the root of $\cos(x)-x$ on $[0,1]$.
+
+See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#scalar-methods)
+for details on the comparison.
 
 ## Implementation
 
-`RootResult` retains the root estimate, its signed function value, the final
-ordered bracket, the termination reason, and work counts. Each `solve` starts
-fresh. Bracket discovery and solving reevaluate their own endpoints, so add
-both stages' `function_evals()` when measuring the complete search.
-
-For Brent, `callback_evals()` equals `function_evals()`, including endpoint
-evaluations; derivative counts are zero. Scalar `f32` and `f64` require no
-linear-algebra backend or optional feature and work on WASM.
+The root finder evaluates both endpoints of the bracket unless the first
+is already a root. If you also use `RootBracketer`, include its separate
+evaluation count when measuring the whole search.
 
 <References :entries='["brent-1971"]' />
