@@ -225,19 +225,18 @@ numerical work against analytic cases and reference implementations.
   200-variable Gauss–Newton and Levenberg–Marquardt fits by about 7× with the
   same iteration and evaluation counts. Tests cover strided and singular
   matrices in both precisions across all supported ndarray versions.
-- [ ] **Benchmark ndarray matrix-vector products and BFGS rank-one updates.** On
-  100-variable Rosenbrock, the ndarray BFGS profile attributed 34% of
-  sampled cycles to matrix-vector products and 62% to rank-one updates.
-  Compare native products and allocation-free updates separately and verify
-  convergence and evaluation counts.
+- [x] **Speed up ndarray matrix-vector products and BFGS rank-one updates.**
+  On 100-variable Rosenbrock, the allocation-free update cut solve time
+  from about 9.3 to 5.0 ms with identical evaluation counts. Adding native
+  matrix-vector products brought it to about 2.9 ms at the same accuracy
+  target, with three more objective and gradient evaluations each.
 - [ ] **Benchmark the opt-in BLAS and LAPACK builds.** With `ndarray-blas`,
-  Basin's current Gram and matrix-vector adapters still use scalar loops.
-  Compare native dispatch in both pure-Rust and BLAS-enabled builds and
-  check when ndarray selects BLAS. With `nalgebra-lapack`, compare complete
-  solves that use LAPACK Cholesky, eigendecomposition, or TRF SVD to see how
-  much time remains in Basin's vector and constraint kernels. Use matched
-  workloads, accuracy targets, and thread settings from the [benchmark
-  protocol](crates/basin/benches/benchmarking.md#solver-and-levenbergmarquardt-backends).
+  check when the native Gram and matrix-vector paths select BLAS. Compare
+  kernel and solver timings against pure-Rust builds. With `nalgebra-lapack`,
+  compare complete solves that use LAPACK Cholesky, eigendecomposition, or TRF
+  SVD to see how much time remains in Basin's vector and constraint kernels.
+  Match workloads, accuracy targets, and thread settings using the
+  [benchmark protocol](crates/basin/benches/benchmarking.md#solver-and-levenbergmarquardt-backends).
 - [ ] **Reuse the initial line-search slope in unbounded L-BFGS.** The curvature
   check and Moré–Thuente currently compute the same directional derivative
   separately. Measure a shared backend dot product at the same accuracy

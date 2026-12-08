@@ -188,15 +188,9 @@ impl<F: Scalar> VectorLen for Array1<F> {
     }
 }
 
-// Matrix-vector ops (the only `linalg`-tier traits ndarray implements). They
-// lift the backend gate on the linear-constraint solvers; the factorization
-// ops stay nalgebra/faer-only, since `ndarray-linalg` needs system BLAS/LAPACK
-// (breaks the wasm-default tenet).
-//
-// These iterate rows and columns explicitly rather than calling ndarray's inherent
-// `.dot()`: with basin's own [`Dot`] trait in scope, the bare `dot` method name
-// makes inference explore ndarray's recursive `Dot`/`Not` bounds and overflow.
-// `assert_eq!` on the lengths matches the panic-on-shape-mismatch contract.
+// Small products benefit from the direct loops. Larger products use ndarray's
+// unrolled reductions or BLAS when enabled and the layout allows it.
+const NATIVE_MATVEC_MIN_ENTRIES: usize = 128;
 
 impl<F: Scalar> MatVec<Array1<F>> for Array2<F> {
     fn matvec(&self, x: &Array1<F>) -> Array1<F> {
@@ -207,6 +201,9 @@ impl<F: Scalar> MatVec<Array1<F>> for Array2<F> {
             x.len(),
             self.ncols()
         );
+        if self.len() >= NATIVE_MATVEC_MIN_ENTRIES {
+            return ndarray::linalg::Dot::dot(self, x);
+        }
         Array1::from_shape_fn(self.nrows(), |i| {
             self.row(i)
                 .iter()
@@ -226,6 +223,9 @@ impl<F: Scalar> MatTransposeVec<Array1<F>> for Array2<F> {
             x.len(),
             self.nrows()
         );
+        if self.len() >= NATIVE_MATVEC_MIN_ENTRIES {
+            return ndarray::linalg::Dot::dot(&self.t(), x);
+        }
         Array1::from_shape_fn(self.ncols(), |j| {
             self.column(j)
                 .iter()
@@ -243,10 +243,19 @@ impl<F: Scalar> MatTransposeVec<Array1<F>> for Array2<F> {
         );
         if out.len() != self.ncols() {
             *out = self.mat_transpose_vec(x);
-            return;
-        }
-        for (value, column) in out.iter_mut().zip(self.columns()) {
-            *value = column.iter().zip(x.iter()).map(|(a, xi)| *a * *xi).sum();
+        } else if self.len() >= NATIVE_MATVEC_MIN_ENTRIES {
+            ndarray::linalg::general_mat_vec_mul(
+                F::one(),
+                &self.t(),
+                x,
+                F::zero(),
+                out,
+            );
+        } else {
+            for (value, column) in out.iter_mut().zip(self.columns()) {
+                *value =
+                    column.iter().zip(x.iter()).map(|(a, xi)| *a * *xi).sum();
+            }
         }
     }
 }
@@ -299,9 +308,24 @@ impl<F: Scalar> GeneralRankOneUpdate<Array1<F>, F> for Array2<F> {
             self.ncols(),
             v.len()
         );
-        // self[i, j] ← self[i, j] + α · u[i] · v[j]. Explicit double-loop
-        // matches the `DenseMatrix` pattern; ndarray's `outer`/broadcasting
-        // forms would allocate.
+        let n = self.ncols();
+        if self.is_empty() {
+            return;
+        }
+        // Contiguous rows let this update vectorize without allocating an
+        // outer product or changing the order of the scalar operations.
+        if let (Some(matrix), Some(u), Some(v)) =
+            (self.as_slice_mut(), u.as_slice(), v.as_slice())
+        {
+            for (row, &ui) in matrix.chunks_exact_mut(n).zip(u) {
+                let au = alpha * ui;
+                for (entry, &vj) in row.iter_mut().zip(v) {
+                    *entry = *entry + au * vj;
+                }
+            }
+            return;
+        }
+
         for i in 0..self.nrows() {
             let au = alpha * u[i];
             let mut row = self.row_mut(i);
@@ -919,9 +943,77 @@ where
 mod tests {
     use super::ndarray::{array, s};
     use super::{
-        Array1, Array2, Dot, GramMatrix, LinearSolveError, LinearSolveSpd,
+        Array1, Array2, Dot, GeneralRankOneUpdate, GramMatrix,
+        LinearSolveError, LinearSolveSpd, MatTransposeVec, MatVec,
         NormInfinity, Scalar, ScaledAdd,
     };
+
+    fn check_matrix_vector_products<F: Scalar>() {
+        let strided = Array2::from_shape_fn((24, 30), |(i, j)| {
+            F::from_usize((i * 3 + j * 7) % 17).unwrap()
+        })
+        .slice_move(s![..;-2, ..;2]);
+        let contiguous = strided.as_standard_layout().into_owned();
+        for matrix in [
+            strided,
+            contiguous,
+            Array2::zeros((0, 15)),
+            Array2::zeros((12, 0)),
+        ] {
+            let (m, n) = matrix.dim();
+            let x =
+                Array1::from_shape_fn(2 * n, |i| F::from_usize(i % 5).unwrap())
+                    .slice_move(s![..;-2]);
+            let y =
+                Array1::from_shape_fn(2 * m, |i| F::from_usize(i % 7).unwrap())
+                    .slice_move(s![..;-2]);
+            let expected = Array1::from_shape_fn(m, |i| {
+                (0..n).map(|j| matrix[(i, j)] * x[j]).sum::<F>()
+            });
+            let expected_transpose = Array1::from_shape_fn(n, |j| {
+                (0..m).map(|i| matrix[(i, j)] * y[i]).sum::<F>()
+            });
+            assert_eq!(matrix.matvec(&x), expected);
+            assert_eq!(matrix.mat_transpose_vec(&y), expected_transpose);
+
+            let mut out =
+                Array1::from_elem(2 * n, F::nan()).slice_move(s![..;-2]);
+            let strides = out.strides()[0];
+            matrix.mat_transpose_vec_to(&y, &mut out);
+            assert_eq!(out, expected_transpose);
+            assert_eq!(out.strides()[0], strides);
+        }
+    }
+
+    #[test]
+    fn matrix_vector_products_support_strided_and_empty_inputs() {
+        check_matrix_vector_products::<f32>();
+        check_matrix_vector_products::<f64>();
+    }
+
+    fn check_rank_one_update<F: Scalar>() {
+        let strided = Array2::<F>::ones((8, 24)).slice_move(s![..; 2, ..;-2]);
+        let contiguous = strided.as_standard_layout().into_owned();
+        for mut matrix in [strided, contiguous, Array2::zeros((4, 0))] {
+            let u = Array1::from_shape_fn(matrix.nrows(), |i| {
+                F::from_usize(i).unwrap()
+            });
+            let v = Array1::from_shape_fn(matrix.ncols(), |j| {
+                F::from_usize(j + 1).unwrap()
+            });
+            let expected = Array2::from_shape_fn(matrix.dim(), |(i, j)| {
+                matrix[(i, j)] - u[i] * v[j]
+            });
+            matrix.general_rank_one_update(-F::one(), &u, &v);
+            assert_eq!(matrix, expected);
+        }
+    }
+
+    #[test]
+    fn rank_one_update_supports_contiguous_strided_and_empty_matrices() {
+        check_rank_one_update::<f32>();
+        check_rank_one_update::<f64>();
+    }
 
     fn check_gram<F: Scalar>() {
         for (rows, cols) in [(0, 8), (3, 0), (3, 2), (11, 8)] {
