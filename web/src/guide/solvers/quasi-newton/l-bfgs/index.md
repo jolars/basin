@@ -73,11 +73,11 @@ can offset a reduction in the number of steps.
 
 ## Benchmarks
 
-Basin, argmin, and NLopt minimize a 100-variable Rosenbrock function.
-Each term couples neighboring coordinates, and the objective has a narrow,
-curved valley leading to its minimum at $(1,\ldots,1)$. The three solvers
-start from the same alternating vector $(-1.2,1,-1.2,1,\ldots)$ and can
-each store ten curvature pairs.
+In these benchmarks, we compare Basin, argmin, and NLopt on the 100-variable
+chained Rosenbrock function. The function couples neighboring coordinates
+and has a narrow, curved valley leading to its minimum at $(1,\ldots,1)$.
+We start all three solvers at $(-1.2,1,-1.2,1,\ldots)$ and give each room
+to store ten curvature pairs.
 
 <CompetitorFigure solver="lbfgs" problem="rosenbrock" />
 
