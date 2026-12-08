@@ -88,7 +88,13 @@ where
                 || vector.norm_squared().is_infinite()
         );
 
-        for tolerance in [F::zero(), half * magnitude] {
+        let just_below = magnitude - magnitude * F::epsilon();
+        for (tolerance, expected) in [
+            (F::zero(), TerminationCode::MaxIter),
+            (half * magnitude, TerminationCode::MaxIter),
+            (just_below, TerminationCode::MaxIter),
+            (magnitude, TerminationCode::GradientTolerance),
+        ] {
             let solver = GradientDescent::new(F::one())
                 .with_absolute_gradient_l2_tolerance(tolerance);
             let result = Executor::from_start(
@@ -102,7 +108,10 @@ where
             .max_iter(2)
             .run()
             .unwrap();
-            assert_eq!(result.report.code(), TerminationCode::MaxIter);
+            assert_eq!(result.report.code(), expected);
+            if expected == TerminationCode::GradientTolerance {
+                assert_factored_gradient(&result.report.termination);
+            }
         }
         for tolerance in [F::zero(), half, F::one()] {
             let solver = GradientDescent::new(F::one())

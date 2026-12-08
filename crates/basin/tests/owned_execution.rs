@@ -355,6 +355,46 @@ fn owned_completion_matches_ordinary_results_and_callbacks() {
 }
 
 #[test]
+fn fresh_run_matches_stepper_at_budget_and_solver_stops() {
+    for (limit, expected_steps, expected_factories) in [(0, 0, 0), (2, 2, 1)] {
+        let make = |factories: Rc<Cell<u64>>| {
+            Executor::new(
+                Quadratic::default(),
+                OwnedSolver {
+                    partial_first_step: true,
+                    ..OwnedSolver::default()
+                },
+                OwnedState::new(),
+            )
+            .into_local()
+            .max_iter(limit)
+            .stop_when_factory(move || {
+                factories.set(factories.get() + 1);
+                |_: &OwnedState| None
+            })
+            .stop_when_solver(|_, solver| {
+                (solver.steps == 2)
+                    .then(|| basin::ApplicationStop::new("two_steps"))
+            })
+        };
+        let direct_factories = Rc::new(Cell::new(0));
+        let stepped_factories = Rc::new(Cell::new(0));
+        let direct = make(Rc::clone(&direct_factories)).run().unwrap();
+        let stepped = make(Rc::clone(&stepped_factories))
+            .into_stepper()
+            .unwrap()
+            .run_to_end()
+            .unwrap();
+        assert_eq!(direct.report, stepped.report);
+        assert_eq!(direct.state.best, stepped.state.best);
+        assert_eq!(direct.counts, counts(expected_steps));
+        assert_eq!(direct.counts, stepped.counts);
+        assert_eq!(direct_factories.get(), expected_factories);
+        assert_eq!(direct_factories.get(), stepped_factories.get());
+    }
+}
+
+#[test]
 fn stopped_stepper_extraction_does_not_repeat_final_callbacks() {
     for as_checkpoint in [false, true] {
         let log = Log::default();

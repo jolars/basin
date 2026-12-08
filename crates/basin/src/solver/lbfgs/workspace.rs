@@ -31,7 +31,8 @@ pub(super) struct History<V, F: Scalar = f64> {
     /// Lower triangle of `SᵀY` as row-major `m_capacity²` storage;
     /// only the leading `col × col` block (`col = ws.len()`) is live.
     pub(crate) sy: Vec<F>,
-    /// `SᵀS`, same row-major layout as `sy`.
+    /// `SᵀS`, same row-major layout as `sy`. Unbounded L-BFGS does
+    /// not need this matrix.
     pub(crate) ss: Vec<F>,
     /// Compact-form scaling. `1` until first accepted update,
     /// thereafter `(y · y) / (s · y)`.
@@ -155,17 +156,27 @@ impl<F: Scalar> LbfgsbWork<F> {
 impl<V, F: Scalar> History<V, F> {
     /// Allocate a model with room for `m_capacity` curvature pairs.
     pub(super) fn new(m_capacity: usize) -> Self {
-        assert!(m_capacity >= 1, "m_capacity must be ≥ 1");
+        let mut history = Self::new_unbounded(m_capacity);
         let mm = m_capacity * m_capacity;
+        history.ws = Vec::with_capacity(m_capacity);
+        history.wy = Vec::with_capacity(m_capacity);
+        history.ss = vec![F::zero(); mm];
+        history
+    }
+
+    /// Reserve the diagonal layout and defer allocations for curvature pairs.
+    pub(super) fn new_unbounded(m_capacity: usize) -> Self {
+        assert!(m_capacity >= 1, "m_capacity must be ≥ 1");
         Self {
             gradient_buffer: None,
             direction_buffer: None,
             alpha: Vec::new(),
             m_capacity,
-            ws: Vec::with_capacity(m_capacity),
-            wy: Vec::with_capacity(m_capacity),
-            sy: vec![F::zero(); mm],
-            ss: vec![F::zero(); mm],
+            ws: Vec::new(),
+            wy: Vec::new(),
+            // Retain the diagonal indices used by existing checkpoints.
+            sy: vec![F::zero(); m_capacity * m_capacity],
+            ss: Vec::new(),
             theta: F::one(),
             work: None,
         }
@@ -211,6 +222,10 @@ impl<V, F: Scalar> History<V, F> {
         }
 
         let m = self.m_capacity;
+        if !COMPACT && self.ws.is_empty() {
+            self.ws.reserve_exact(m);
+            self.wy.reserve_exact(m);
+        }
 
         // Drop oldest when at capacity.
         if self.ws.len() == m {
@@ -278,24 +293,33 @@ mod tests {
     fn unbounded_updates_preserve_the_compact_history_diagonal() {
         for capacity in [1, 3] {
             let mut compact = History::new(capacity);
-            let mut unbounded = History::new(capacity);
+            let mut legacy = History::new(capacity);
+            let mut unbounded = History::new_unbounded(capacity);
+            assert_eq!(unbounded.ws.capacity(), 0);
+            assert_eq!(unbounded.wy.capacity(), 0);
+            assert_eq!(unbounded.ss.capacity(), 0);
             for step in 1..=2 * capacity + 1 {
                 let s = vec![step as f64, -1.0];
                 let y = vec![1.0, -(step as f64)];
+                assert!(unbounded.append_unbounded_pair(s.clone(), y.clone()));
                 assert!(compact.append_pair(s.clone(), y.clone()));
                 // Start from a populated compact layout, as in an older
                 // unbounded checkpoint.
                 if step <= capacity {
-                    assert!(unbounded.append_pair(s, y));
+                    assert!(legacy.append_pair(s, y));
                 } else {
-                    assert!(unbounded.append_unbounded_pair(s, y));
+                    assert!(legacy.append_unbounded_pair(s, y));
                 }
-                assert_eq!(compact.theta, unbounded.theta);
-                assert_eq!(compact.ws, unbounded.ws);
-                assert_eq!(compact.wy, unbounded.wy);
-                for index in (0..compact.col()).map(|i| i * (capacity + 1)) {
-                    assert_eq!(compact.sy[index], unbounded.sy[index]);
+                for history in [&unbounded, &legacy] {
+                    assert_eq!(compact.theta, history.theta);
+                    assert_eq!(compact.ws, history.ws);
+                    assert_eq!(compact.wy, history.wy);
+                    for i in 0..compact.col() {
+                        let index = i * (capacity + 1);
+                        assert_eq!(compact.sy[index], history.sy[index]);
+                    }
                 }
+                assert!(unbounded.ss.is_empty());
             }
         }
     }

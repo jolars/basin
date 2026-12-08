@@ -1408,7 +1408,7 @@ where
         self.trace.observations.clear();
         self.trace.sequence = 0;
         self.line_search.reset();
-        self.history = Some(History::new(self.m_capacity));
+        self.history = Some(History::new_unbounded(self.m_capacity));
         let (cost, grad) =
             problem.cost_and_gradient_reusing(state.param(), None)?;
         state
@@ -1422,7 +1422,7 @@ where
         problem: &mut Problem<P>,
         state: &mut FirstOrderState<V, F>,
     ) -> Result<crate::SolverStep<F>, Self::Error> {
-        let (f_old, g_v) = state
+        let (f_old, mut g_v) = state
             .take_evaluation()
             .expect("L-BFGS requires initialized progress");
         if !finite_evaluation(state.param(), f_old, &g_v) {
@@ -1564,35 +1564,19 @@ where
         // Curvature-conditioned limited-memory update. Matches Fortran
         // `dr ≤ epsmch · |ddum|` with `dr = y·s` and `ddum = −gdold·stp`.
         let g_new_slice = g_new.as_float_slice();
-        let g_old_slice = g_v.as_float_slice();
-        let d_slice = d_v.as_float_slice();
+        let y = g_v.as_float_slice_mut();
+        let s = d_v.as_float_slice_mut();
         let mut dr = F::zero();
         for i in 0..n {
-            let yi = g_new_slice[i] - g_old_slice[i];
-            let si = stp * d_slice[i];
-            dr = dr + yi * si;
+            y[i] = g_new_slice[i] - y[i];
+            s[i] = stp * s[i];
+            dr = dr + y[i] * s[i];
         }
         let ddum = -gdold * stp;
 
         if dr > self.epsilon * ddum.abs() {
-            // Build s = stp · d and y = g_new − g_old as V-typed
-            // vectors, then push. The history re-runs the s·y > 0
-            // check as a final safeguard and refreshes `theta`.
-            let mut s_v = d_v;
-            {
-                let s_slice = s_v.as_float_slice_mut();
-                for i in 0..n {
-                    s_slice[i] = stp * s_slice[i];
-                }
-            }
-            let mut y_v = g_v;
-            {
-                let y_slice = y_v.as_float_slice_mut();
-                for i in 0..n {
-                    y_slice[i] = g_new_slice[i] - y_slice[i];
-                }
-            }
-            history.append_unbounded_pair(s_v, y_v);
+            // The history checks s·y > 0 again and refreshes theta.
+            history.append_unbounded_pair(d_v, g_v);
         } else {
             history.direction_buffer = Some(d_v);
             history.gradient_buffer = Some(g_v);

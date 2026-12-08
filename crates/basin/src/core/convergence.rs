@@ -218,7 +218,7 @@ where
         if !norm.is_finite() {
             return None;
         }
-        let absolute = self.absolute.and_then(|tol| {
+        let mut termination = self.absolute.and_then(|tol| {
             gradient_termination(
                 ConvergenceTest::AbsoluteGradientSquared,
                 norm,
@@ -235,10 +235,20 @@ where
                 Some(initial),
             )
         });
-        absolute
-            .into_iter()
-            .chain(relative)
-            .reduce(Termination::merge)
+        merge_check(&mut termination, relative);
+        termination
+    }
+}
+
+fn merge_check<F: Scalar>(
+    termination: &mut Option<Termination<F>>,
+    additional: Option<Termination<F>>,
+) {
+    if let Some(additional) = additional {
+        *termination = Some(match termination.take() {
+            Some(previous) => previous.merge(additional),
+            None => additional,
+        });
     }
 }
 
@@ -251,7 +261,14 @@ pub(crate) fn gradient_termination<F: Scalar>(
     let initial_norm = initial.unwrap_or_else(F::one);
     let value_factors = [norm, norm];
     let bound_factors = [tolerance, tolerance, initial_norm, initial_norm];
-    if !BinaryValue::product_le(&value_factors, &bound_factors) {
+    // The absolute test can compare the norm directly. Squared values are
+    // only needed as evidence once it passes.
+    let passed = if initial.is_none() {
+        norm <= tolerance
+    } else {
+        BinaryValue::product_le(&value_factors, &bound_factors)
+    };
+    if !passed {
         return None;
     }
     let value = norm * norm;
@@ -513,7 +530,7 @@ where
             if !step.is_finite() {
                 return None;
             }
-            let absolute =
+            let mut termination =
                 self.absolute.filter(|&tol| step <= tol).map(|tol| {
                     Termination::upper_bound(
                         ConvergenceTest::AbsoluteStep,
@@ -546,10 +563,8 @@ where
                     )
                 })
             });
-            absolute
-                .into_iter()
-                .chain(relative)
-                .reduce(Termination::merge)
+            merge_check(&mut termination, relative);
+            termination
         })();
         self.cache = Some((boundary, result.clone()));
         result
@@ -620,7 +635,7 @@ where
             <Self as Check<P, S>>::reset(self);
             return None;
         };
-        let absolute = self.absolute.as_mut().and_then(|check| {
+        let mut termination = self.absolute.as_mut().and_then(|check| {
             let last = check.last.replace(current)?;
             let value = (last - current).abs();
             (value <= check.tol).then(|| {
@@ -647,12 +662,9 @@ where
                 )
             })
         });
-        let result = absolute
-            .into_iter()
-            .chain(relative)
-            .reduce(Termination::merge);
-        self.cache = Some((boundary, result.clone()));
-        result
+        merge_check(&mut termination, relative);
+        self.cache = Some((boundary, termination.clone()));
+        termination
     }
 }
 
@@ -942,27 +954,20 @@ where
         state: &S,
     ) -> Option<Termination<S::Float>> {
         let check_change = self.solver.should_check_iterate_change();
-        let checks = [
-            self.gradient.check(problem, state),
-            if check_change {
-                self.step.check(problem, state)
-            } else {
-                None
-            },
-            if check_change {
-                self.cost.check(problem, state)
-            } else {
-                None
-            },
-            self.simplex.check(problem, state),
-            if G::OVERRIDES_DEFAULT_GRADIENT {
-                self.solver
-                    .check_convergence_with_gradient_override(problem, state)
-            } else {
-                self.solver.check_convergence(problem, state)
-            },
-        ];
-        checks.into_iter().flatten().reduce(Termination::merge)
+        let mut termination = self.gradient.check(problem, state);
+        if check_change {
+            merge_check(&mut termination, self.step.check(problem, state));
+            merge_check(&mut termination, self.cost.check(problem, state));
+        }
+        merge_check(&mut termination, self.simplex.check(problem, state));
+        let native = if G::OVERRIDES_DEFAULT_GRADIENT {
+            self.solver
+                .check_convergence_with_gradient_override(problem, state)
+        } else {
+            self.solver.check_convergence(problem, state)
+        };
+        merge_check(&mut termination, native);
+        termination
     }
 }
 

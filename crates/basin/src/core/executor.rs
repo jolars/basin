@@ -489,7 +489,12 @@ where
         &mut self,
         before_step: impl FnOnce(&S),
     ) -> Result<StepOutcome<S::Float>, So::Error> {
-        let starting_iter = self.state().iter();
+        let state = self
+            .state
+            .as_ref()
+            .expect("state slot is Some between steps");
+        let notify = !self.checkpoints.is_empty() || !self.observers.is_empty();
+        let starting_iter = notify.then(|| state.iter());
         let mut selection = None;
         let outcome = if self
             .cancellation_token
@@ -499,12 +504,12 @@ where
             StepOutcome::Stopped(TerminationReport::new(
                 Termination::Cancelled,
                 TerminationStage::Boundary,
-                starting_iter,
+                starting_iter.unwrap_or_else(|| state.iter()),
             ))
         } else if let Some(report) = check_boundary(
             &self.problem,
             None,
-            self.state.as_ref().unwrap(),
+            state,
             &mut self.solver,
             &mut self.control,
             |state, solver| {
@@ -528,7 +533,7 @@ where
             before_step(state);
             let outcome = step_once(
                 &mut self.problem,
-                &EvalCounts::default(),
+                None,
                 state,
                 &mut self.solver,
                 &mut self.control,
@@ -544,6 +549,9 @@ where
         if let Some(report) = stopped.filter(|_| RETAIN_REPORT) {
             self.finished = Some(report.clone());
         }
+        let Some(starting_iter) = starting_iter else {
+            return Ok(outcome);
+        };
         let state = self.state.as_ref().expect("successful step retains state");
         let completed = state.iter() != starting_iter;
         let objective =
@@ -799,7 +807,7 @@ where
 /// wrapper retains the charged counts.
 fn step_once<P, S, So>(
     problem: &mut Problem<P>,
-    baseline: &EvalCounts,
+    baseline: Option<&EvalCounts>,
     state: &mut S,
     solver: &mut So,
     control: &mut RunControl<S, impl HookMode>,
@@ -815,17 +823,21 @@ where
         ..
     } = solver.next_iter(problem, state)?;
     control.validate(state);
-    state.mirror(&problem.counts().delta_since(baseline));
+    let counts = problem.counts();
+    if let Some(baseline) = baseline {
+        state.mirror(&counts.delta_since(baseline));
+    } else {
+        state.mirror(counts);
+    }
     if completed {
         state.increment_iter();
     }
     *selection = state.publish_selection();
-    let iteration = state.iter();
     Ok(match termination {
         Some(termination) => StepOutcome::Stopped(TerminationReport::new(
             termination,
             TerminationStage::Step { completed },
-            iteration,
+            state.iter(),
         )),
         None => StepOutcome::Continue,
     })
@@ -877,7 +889,15 @@ where
     S: State + CountsMirror,
     So: Solver<P, S>,
 {
-    run_segment(problem, state, solver, control, false, stop, |_| ())
+    run_segment(
+        problem,
+        state,
+        solver,
+        control,
+        RunStart::Segment { initialized: false },
+        stop,
+        |_| (),
+    )
 }
 
 /// Run a borrowed solver with opt-in recognition of callback stop errors.
@@ -905,7 +925,7 @@ where
         state,
         solver,
         control,
-        false,
+        RunStart::Segment { initialized: false },
         |_, _| None,
         |state| snapshot = Some((state.iter(), capture(state))),
     ) {
@@ -937,10 +957,16 @@ where
         state,
         solver,
         control,
-        initialized,
+        RunStart::Segment { initialized },
         |_, _| None,
         |_| (),
     )
+}
+
+enum RunStart {
+    // Fresh execution controls create factory hooks at the first check.
+    FreshExecutor,
+    Segment { initialized: bool },
 }
 
 fn run_segment<P, S, So>(
@@ -948,7 +974,7 @@ fn run_segment<P, S, So>(
     mut state: S,
     solver: &mut So,
     control: &mut RunControl<S, impl HookMode>,
-    initialized: bool,
+    start: RunStart,
     mut solver_stop: impl FnMut(&S, &So) -> Option<ApplicationStop>,
     mut before_step: impl FnMut(&S),
 ) -> Result<OptimizationResult<S>, So::Error>
@@ -956,23 +982,34 @@ where
     S: State + CountsMirror,
     So: Solver<P, S>,
 {
-    control.reset();
-    solver.reset_convergence();
-    let baseline = *problem.counts();
+    let baseline = match start {
+        RunStart::FreshExecutor => None,
+        RunStart::Segment { .. } => {
+            control.reset();
+            solver.reset_convergence();
+            Some(*problem.counts())
+        }
+    };
     // Reset best-so-far so the state always reflects per-run work,
     // matching the snapshot discipline `state.mirror` uses for eval
     // counters. This makes the same state safe to drive across
     // multiple `run_loop_with_control` calls (e.g. an outer solver re-driving an
     // inner) without best-so-far bleeding from one run into the next.
     state.reset_selection();
-    let outcome = if initialized {
+    if matches!(start, RunStart::FreshExecutor) {
+        solver.reset_convergence();
+    }
+    let outcome = if matches!(start, RunStart::Segment { initialized: true }) {
         SolverInit::Ready
     } else {
         solver.init(problem, &mut state)?
     };
+    let run_counts = |counts: &EvalCounts| {
+        baseline.map_or(*counts, |base| counts.delta_since(&base))
+    };
     let (_, init_stop) = publish_initialization(
         &mut state,
-        &problem.counts().delta_since(&baseline),
+        &run_counts(problem.counts()),
         control,
         outcome,
     );
@@ -981,7 +1018,7 @@ where
         None => loop {
             if let Some(report) = check_boundary(
                 problem,
-                Some(&baseline),
+                baseline.as_ref(),
                 &state,
                 solver,
                 control,
@@ -991,7 +1028,12 @@ where
             }
             before_step(&state);
             match step_once(
-                problem, &baseline, &mut state, solver, control, &mut None,
+                problem,
+                baseline.as_ref(),
+                &mut state,
+                solver,
+                control,
+                &mut None,
             )? {
                 StepOutcome::Continue => continue,
                 StepOutcome::Stopped(reason) => break reason,
@@ -1000,7 +1042,7 @@ where
     };
     Ok(OptimizationResult::new(
         state,
-        problem.counts().delta_since(&baseline),
+        run_counts(problem.counts()),
         reason,
     ))
 }
@@ -1572,7 +1614,28 @@ where
     /// cost/gradient/residual/Jacobian/Hessian call (the
     /// `P::Error`-flavored hard-abort path; see the
     /// [`problem`](crate::core::problem) module docs).
-    pub fn run(self) -> Result<OptimizationResult<S>, So::Error> {
+    pub fn run(mut self) -> Result<OptimizationResult<S>, So::Error> {
+        // A fresh run can reuse the borrowed loop when no stepper callbacks
+        // or saved progress need to be retained.
+        if self.observers.is_empty()
+            && self.checkpoints.is_empty()
+            && self.cancellation_token.is_none()
+            && self.resume_counts.is_none()
+        {
+            return run_segment(
+                &mut Problem::new(self.problem),
+                self.state,
+                &mut self.solver,
+                &mut self.control,
+                RunStart::FreshExecutor,
+                |state, solver| {
+                    self.solver_stops
+                        .iter_mut()
+                        .find_map(|check| check(state, solver))
+                },
+                |_| (),
+            );
+        }
         self.into_stepper()?.run_to_end()
     }
 
