@@ -29,9 +29,15 @@ history of steps.
 
 ## How it works
 
-Let $H_k$ be the inverse-Hessian approximation and $g_k=\nabla f(x_k)$.
-BFGS searches along $-H_k g_k$. After accepting a step it forms
-$s_k=x_{k+1}-x_k$ and $y_k=g_{k+1}-g_k$, then updates its model by
+Suppose you take a short step and the gradient changes sharply.
+That tells you something about the curvature in the direction you
+moved. BFGS uses that information when choosing its next direction.
+
+Write $g_k=\nabla f(x_k)$ and let $H_k$ be the current approximation to
+the inverse Hessian. The search direction is $-H_k g_k$. After accepting
+a step, BFGS measures how far it moved, $s_k=x_{k+1}-x_k$, and how much
+the gradient changed, $y_k=g_{k+1}-g_k$. It then folds that information
+into the model.
 
 $$
 H_{k+1} =
@@ -56,17 +62,21 @@ from the parameter vector.
 
 ## Practical considerations
 
-By default, the first search starts from $H_0=I$. Basin then rescales that
-identity by $s^\top y/(y^\top y)$ before the first usable update. If you have an
-estimate of the inverse Hessian in your parameterization, pass it through
-`with_initial_inverse_hessian`. Basin preserves the scale of a user-supplied
-matrix by default.
+With the default identity matrix, the first direction is the
+negative gradient. Basin uses the first usable pair of step and
+gradient changes to scale that matrix before updating it. If you
+already know something about the scale of curvature, for example
+from the Hessian of a related problem, you can supply an initial
+inverse-Hessian estimate with `with_initial_inverse_hessian`. Basin
+then uses the scale you supplied by default.
 
 ## Benchmarks
 
-Basin and argmin minimize chained Rosenbrock from alternating
-coordinates $(-1.2,1,-1.2,1,\ldots)$. Both start BFGS with the
-identity as their inverse-Hessian approximation.
+We compare the dense BFGS implementations in Basin and argmin on
+chained Rosenbrock. Its narrow, curved valley calls for steps that
+account for curvature across coordinates. Both solvers start at
+$(-1.2,1,-1.2,1,\ldots)$ with the identity as their initial inverse-Hessian
+approximation.
 
 <CompetitorFigure solver="bfgs" problem="rosenbrock" />
 

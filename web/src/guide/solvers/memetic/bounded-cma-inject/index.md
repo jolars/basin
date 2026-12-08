@@ -26,10 +26,14 @@ solver can use the same bounds as the population search.
 
 ## How it works
 
-Basin refines the best $k$ members after a generation, ranked by the
-penalized objective. As in [unbounded CMA injection](../cma-inject/), it
-shortens the displacement from the updated mean $m$ in the metric of the
-current covariance $\Sigma=\sigma^2 C$. A local solution $z$ yields
+Suppose a promising sample lies near a face of the box and a local
+solver can improve it. Basin starts that local search after the CMA
+generation, selecting the best $k$ samples by their penalized
+objectives. A local solution far from the mean could pull the next
+generation away from the rest of the population. Basin shortens
+that move in directions where the current distribution has little
+spread. If $z$ is the local solution, $m$ the updated mean, and
+$\Sigma=\sigma^2 C$ the covariance, the point before box repair is
 
 $$
 z' = m+\frac{z-m}{\max(1,\|\Sigma^{-1/2}(z-m)\|_2/c_y)}.
@@ -51,10 +55,11 @@ local solver through `RelaxedInner`.
 
 ## Practical considerations
 
-Use a box-aware inner solver such as L-BFGS-B when every objective
-evaluation must stay inside the box. `RelaxedInner` lets an unconstrained
-solver work on a bounded problem, and its intermediate trials can leave
-the box.
+If your objective can only be evaluated inside the box, choose a
+local solver such as L-BFGS-B that respects the same bounds. If the
+bounds only matter for the point you report, `RelaxedInner` can
+wrap an unconstrained local solver. Its trials can leave the box
+before Basin repairs the result.
 
 ## Implementation
 

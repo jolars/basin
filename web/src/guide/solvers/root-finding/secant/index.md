@@ -28,8 +28,10 @@ interpolants.
 
 ## How it works
 
-Through the last two samples $x_{k-1},x_k$, draw a line through the
-points on the graph of $f$. Its zero is
+When you only know the values of a function, two nearby samples
+give you an estimate of its slope. Take the line through the last
+two samples $(x_{k-1},f(x_{k-1}))$ and $(x_k,f(x_k))$ and use its
+crossing of the horizontal axis as the next proposal.
 
 $$
 x_{k+1}=x_k-f(x_k)\frac{x_k-x_{k-1}}{f(x_k)-f(x_{k-1})}.

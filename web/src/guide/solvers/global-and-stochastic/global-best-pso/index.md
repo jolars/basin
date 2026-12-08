@@ -27,8 +27,12 @@ its most promising location. [Kennedy and Eberhart (1995)](#ref-kennedy-eberhart
 
 ## How it works
 
-Write $x_i$ and $v_i$ for particle $i$'s position and velocity, $p_i$ for
-its personal best, and $b$ for the swarm best. One generation proposes
+A particle has three reasons to move. It can keep going in the
+direction it was traveling, head back toward a good point it found
+earlier, or follow a good point found by another particle. Write
+$x_i$ and $v_i$ for its current position and velocity, $p_i$ for
+its personal best, and $b$ for the swarm best. One generation
+proposes
 
 $$
 v_i'=\omega v_i+c_1 r_1\odot(p_i-x_i)+c_2 r_2\odot(b-x_i),
@@ -54,17 +58,22 @@ Minimize a quadratic with solution $(1,-2)$ in a box. The empty
 
 ## Practical considerations
 
-When a coordinate crosses a bound, Basin clamps the position. The default
-policy, `Absorb`, also zeros that velocity component. `Preserve` keeps it
-and `Reflect { damping }` sends it back with a smaller or equal magnitude.
-A velocity limit can cap the size of a trial displacement as a fraction of
-the corresponding interval width.
+Consider a particle that keeps hitting its upper bound. With
+`Absorb`, the default, that hit clears its outward velocity. Choose
+`Preserve` if you want to keep the velocity, or `Reflect { damping }`
+if you want the component to point back into the box. Basin clamps
+the position in all three cases.
+
+If particles repeatedly move a large fraction of the interval
+in a single step, a velocity limit lets you cap that fraction.
 
 ## Benchmarks
 
-Basin and argmin search a shifted Ackley function and a rotated
-ellipsoid within a finite box. The two solvers share the initial
-particle positions and velocities for each seed.
+In these benchmarks, we compare the Basin and argmin particle swarms
+on a shifted Ackley function and a rotated ellipsoid. One has many local
+minima, and the other is a quadratic with very different curvatures
+depending on the direction. Each pair of runs starts with the same
+particle positions and velocities.
 
 <PsoFigure />
 

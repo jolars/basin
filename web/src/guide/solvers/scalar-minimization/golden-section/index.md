@@ -27,7 +27,12 @@ can take advantage of parabolic interpolation.
 
 ## How it works
 
-For an interval $[a,b]$, let $r=(\sqrt{5}-1)/2$. The interior points are
+Imagine the objective decreases toward a minimum and then
+increases. If the left of two interior points has a smaller
+value, we can discard the interval beyond the point on the right.
+The trick is choosing the two points so we can reuse one of the
+evaluations after cutting the interval. For $[a,b]$, let
+$r=(\sqrt{5}-1)/2$ and place the points at
 
 $$
 c=a+(1-r)(b-a),\qquad d=a+r(b-a).
@@ -51,8 +56,10 @@ the search approaches it from inside the interval.
 
 ## Benchmarks
 
-Basin and argmin use golden-section search on two unimodal functions,
-the quadratic $(x-2)^2$ and the quartic $d^2(1+d+d^2)$ with $d=x-1.25$.
+We compare golden-section search in Basin and argmin on two
+functions that each have a single minimum. One is the quadratic
+$(x-2)^2$. The other is $d^2(1+d+d^2)$ with $d=x-1.25$, a quartic
+that rises at different rates on the two sides of the minimum.
 
 See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#scalar-methods)
 for details on the comparison.

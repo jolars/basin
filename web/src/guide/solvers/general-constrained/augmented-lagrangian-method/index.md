@@ -28,8 +28,12 @@ avoid solving all the subproblems with a very large penalty.
 
 ## How it works
 
-With equality residual $c(x)=Ax-b$, multiplier vector $\lambda$, and
-penalty $\rho>0$, the inner solver minimizes
+Start with a point that misses the equality $Ax=b$. The residual
+$c(x)=Ax-b$ tells us both how far off it is and in which direction.
+A quadratic penalty makes large violations expensive. The multiplier
+vector $\lambda$ adds a linear term that shifts the next subproblem
+toward satisfying the equality. With penalty weight $\rho>0$, the
+inner solver sees the following objective.
 
 $$
 L_\rho(x,\lambda)=f(x)+\lambda^\top c(x)+\tfrac{\rho}{2}\|c(x)\|_2^2.
@@ -53,17 +57,23 @@ $(1,1)$. The inner solver starts off the constraint surface at $(0,0)$.
 
 ## Practical considerations
 
-A larger penalty presses the solution toward the equality surface but can
-make the inner minimization harder. Scale the constraint rows to comparable
-units. The inner solver receives a scalar objective, and the wrapper uses
-the original gradient to check stationarity even with a derivative-free
-inner solver.
+Look at the equality residuals in the units you care about. If one
+row is expressed in kilometers and another in meters, a numerically
+large residual can dominate the penalty even when it describes the
+same physical error. Scaling the rows makes the penalty easier to
+interpret.
+
+Increasing the penalty makes violations more expensive, but it can
+also make the inner objective harder to minimize. The wrapper uses
+the original gradient to check stationarity even if the inner solver
+only asks for objective values.
 
 ## Benchmarks
 
-Basin and NLopt minimize a weighted quadratic with one linear equality,
-$\sum_i x_i/8=6$. Both start at the origin and use L-BFGS for the inner
-problems.
+Here we compare the augmented Lagrangian methods in Basin and NLopt
+on a weighted quadratic with one equality, $\sum_i x_i/8=6$. We start
+at the origin, so the initial point violates that equality. Both
+methods use L-BFGS for the inner minimizations.
 
 <AugmentedLagrangianFigure />
 

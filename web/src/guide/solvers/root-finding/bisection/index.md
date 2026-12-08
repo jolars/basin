@@ -27,9 +27,11 @@ strides, try [Brent root finding](../brent/).
 
 ## How it works
 
-Given a bracket $[a,b]$, evaluate $f(m)$ at $m=(a+b)/2$. If $f(m)=0$,
-return $m$. Otherwise, keep the half whose endpoints still have opposite
-signs,
+Suppose $f(a)$ is negative and $f(b)$ is positive. If the function
+is continuous between them, it must cross zero somewhere in
+$[a,b]$. Evaluate it at the midpoint $m=(a+b)/2$. If that value
+is zero, we are done. Otherwise, its sign tells us which half
+still contains a crossing.
 
 $$
 [a,b]\leftarrow
@@ -54,8 +56,11 @@ function directly to the root finder.
 
 ## Practical considerations
 
-If you need to find an interval first, see the
-[Brent example](../brent/#example), which uses `RootBracketer`.
+Look first for two points with opposite signs in a region where
+the function is continuous. If you have an idea where the crossing
+is but lack a bracket, `RootBracketer` can expand an interval
+until it finds one. The [Brent example](../brent/#example) shows
+how to pass the resulting endpoints to a solver.
 
 ## Implementation
 

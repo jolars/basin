@@ -27,12 +27,14 @@ concurrently. For random steps around a promising point, see
 
 ## How it works
 
-With bounds $\ell$ and $u$, each proposal has coordinates
-$x_i\sim\operatorname{Uniform}(\ell_i,u_i)$, drawn independently for the
-free coordinates. A batch supplies $\lambda$ new points. Basin ranks them
-together with the previous best and keeps the best $\lambda$ members.
-The first batch and $k$ complete iterations use $\lambda(k+1)$ calls
-to the objective.
+Imagine drawing a point uniformly from the box and keeping it whenever
+it beats your best point so far. Basin does these comparisons one batch
+at a time. If coordinate $i$ has bounds $\ell_i$ and $u_i$, each new
+point draws that coordinate independently from
+$\operatorname{Uniform}(\ell_i,u_i)$. A batch gives $\lambda$ new
+points. Basin ranks them alongside the previous best and keeps the best
+$\lambda$ members. Including the initial batch, $k$ complete iterations
+require $\lambda(k+1)$ calls to the objective.
 
 ## Example
 
@@ -45,10 +47,13 @@ uses a fixed seed and compares the best value with an objective threshold.
 
 ## Practical considerations
 
-The box defines where the evaluations go. If useful values of a positive
-parameter span several orders of magnitude, sampling uniformly on a log
-scale can give more coverage at the smaller values. Set a budget for the
-number of batches or objective evaluations you want to spend.
+Choose the sampling scale based on what a useful draw means for
+your problem. If a positive parameter may be around $0.01$, $1$, or
+$100$, a uniform draw in the original units spends most of its
+effort on the larger values. Sampling its logarithm gives each
+order of magnitude the same amount of attention. The batch size
+then determines how many evaluations you spend before Basin
+reports an updated population.
 
 ## Implementation
 

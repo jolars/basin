@@ -29,8 +29,12 @@ model in [NEWUOA](../newuoa/).
 
 ## How it works
 
-Order the vertices by objective value, let $x_w$ be the worst, and let $c$
-be the centroid of the other $n$ vertices. The first trial is the reflection
+In two dimensions, think of the simplex as a triangle with an
+objective value at each corner. Keep the two better corners and try
+moving the worst one through the middle of the opposite edge. In $n$
+dimensions, the same operation uses the centroid $c$ of the other $n$
+vertices. With worst corner $x_w$ and reflection factor $\alpha$, the
+reflected point is
 
 $$
 x_r=c+\alpha(c-x_w).
@@ -56,18 +60,24 @@ solution is $(1,-2)$.
 
 ## Practical considerations
 
-`Executor::from_start` builds the simplex one coordinate at a time. It
-perturbs a nonzero coordinate by $5\%$ and replaces a zero coordinate with
-$0.00025$. For parameters whose units make those displacements too small or
-large, construct the vertices with `SimplexProgress::from_simplex`.
-`NelderMead::adaptive()` chooses coefficients based on the dimension.
+The starting simplex determines the size of the first moves.
+`Executor::from_start` builds it by changing one coordinate at a time,
+using a 5% perturbation for a nonzero coordinate and $0.00025$ for a
+coordinate starting at zero. If $0.00025$ is tiny in the units of
+your problem, the first comparisons may reveal little about that
+direction. Supply vertices with `SimplexProgress::from_simplex` when
+you know more useful displacements.
+
+`NelderMead::adaptive()` chooses reflection, expansion, contraction,
+and shrink coefficients based on the problem dimension.
 [Gao and Han (2012)](#ref-gao-han-2012)
 
 ## Benchmarks
 
-Basin, argmin, gomez, and NLopt run Nelder–Mead on chained Rosenbrock.
-Basin and argmin start with the same simplex. Gomez and NLopt build
-theirs around the same starting point.
+We compare Basin, argmin, gomez, and NLopt on chained Rosenbrock.
+Its narrow valley makes the orientation of the simplex matter.
+Basin and argmin start with the same simplex. The other libraries
+build their own around the same starting point.
 
 <CompetitorFigure solver="nm" problem="rosenbrock" />
 

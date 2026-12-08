@@ -28,10 +28,13 @@ solve, so it helps if that inner problem is affordable.
 
 ## How it works
 
-Let $L(z)$ be the point returned by the local solver started at $z$.
-Basin first sets $x=L(x_0)$. A hop draws a displacement $e$ and runs
-another local solve to get $y=L(x+e)$. With temperature $T$, the default
-probability of moving from $x$ to $y$ is
+If you perturb a point and start a local solve, you may end up back
+at the same minimum. Basin-hopping first runs the local solver to get
+a point to perturb, and then compares each new local solution
+with the current one. Write $L(z)$ for the local solver's result
+starting at $z$. A displacement $e$ from the current point $x$
+gives a candidate $y=L(x+e)$. The temperature $T$ sets how readily
+the search moves to a candidate with a higher objective value.
 
 $$
 \min\left(1,\exp\left(-\frac{f(y)-f(x)}{T}\right)\right).
@@ -52,10 +55,15 @@ The outer perturbations start new local searches in other regions.
 
 ## Practical considerations
 
-Match the displacement to the distance between basins and the temperature
-to differences between minimized costs. For a bounded problem, use a
-perturbation or an inner solver that handles the box. The acceptance test
-runs after the local solve.
+If most hops lead back to the same local minimum, try a wider
+displacement. Temperature solves a different problem. It governs
+whether you take a hop after the local solve. For example, with
+temperature $T$, a hop whose final objective is higher by $T$
+has acceptance probability $e^{-1}$.
+
+If the objective requires feasible inputs, use a perturbation or a
+local solver that respects the box. The outer acceptance test comes
+too late to protect those evaluations.
 
 ## Implementation
 

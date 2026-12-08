@@ -28,10 +28,13 @@ in the same region. Basin provides [CMA-ES](../ma-ls-ch-cma/) and
 
 ## How it works
 
-Each outer iteration runs [steady-state genetic search](../../global-and-stochastic/ssga/)
-and then chooses a member to refine. It prefers the lowest-cost member
-that is new to local search or improved enough in its last segment.
-If none qualify, it chooses the best in the population.
+Suppose a short local search has made progress on one population
+member and you want to return to it later. The chain keeps the local
+solver's state so it can pick up where it left off. After a round
+of [steady-state genetic search](../../global-and-stochastic/ssga/),
+Basin chooses the lowest-cost member that is new to local search or
+improved enough in its last segment. If neither condition holds for
+any member, it chooses the best in the population.
 
 For a new chain at $x_i$, the initial scale is half the distance to the
 nearest other member,
@@ -57,11 +60,15 @@ The box sets the initial sampling region.
 
 ## Practical considerations
 
-Use `SamplingBounds` to describe the region for the population search.
-`SamplingDomain` can reinterpret an existing box declaration for that
-purpose. Local chains can leave the sampling box, so the objective must
-be defined there too. `with_nfrec` controls the work between local
-segments and `with_ls_intensity` sets the allowance for each segment.
+The bounds you provide through `SamplingBounds` tell the population
+search where to draw its initial points. A local chain can move
+outside that region, so its objective evaluations need to work
+there as well. If you already have box bounds and want to use them
+as sampling limits, `SamplingDomain` can reinterpret them that way.
+
+Choose `with_nfrec` for the work you want between refinements and
+`with_ls_intensity` for the work you want to spend once a local
+chain starts or resumes.
 
 ## Implementation
 

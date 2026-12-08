@@ -26,10 +26,12 @@ its use on large-scale problems.
 
 ## How it works
 
-After a genetic search phase, the [chain algorithm](../ma-ls-ch/) selects
-a member $x_i$. A new Solis–Wets chain sets its sampling standard deviation
-to half the closest distance $\min_{j\ne i}\|x_i-x_j\|_2$, with a fallback
-if that distance is unusable.
+After a round of genetic search, the [chain algorithm](../ma-ls-ch/)
+chooses a member $x_i$ to refine. On the first visit, the distance
+to its neighbors gives us a useful idea of what counts as a local
+move. The new Solis–Wets chain sets its sampling standard deviation
+to half the closest distance $\min_{j\ne i}\|x_i-x_j\|_2$, or uses
+a fallback when that distance is unusable.
 
 Within the segment, [Solis–Wets](../../derivative-free/solis-wets/) tests
 a random forward step, then its reversal if needed. If the segment improves
@@ -46,9 +48,11 @@ Refine a seeded population on a sphere with Solis–Wets segments.
 
 ## Practical considerations
 
-The objective should accept points outside the sampling box because the
-local steps can leave it. A segment can spend one evaluation beyond its
-allowance when it finishes a reversal.
+The local proposals can step outside the initial sampling box.
+Make sure the objective can be evaluated there. When a proposal
+fails, Solis–Wets tests the reverse direction before the segment
+can end. That final reversal can take it one evaluation past its
+local allowance.
 
 ## Implementation
 

@@ -29,9 +29,13 @@ projection methods.
 
 ## How it works
 
-Let $C = [\ell,u]$ be the box. Projection onto $C$ clamps each coordinate,
-$\bigl(P_C(z)\bigr)_i = \min(u_i,\max(\ell_i,z_i))$. Basin projects the starting
-point and then applies the update
+Suppose a gradient step would take one of your parameters above its
+upper bound. You can still take the step in the other coordinates, and
+set that parameter to its upper bound. Applying this rule to every
+coordinate gives the projection $P_C$ onto the box $C=[\ell,u]$.
+More precisely, $\bigl(P_C(z)\bigr)_i=\min(u_i,\max(\ell_i,z_i))$.
+Basin projects the starting point and then uses the same operation
+after each gradient step.
 
 $$
 x_{k+1} = P_C(x_k - \alpha_k \nabla f(x_k)).
@@ -59,16 +63,20 @@ before evaluating the objective.
 
 ## Practical considerations
 
-A fixed step that is too large can make the iterates bounce between faces of
-the box. Try `ProjectedArmijo::new()` with
-`ProjectedGradientDescent::with_line_search` when the curvature makes a fixed
-step hard to choose.
+On a narrow box, a large fixed step can send a parameter from one
+face to the opposite face on successive iterations. If that happens,
+try `ProjectedGradientDescent::with_line_search(ProjectedArmijo::new())`.
+The search shortens a trial and projects it again until the move you
+can actually take gives enough decrease.
 
 ## Benchmarks
 
-Basin and Optimization Engine minimize a weighted sum of squared
-distances from prescribed centers inside $[-1,1]^{1024}$. Both start
-at zero and use the same fixed-step projected gradient update.
+Here we compare Basin and Optimization Engine on a quadratic with
+1,024 parameters, each restricted to $[-1,1]$. The objective measures
+the weighted squared distance from a set of prescribed centers.
+Some centers lie outside the box, so projection matters even though
+the quadratic separates by coordinate. We start both solvers at zero
+and give them the same fixed-step update.
 
 See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#projected-gradient-descent)
 for details on the comparison.

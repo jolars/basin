@@ -27,7 +27,10 @@ derivative is also cheap, [Halley](../halley/) can use it in the proposal.
 
 ## How it works
 
-At $x_k$, the tangent model is $f(x_k)+f'(x_k)(x-x_k)$. Its root gives
+Near the current point $x_k$, imagine replacing the curve by its
+tangent line, $f(x_k)+f'(x_k)(x-x_k)$. Its intercept with the
+horizontal axis is easy to compute. Newton tries that point as its
+next estimate of where the curve crosses zero.
 
 $$
 x_{k+1}=x_k-\frac{f(x_k)}{f'(x_k)}.
@@ -56,8 +59,11 @@ Use `solve` if you already have them as separate functions.
 
 ## Practical considerations
 
-The first interior trial is the midpoint unless you supply a guess with
-`with_initial_guess`. The guess must lie strictly inside the bracket.
+The midpoint is a useful first guess if all you know is the
+bracket. If you already have a plausible estimate, such as a
+solution to the same equation at a nearby parameter value, pass
+it with `with_initial_guess`. It must lie strictly inside the
+bracket.
 
 ## Implementation
 

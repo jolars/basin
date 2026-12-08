@@ -29,8 +29,12 @@ expensive. For residual problems, the same driver can use a
 
 ## How it works
 
-At $x_k$ with gradient $g_k$ and curvature matrix $B_k$, the solver
-approximately minimizes
+A quadratic model can predict the effect of a small move well
+and still give poor advice about a large one. The trust radius
+$\Delta_k$ limits how far the solver will go on that prediction.
+At $x_k$, let $g_k$ be the gradient and $B_k$ the curvature
+matrix. We use both to predict the change in objective for a
+step $p$ inside the radius.
 
 $$
 m_k(p)=g_k^\top p+\tfrac12 p^\top B_kp,\qquad
@@ -67,11 +71,16 @@ uses them directly in Steihaug's method.
 
 ## Practical considerations
 
-`TrustRegion::new()` uses Steihaug with a full Hessian. Use
-`with_subproblem` to choose another full-matrix strategy. The matrix-free
-constructors accept Steihaug and the Cauchy point, since both need only
-products with $B_k$. Scale parameters so that a Euclidean radius gives
-meaningful steps on all coordinates.
+If it is cheap to form and store the Hessian, start with
+`TrustRegion::new()`, which uses Steihaug's method. If you can
+apply the Hessian to a vector much more cheaply than you can build it,
+use the matrix-free constructor. Both Steihaug and the Cauchy point
+can find a step using only those products. Use `with_subproblem`
+to choose a different strategy for the full-matrix case.
+
+The radius measures ordinary Euclidean distance. If moving one
+coordinate by $1$ is a much bigger change than moving another by
+$1$, scale them before using a common radius.
 
 ### Least-squares dogleg
 
@@ -82,23 +91,26 @@ Cauchy step if a rank-deficient Jacobian causes Cholesky to fail.
 
 ## Benchmarks
 
-These comparisons use exact Hessians for Rosenbrock and a Gauss–Newton
-model for a nonlinear regression problem.
+We compare Basin's trust-region methods with other implementations
+on two kinds of problems. On Rosenbrock we use the exact Hessian.
+For nonlinear regression we build the model from the residuals
+and their Jacobian.
 
 ### Steihaug against argmin
 
-Basin and argmin use truncated conjugate gradient on two- and
-32-variable Rosenbrock problems, with analytic gradients and Hessians.
+We compare Basin and argmin on two- and 32-variable Rosenbrock
+problems. Both use truncated conjugate gradient to find a step
+inside the trust region.
 
 ### Dogleg against argmin
 
-The two implementations use Newton dogleg on the same pair of
-Rosenbrock problems.
+We use the same Rosenbrock problems to compare the Newton dogleg
+implementations in Basin and argmin.
 
 ### Powell dogleg
 
-Basin and the dogleg crate fit the NIST BoxBOD model from its first
-published starting point. The model describes a response approaching
+We compare Basin and the dogleg crate on the NIST BoxBOD model,
+using its first published starting point. The model describes a response approaching
 an asymptote, $a(1-e^{-bt})$.
 
 <DoglegFigure />

@@ -26,10 +26,12 @@ the remaining evaluations once a promising point is available.
 
 ## How it works
 
-After a generation of [differential evolution](../../global-and-stochastic/de/),
-Basin runs a fresh local solve from each of the best $k$ members. Let $x_i$
-be one of these members and $z_i$ the point returned by the inner solver.
-For the box $B$, the replacement rule is
+Once a differential evolution generation is over, some members may
+be close enough to a good solution for a local solver to help.
+Basin starts fresh local searches from the best $k$ members. If
+one of them starts at $x_i$ and returns $z_i$, Basin projects $z_i$
+onto the box $B$ and evaluates it there. It replaces the original
+member only when the projected result improves its objective.
 
 $$
 x_i \leftarrow P_B(z_i)
@@ -51,11 +53,15 @@ to refine the best candidates.
 
 ## Practical considerations
 
-Use a bounded inner solver if local evaluations must stay inside the box.
-`RelaxedInner` allows an unconstrained inner solver on objectives that can
-also be evaluated outside. Adjust `with_refine_every` or
-`with_ls_intensity` if you want to reserve more of the budget for the
-population search.
+Choose a bounded local solver if the objective requires feasible
+inputs. If it is also defined outside the box, `RelaxedInner` lets
+you use an unconstrained solver and Basin projects the result before
+it compares costs.
+
+If the refinements use most of your evaluation budget, increase
+`with_refine_every` to run them less often or reduce `with_ls_intensity`
+to make each one shorter. That leaves more calls for the population
+to explore.
 
 ## Implementation
 

@@ -29,8 +29,11 @@ can take you too far, try [Levenberg–Marquardt](../levenberg-marquardt/) or
 
 ## How it works
 
-For the objective $f(x)=\tfrac12\|r(x)\|_2^2$, write $r=r(x_k)$ and
-$J=J(x_k)$. Linearizing $r(x_k+p)$ gives the subproblem
+A nonlinear fit is often easier to think about as a succession of
+linear fits. Around $x_k$, the Jacobian $J=J(x_k)$ tells you how a
+small change $p$ affects each residual. Write $r=r(x_k)$ for the
+current residuals, and approximate the new residuals by $r+Jp$.
+This gives a linear least-squares problem for the step.
 
 $$
 \min_p \tfrac12\|r+Jp\|_2^2.
@@ -51,14 +54,20 @@ Gauss–Newton step reaches the solution $(1,2)$.
 
 ## Practical considerations
 
-Forming $J^\top J$ squares the condition number of $J$. If the columns of $J$
-are nearly dependent, try [pivoted QR with damping](../levenberg-marquardt-qr/).
+Imagine two parameters whose effects on the residuals are almost
+the same. Their Jacobian columns are nearly parallel, so the data
+provide little information about which parameter should move.
+Forming the normal equations squares the condition number of the
+Jacobian and can make it harder to compute that step accurately.
+Try [pivoted QR with damping](../levenberg-marquardt-qr/) when
+this is a problem for a dense fit.
 
 ## Benchmarks
 
-Basin and argmin take full Gauss–Newton steps on the Rosenbrock
-least-squares problem and on the NIST Gauss1 regression problem. For
-Gauss1, the comparison uses both published starting points.
+We compare full-step Gauss–Newton in Basin and argmin on two
+least-squares problems. Rosenbrock gives us a synthetic problem
+whose solution we know. The NIST Gauss1 regression problem is a
+larger fit, and we use both of its published starting points.
 
 <GaussNewtonFigure />
 

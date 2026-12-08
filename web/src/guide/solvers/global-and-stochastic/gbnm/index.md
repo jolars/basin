@@ -27,11 +27,12 @@ refines a solution within a basin and is cheap to store at low dimension.
 
 ## How it works
 
-Each local search starts with a regular simplex in the free coordinates
-and uses the steps of [Nelder–Mead](../../derivative-free/nelder-mead/).
-Basin projects trials into the box. A small or degenerate simplex can
-trigger a test with a new simplex around the best vertex or a new search
-elsewhere.
+Projecting a Nelder–Mead trial back into a box can put several
+vertices on the same face. A small simplex may then reflect the
+effect of projection. GBNM can build a new simplex nearby to see if
+there is more room to improve, or start a search elsewhere. Each
+local search uses the moves described in the
+[Nelder–Mead guide](../../derivative-free/nelder-mead/).
 
 For a global restart, let $z_1,\ldots,z_m$ be the stored start locations
 and possible minima. The solver draws candidate centers uniformly and
@@ -51,10 +52,15 @@ Run a seeded search for the minimum of a sphere in a box. Use
 
 ## Practical considerations
 
-The first simplex edge is a fraction of the narrowest free interval.
-Rescale the problem if one narrow interval would make every other
-initial move too small. The simplex size and cost tolerances control when
-to try a restart. Use an executor budget to limit the whole search.
+The narrowest free interval sets the size of the first simplex.
+If one coordinate spans $0.01$ and another spans $100$, the initial
+moves can be very small in the wide coordinate. Scaling the
+parameters to comparable ranges gives the simplex useful moves in
+both directions.
+
+The simplex size and cost tolerances help decide when to restart a
+local search. Use an executor budget when you want to limit the time
+or work spent across all the restarts.
 
 ## Implementation
 

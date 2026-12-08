@@ -27,10 +27,12 @@ smooth objective, [LINCOA](../lincoa/) can use a quadratic objective model.
 
 ## How it works
 
-At each stage, $n+1$ interpolation points in $n$ dimensions determine affine
-models $\hat f$ and $\hat c_j$ for the objective and constraint residuals.
-COBYLA seeks a step within its trust region that improves these models.
-It compares points using the objective and the maximum violation,
+Suppose you know the values of the objective and constraints at
+several nearby points. COBYLA uses these samples to estimate how each
+quantity changes as you move. In $n$ dimensions, $n+1$ points form a
+simplex, and the solver fits an affine model to the values at its
+vertices. Since a trial can improve the objective while violating a
+constraint, COBYLA compares the two effects with a penalty.
 
 $$
 f(x)+\mu\max\bigl(0,c_1(x),\ldots,c_m(x)\bigr),
@@ -51,16 +53,20 @@ inequality $x_1^2+x_2^2-1\le0$.
 
 ## Practical considerations
 
-COBYLA compares constraint residuals in the units you supply. Rescaling a
-row by a positive constant keeps the feasible set and changes how much that
-row influences the search. Use comparable scales for violations you want
-the solver to treat alike.
+Suppose one constraint measures a length in meters and another
+measures a similar length in millimeters. The same physical violation
+has a much larger numerical value in millimeters, so that constraint
+would dominate the maximum violation. Convert the constraints to
+comparable scales if you want violations of the same size to have
+similar influence on the search.
 
 ## Benchmarks
 
-Basin, the `cobyla` crate, and NLopt minimize a quadratic that penalizes
-deviations from one and differences between adjacent coordinates. Each
-coordinate lies in $[0,2]$, and the average coordinate is at most $0.75$.
+In this benchmark, we compare Basin, the `cobyla` crate, and NLopt
+on a quadratic that penalizes differences between adjacent coordinates
+and deviations from one. The coordinates must lie in $[0,2]$, and
+their average may be at most $0.75$. The average constraint keeps the
+solvers from simply moving every coordinate to one.
 
 <CompetitorFigure solver="cobyla" problem="quadratic_30d" />
 

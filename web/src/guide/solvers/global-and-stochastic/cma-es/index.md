@@ -28,10 +28,13 @@ box, see [bounded CMA-ES](../bounded-cma-es/).
 
 ## How it works
 
-At generation $k$, CMA-ES draws a population from
-$\mathcal N(m_k,\sigma_k^2 C_k)$. Let $x_{(i)}$ be the sample with the
-$i$th-lowest objective. With positive weights $w_i$ that sum to one over
-the best $\mu$ samples, the next mean is
+Suppose the best points in a population tend to lie in the same
+direction from the center. We can move the next population that way,
+and we can also spread it out in that direction to explore farther.
+CMA-ES does both. At generation $k$ it samples from a Gaussian with
+mean $m_k$ and covariance $\sigma_k^2 C_k$. If $x_{(i)}$ is the
+sample with the $i$th-lowest objective, the new mean averages the
+best $\mu$ points using positive weights $w_i$ that sum to one.
 
 $$
 m_{k+1}=\sum_{i=1}^{\mu}w_i x_{(i)}.
@@ -55,18 +58,25 @@ five coordinates are all $1$.
 
 ## Practical considerations
 
-Choose $\sigma$ for the region you want to explore around the initial mean.
-Use `with_stds` when different coordinates need different scales. The
-initial standard deviation of coordinate $i$ is then $\sigma\,s_i$, where
-$s_i$ is the supplied factor. Each generation evaluates the full population
-and its mean. A generation or evaluation limit is a natural way to allocate
-work.
+Choose the initial scale $\sigma$ for the distance worth exploring
+around your starting point. If one parameter varies over tens of units
+and another only over tenths, use `with_stds` to give them different
+initial scales. With factor $s_i$ for coordinate $i$, its initial
+standard deviation is $\sigma s_i$.
+
+A larger population explores more points before changing the
+distribution. When evaluations are expensive, count the whole
+population and the extra evaluation at its mean when planning the
+budget.
 
 ## Benchmarks
 
-Basin and the `cmaes` crate run active CMA-ES on two problems with the
-same initial mean and scale. The rotated ellipsoid tests a quadratic
-with widely varying curvature. Ackley adds many local minima.
+In these benchmarks, we compare Basin and the `cmaes` crate on a
+rotated ellipsoid and the Ackley function. The ellipsoid has very
+different curvatures along its principal axes, and those axes are
+rotated away from the coordinates. Ackley gives the search several
+local minima to explore. Both libraries use active covariance adaptation
+and start with the same mean and scale.
 
 <CompetitorFigure solver="cmaes" problem="rotated_ellipsoid" />
 

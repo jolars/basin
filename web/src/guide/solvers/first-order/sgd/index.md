@@ -27,8 +27,12 @@ gradient evaluation. [Bottou (2012)](#ref-bottou-2012)
 
 ## How it works
 
-Suppose the objective averages losses $\ell_1,\ldots,\ell_n$. For a batch of
-indices $B_k$, Basin uses the average gradient
+Suppose you are fitting a model to a million observations. One full
+gradient would use all million before you could update the model. With
+SGD, you can make an update after only a batch. Write
+$\ell_1,\ldots,\ell_n$ for the individual losses and $B_k$ for the
+indices in the current batch. Basin averages the gradients for those
+observations and takes a step with learning rate $\alpha$.
 
 $$
 g_k = \frac{1}{|B_k|}\sum_{i\in B_k}\nabla \ell_i(x_k),
@@ -56,10 +60,15 @@ per step.
 
 ## Practical considerations
 
-The learning rate is constant. Batch gradients can keep the iterates moving
-even near the minimum, so the rate affects the variation you see at the end of
-the run. Choose a batch size that divides the number of observations if you
-want every sample to be included in each epoch.
+Near a minimum, one batch may pull a parameter in one direction and
+the next batch may pull it back. If the iterates keep moving more
+than you want at the end of the run, try a smaller learning rate or
+a larger batch. A smaller rate also slows progress earlier in the run,
+and a larger batch costs more per update.
+
+Basin uses full batches. For example, a batch size of 50 uses all 1,000
+observations in an epoch. With a batch size of 64, the last 40 are
+skipped after shuffling.
 
 ## Implementation
 

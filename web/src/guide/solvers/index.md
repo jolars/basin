@@ -4,9 +4,11 @@
 
 # Choosing a solver
 
-Start with the objective, constraints, and derivatives you can supply.
-The selector below suggests methods that fit your problem. Browse the
-sidebar for the individual guides.
+Start with what you know about the problem. Can you compute a
+gradient? Does each parameter have its own bounds, or do the
+constraints involve several parameters at once? These answers
+help narrow down the choice. Use the selector below to find a
+starting point, or browse the guides by solver family.
 
 <SolverFinder />
 

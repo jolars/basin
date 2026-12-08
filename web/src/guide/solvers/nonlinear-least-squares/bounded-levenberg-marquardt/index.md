@@ -26,11 +26,16 @@ if a dense fit needs minimum-norm steps or fixed parameters.
 
 ## How it works
 
-Write $g=J^\top r$. The Coleman–Li scale $v_i$ is the distance from $x_i$ to
-the bound toward which $-g_i$ points. It is $1$ when that side is unbounded
-or $g_i=0$. Let $D=\operatorname{diag}(v_i^{-1/2})$ and let $C$ have diagonal
-entry $|g_i|/v_i$ on coordinates with a bound in the descent direction and
-zero elsewhere. Basin computes a step from
+Suppose a parameter is close to its upper bound and the gradient
+suggests increasing it. The model should account for the small
+distance available in that direction. Write $g=J^\top r$ for the
+gradient with Jacobian $J$ and residuals $r$. The Coleman–Li scale
+$v_i$ is the distance from $x_i$ to the bound toward which $-g_i$
+points, or $1$ when that side is unbounded or $g_i=0$. The diagonal
+matrix $D=\operatorname{diag}(v_i^{-1/2})$ uses those distances to
+weight the damping. The correction $C$ adds $|g_i|/v_i$ to the
+diagonal of a coordinate with a bound in its descent direction.
+Basin then solves the following system for the step $p$.
 
 $$
 (J^\top J+C+\mu D^2)p=-g.
@@ -51,9 +56,12 @@ moves the solution to $(2,2)$, where the cost is $1/2$.
 
 ## Practical considerations
 
-Declare the bounds on the residual problem. Basin moves the starting point
-into the strict interior because the scaling involves inverse distances to
-the bounds. Each interval must leave room for the coordinate to move.
+Declare the bounds on the residual problem. If the seed lies on a
+bound, Basin moves it inside the interval before building the model,
+because the scale uses the inverse distance to the bound. If a
+parameter must stay fixed, remove it from the variables you pass
+to bounded LM or use [trust-region reflective](../trust-region-reflective/),
+which accepts equal bounds.
 
 ## Implementation
 

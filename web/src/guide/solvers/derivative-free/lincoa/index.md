@@ -26,8 +26,12 @@ specializes in boxes, and [COBYLA](../cobyla/) can use nonlinear constraints.
 
 ## How it works
 
-As in [NEWUOA](../newuoa/), the quadratic $q_k$ interpolates objective
-values at a set of nearby points. The next step approximately solves
+Even without an objective gradient, a linear constraint tells you
+exactly which directions take you out of the feasible region.
+LINCOA combines that information with a quadratic $q_k$ fitted to
+nearby objective values, as in [NEWUOA](../newuoa/). From $x_k$, it
+looks for a move $p$ within distance $\Delta_k$ that lowers the model
+while respecting the linear inequalities $A(x_k+p)\le b$.
 
 $$
 \min_p q_k(p)
@@ -51,10 +55,15 @@ $(1,1)$. The example attaches this constraint with `Constrained`.
 
 ## Practical considerations
 
-Start at a feasible point. If a row is violated at the start, LINCOA relaxes
-its right-hand side to admit that point, which changes the problem. The
-objective must also be defined at infeasible points because interpolation and
-geometry steps can sample outside the constraints.
+Check the initial point against the actual constraints before you
+run. If you start with $x_1+x_2=3$ under the inequality $x_1+x_2\le2$,
+LINCOA relaxes the right-hand side so the starting point is allowed.
+That gives the solver a different feasible region.
+
+Even from a feasible start, LINCOA can sample outside the constraints
+while improving the model. If the objective is only defined on the
+feasible set, check that the model's trial evaluations make sense for
+your problem.
 
 ## Implementation
 

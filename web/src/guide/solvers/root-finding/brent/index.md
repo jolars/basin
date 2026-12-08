@@ -26,7 +26,10 @@ from values alone. For minimizing a scalar function, see
 
 ## How it works
 
-Given two points $a,b$ with different function values, the secant proposal is
+If you have function values at two points $a$ and $b$, draw a line
+through the two samples and see where it crosses zero. That crossing
+is a guess for the root of the original function, called the secant
+proposal.
 
 $$
 x_\mathrm{sec}=b-f(b)\frac{b-a}{f(b)-f(a)}.
@@ -51,14 +54,19 @@ within the supplied domain until it finds a sign change. Then
 
 ## Practical considerations
 
-Keep the interval inside a continuous part of the function's domain.
-For a function with several roots, choose endpoints around the region
-where you want to find one.
+Choose the interval around the crossing you want. If there are
+several roots, a smaller bracket that isolates one of them gives
+you control over which root the solver finds. Also check that the
+function is continuous throughout the interval. A sign change
+across a pole, for example, can come from the function jumping from negative infinity to
+positive infinity.
 
 ## Benchmarks
 
-Basin and argmin use Brent's method to find the positive root of
-$x^2-2$ on $[0,2]$ and the root of $\cos(x)-x$ on $[0,1]$.
+In this benchmark, we compare Brent root finding in Basin and
+argmin on two equations. We use $[0,2]$ to find the positive
+root of $x^2-2$ and $[0,1]$ to find where $\cos(x)$ crosses $x$.
+Both libraries get the same bracket for each equation.
 
 See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#scalar-methods)
 for details on the comparison.

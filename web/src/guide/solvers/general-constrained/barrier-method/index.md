@@ -27,7 +27,11 @@ only has to be defined there. For linear equalities, see the
 
 ## How it works
 
-For rows $a_i^\top$ of $A$, the inner solver minimizes
+Consider one inequality $a_i^\top x\le b_i$. The slack
+$b_i-a_i^\top x$ is positive inside the feasible region and goes to
+zero as you approach the boundary. The log barrier makes those small
+slacks increasingly expensive. With weight $\mu$, the inner solver
+minimizes the following function.
 
 $$
 \phi_\mu(x)=f(x)-\mu\sum_{i=1}^{m}\log(b_i-a_i^\top x).
@@ -57,11 +61,12 @@ backtracking on the barrier objective.
 
 ## Practical considerations
 
-Use an inner solver with Armijo backtracking, such as BFGS or gradient descent
-with `Backtracking::new()`. The barrier gives out-of-domain trials infinite
-cost, and backtracking can shorten the step until it stays inside. Use
-gradient descent without momentum so the accepted line-search point is the
-one it takes.
+Use an inner line search that can recover from a proposal outside
+the feasible region. For example, pass `Backtracking::new()` to
+gradient descent or BFGS. An outside trial has infinite barrier
+cost, so the search can shorten it until the trial is inside. With
+gradient descent, leave momentum off so the solver takes the point
+the line search actually accepted.
 
 ## Implementation
 

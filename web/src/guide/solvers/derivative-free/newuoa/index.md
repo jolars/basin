@@ -28,11 +28,16 @@ constraints.
 
 ## How it works
 
-At $x_k$, the model has the form $q_k(p)=a_k+g_k^\top p+\tfrac12p^\top H_kp$.
-For each interpolation point $z_j$, impose $q_k(z_j-x_k)=f(z_j)$. A full
-quadratic takes $(n+1)(n+2)/2$ points in $n$ dimensions. NEWUOA can work with
-fewer by choosing the new Hessian to minimize $\|H_k-H_{k-1}\|_F$ subject to
-interpolation.
+NEWUOA builds a quadratic through objective values sampled around
+the current point $x_k$. Write $q_k(p)=a_k+g_k^\top p+\tfrac12p^\top H_kp$
+for the predicted value after moving by $p$. At a sampled point $z_j$,
+the prediction must match the value we already have,
+$q_k(z_j-x_k)=f(z_j)$.
+
+A full quadratic would take $(n+1)(n+2)/2$ samples in $n$ dimensions.
+With fewer samples, several models can fit the same values. NEWUOA
+chooses the one that changes the curvature matrix least, measured by
+$\|H_k-H_{k-1}\|_F$.
 
 A trial step approximately minimizes $q_k(p)$ for $\|p\|_2\le\Delta_k$.
 The reduction in $f$ relative to the predicted reduction determines how to
@@ -52,16 +57,22 @@ initial radius sets the scale of the first interpolation points.
 
 ## Practical considerations
 
-The default interpolation set evaluates $2n+1$ points at initialization.
-`with_npt` lets you use up to the number needed for a full quadratic.
-Choose the initial radius in parameter units. For parameters with very
-different units, rescale them so that the initial samples cover useful
-distances along every axis.
+Choose the initial radius in the units of your parameters. For
+example, if moving one parameter by $1$ is a useful first change but
+moving another by $1$ is enormous, rescale them before using one
+radius for both.
+
+The default spends $2n+1$ evaluations on the first model. A larger
+interpolation set via `with_npt` gives the model more values to fit,
+at the cost of using more of your evaluation budget before the first
+model-based step.
 
 ## Benchmarks
 
-Basin and NLopt run NEWUOA on the Styblinski–Tang function, a sum of
-quartic terms with multiple minima. Both start at the origin.
+Here we compare Basin and NLopt on the Styblinski–Tang function.
+The objective is a sum of quartic terms and has several minima.
+We start both NEWUOA implementations at the origin and let each build
+its own local model from objective values.
 
 <CompetitorFigure solver="newuoa" problem="styblinski" />
 

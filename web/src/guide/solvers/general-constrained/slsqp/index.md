@@ -30,9 +30,16 @@ nonlinear feasible region. If you have only bounds, see
 
 ## How it works
 
-Write $h(x)=0$ for the equalities and $c(x)\le 0$ for the inequalities.
-At $x$, with objective gradient $g$ and Lagrangian Hessian approximation $B$,
-the step solves
+Suppose a trial would reduce the objective but move you outside a
+curved constraint. SLSQP uses both the objective and constraint
+derivatives to work out a better direction. At each point $x$, it
+linearizes the constraints and builds a quadratic model. It uses
+the objective gradient $g$ and a curvature matrix $B$ that accounts
+for the constraints as well as the objective.
+
+Write $h=0$ for the equalities, $c\le0$ for the inequalities, and
+$[\ell,u]$ for any box bounds. The step $p$ comes from the resulting
+quadratic problem.
 
 $$
 \begin{aligned}
@@ -62,17 +69,23 @@ objective and the disk constraint.
 
 ## Practical considerations
 
-Declare the full constraint set with `Constrained` or implement `Constraints`
-directly. The rows of `ConstraintJacobian` are the nonlinear equalities
-followed by the nonlinear inequalities. Linear derivatives come from their
-declared matrices. Callbacks should accept points outside the nonlinear and
-linear feasible region. Basin clips trials to the declared box.
+Declare every constraint in the problem with `Constrained` or by
+implementing `Constraints` directly. If you have one nonlinear
+equality and two nonlinear inequalities, return three rows from
+`ConstraintJacobian`, with the equality first. Basin already has
+the derivatives for any linear constraints in their declared matrices.
+
+During the search, a point can violate the linear or nonlinear
+constraints. Write those callbacks so they can be evaluated there.
+Basin clips trial points to the box when you declare one.
 
 ## Benchmarks
 
-Basin, the `slsqp` crate, and NLopt minimize a quadratic that couples
-adjacent coordinates. The feasible region is a ball defined by
-$\sum_i x_i^2/n\le0.75^2$ for $n$ coordinates.
+We compare Basin, the `slsqp` crate, and NLopt on a quadratic with a
+ball constraint. The objective penalizes differences between
+neighboring coordinates. The constraint $\sum_i x_i^2/n\le0.75^2$
+limits their root mean square, putting the solution on the surface
+of the ball.
 
 <CompetitorFigure solver="slsqp" problem="constrained_quadratic" />
 

@@ -28,10 +28,13 @@ using feasible samples. For general linear constraints, see
 
 ## How it works
 
-The model $q_k(p)=a_k+g_k^\top p+\tfrac12p^\top H_kp$ interpolates function
-values at nearby points. As the interpolation set changes, BOBYQA chooses the
-new Hessian to minimize its change in Frobenius norm. The trial step solves
-approximately
+Think of the model as a quadratic drawn through the objective values
+we already have. At the current point $x_k$, it predicts the cost of a
+move $p$ as $q_k(p)=a_k+g_k^\top p+\tfrac12p^\top H_kp$. There can be
+many quadratics through the same points, so BOBYQA picks the one whose
+curvature matrix $H_k$ changes least in Frobenius norm. It then looks
+for a step that lowers this model and stays both near $x_k$ and inside
+the box.
 
 $$
 \min_p q_k(p)
@@ -55,18 +58,23 @@ $(2,-1)$ to $(1,-1)$.
 
 ## Practical considerations
 
-Supply both bound vectors. Remove fixed coordinates from the parameter vector
-so each interval has room for interpolation. Basin can move the start away
-from a face to build the initial interpolation set, and it reduces an initial
-radius that is too large for the narrowest interval. In $n$ dimensions,
-initialization evaluates $2n+1$ points by default. Change that count with
-`with_npt` if you want to fit a more fully determined quadratic.
+Supply both bound vectors and remove coordinates whose values are
+fixed. Each free coordinate needs enough room for the first set of
+samples. For example, if you start at a bound and the first samples
+would fall outside the box, Basin can move the start inward. It also
+reduces the initial radius if it is too large for the narrowest interval.
+
+By default, the first model uses $2n+1$ evaluations for $n$ free
+parameters. `with_npt` lets you use more points if you want to spend
+more evaluations on the initial model.
 
 ## Benchmarks
 
-Basin and NLopt run BOBYQA on two box-constrained problems. The bounded
-Powell singular function has flat quartic directions near its minimum.
-The rotated quadratic has a cross term and a solution on a box face.
+We compare the BOBYQA implementations in Basin and NLopt on two
+problems with box bounds. The bounded Powell singular function gives
+the solver quartic directions that flatten near the minimum. The
+rotated quadratic couples the variables and places the solution on
+a face of the box.
 
 <BobyqaFigure />
 

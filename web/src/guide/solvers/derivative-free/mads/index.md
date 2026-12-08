@@ -28,10 +28,13 @@ dimensions. For expensive evaluations of a smooth objective, compare
 
 ## How it works
 
-At an incumbent $x$, Basin polls trial points of the form
-$x\pm\Delta_m d_j$ for an orthogonal integer basis $d_1,\ldots,d_n$. It
-constructs the directions deterministically from a Halton sequence and a
-Householder reflection. The poll can stop as soon as it finds an improvement.
+Imagine laying a grid around the point you want to improve. MADS tries
+a few grid points nearby and can stop the poll as soon as one is better.
+Write $x$ for the center of the poll, $\Delta_m$ for the mesh spacing, and
+$d_1,\ldots,d_n$ for the directions. The trials have the form
+$x\pm\Delta_m d_j$. Basin builds an orthogonal basis of integer directions
+using a Halton sequence and a Householder reflection, so the poll can
+change orientation as the mesh gets finer.
 
 A successful poll coarsens the mesh and a failed poll refines it. The mesh
 size $\Delta_m$ can shrink faster than the poll size. This makes more

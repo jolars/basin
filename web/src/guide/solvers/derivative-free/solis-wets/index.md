@@ -26,10 +26,13 @@ useful as a local step in a [search chain](../../memetic/ma-ls-ch-sw/).
 
 ## How it works
 
-Starting from $x$, draw $\varepsilon\sim\mathcal N(0,\rho^2 I)$ and form
-$p=b+\varepsilon$, where $b$ is the current bias. Try $x+p$ first, then
-$x-p$ if the forward step fails to improve the objective. With Basin's
-default coefficients the bias is updated by
+A random step can be useful even when it points the wrong way. In
+that case, Solis–Wets gives the opposite direction a chance before
+drawing again. At the current point $x$, draw a Gaussian perturbation
+$\varepsilon\sim\mathcal N(0,\rho^2 I)$ and add a bias $b$ learned from
+successful moves. Try $x+p$ first, where $p=b+\varepsilon$, then $x-p$
+if needed. With Basin's default coefficients, the outcome changes
+the bias for the next draw.
 
 $$
 b \leftarrow
@@ -55,11 +58,12 @@ proposals reproducible.
 
 ## Practical considerations
 
-`with_initial_step_size` sets the initial standard deviation in each
-coordinate. Rescale coordinates if equal displacements represent very
-different changes. Use an iteration or evaluation budget for a fixed amount
-of work, or `with_absolute_step_size_tolerance` to stop when the sampling
-scale is small.
+`with_initial_step_size` sets the initial standard deviation in
+every coordinate. Choose it on the scale of a useful first move.
+If two coordinates have very different units, rescale them so that
+the same initial spread is reasonable for both. You can limit the
+work with an evaluation budget or end the search when the sampling
+scale falls below `with_absolute_step_size_tolerance`.
 
 ## Implementation
 

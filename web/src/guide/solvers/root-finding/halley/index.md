@@ -27,7 +27,11 @@ derivative alone, try [Newton](../newton/).
 
 ## How it works
 
-Let $\delta_k=f(x_k)/f'(x_k)$ be the Newton correction. Halley proposes
+Newton's method estimates where the tangent line crosses zero.
+If the function bends sharply, the line can give a poor guess.
+Halley also uses the second derivative to account for some of that
+bending. Write $\delta_k=f(x_k)/f'(x_k)$ for the correction Newton
+would make at $x_k$. Halley adjusts its size as follows.
 
 $$
 x_{k+1}=x_k-\frac{\delta_k}

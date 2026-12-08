@@ -26,9 +26,12 @@ For sparse Jacobians, use [Cholesky LM](../levenberg-marquardt/).
 
 ## How it works
 
-Let $r$ be the residuals, $J$ the Jacobian, and $D$ the diagonal scaling from
-[Levenberg–Marquardt](../levenberg-marquardt/). For a damping value $\mu$,
-the step solves
+The step is the same damped least-squares problem as in
+[Levenberg–Marquardt](../levenberg-marquardt/). The difference is
+how we solve it. If $r$ is the residual vector and $J$ its Jacobian,
+the first group of rows below predicts the new residuals.
+The second group penalizes the size of the step according to the
+diagonal scaling $D$ and damping parameter $\mu$.
 
 $$
 \min_p\left\|

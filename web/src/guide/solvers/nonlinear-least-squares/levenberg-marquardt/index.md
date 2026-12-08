@@ -29,8 +29,11 @@ has nearly dependent columns. For box bounds, see
 
 ## How it works
 
-With residuals $r$ and Jacobian $J$ at the current iterate, LM regularizes
-the linear least-squares problem,
+A Gauss–Newton step can look good in the linear model and still
+travel too far for that model to be reliable. LM adds a penalty
+for a large step. With residuals $r$ and Jacobian $J$ at the current
+point, it balances the predicted residual sum of squares against
+the size of the move $p$.
 
 $$
 \min_p \left\{
@@ -60,18 +63,25 @@ objective from the residuals.
 
 ## Practical considerations
 
-Select `LmDamping::Nielsen` to update $\mu$ directly from the gain ratio.
-`with_tau` sets the initial damping scale for this strategy. The
-trust-region strategy instead takes an initial radius factor through
-`with_initial_step_bound`. See [Nielsen (1999)](#ref-nielsen-1999) and
-[Madsen, Nielsen, and Tingleff (2004), Section 3.2](#ref-madsen-nielsen-tingleff-2004).
+Start with the default trust-region damping. If the first trials
+move much farther than seems useful for your fit, you can reduce
+the initial radius factor with `with_initial_step_bound`. The
+solver still adapts the radius as it learns how well its model
+predicts improvement.
+
+`LmDamping::Nielsen` adjusts the damping parameter directly as
+trials succeed or fail. If you choose this strategy, tune its
+initial damping with `with_tau`.
+[Nielsen (1999)](#ref-nielsen-1999) and
+[Madsen, Nielsen, and Tingleff (2004), Section 3.2](#ref-madsen-nielsen-tingleff-2004)
 
 ## Benchmarks
 
-Basin and the `levenberg-marquardt` crate fit 16 exponential curves
-jointly. Each curve has its own amplitude and decay rate. Both
-implementations use the dense Jacobian and solve the damped
-least-squares system with pivoted QR.
+Here we compare Basin and the `levenberg-marquardt` crate on a
+joint fit of 16 exponential curves. Each curve has its own
+amplitude and decay rate, so the solver estimates 32 parameters
+in one fit. Both implementations use a dense Jacobian and solve
+the damped least-squares problem with pivoted QR.
 
 <CompetitorFigure solver="lm" problem="exp_fit" />
 

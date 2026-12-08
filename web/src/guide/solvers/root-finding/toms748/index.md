@@ -28,12 +28,16 @@ secant step.
 
 ## How it works
 
-After a startup secant step, each cycle uses two interpolation trials
-followed by a longer secant step. When four distinct function values
-are available, the interpolation fits a cubic $q$ to $(f(x_i),x_i)$ and
-proposes $q(0)$. If lower-order interpolation is needed, the solver can
-instead fit a quadratic to $(x_i,f(x_i))$ and use Newton steps on that
-polynomial.
+TOMS 748 tries to learn the shape of the curve from several
+previous evaluations. When it has four distinct values, it can
+fit a cubic $q$ to the pairs $(f(x_i),x_i)$ and try $q(0)$.
+Swapping the axes makes the polynomial predict a position from a
+function value, which is exactly what we want at zero.
+
+The solver starts with a secant step. Each later cycle tries two
+interpolation steps and then a longer secant step. If it needs
+a lower-order fit, it can model $f$ directly with a quadratic
+and take Newton steps on that polynomial.
 
 Each trial reduces the bracket by sign. If the cycle has left more than
 half the starting width, Basin bisects. This follows Algorithm 4.2 with

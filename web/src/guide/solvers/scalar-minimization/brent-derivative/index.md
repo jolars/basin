@@ -27,8 +27,11 @@ dominate the cost of solving, use [Brent minimization](../brent/).
 
 ## How it works
 
-Let $x$ be the best point and $w$ another retained sample. A secant
-estimate of a zero of $f'$ has the form
+A derivative tells us whether to look to the left or right of
+a point for a lower value. With two derivatives we can do more.
+Draw a line through $f'(x)$ and $f'(w)$, where $x$ is the best point
+so far and $w$ is another sampled point. Its crossing of zero
+gives a proposal for where the objective will level out.
 
 $$
 x_\mathrm{trial}=x-f'(x)\frac{x-w}{f'(x)-f'(w)}.
@@ -53,9 +56,11 @@ its scalar derivative $3x^2-3$.
 
 ## Practical considerations
 
-Use an interval that isolates the minimum you want. At an endpoint
-minimum the derivative can be nonzero, and the interval test handles
-that case by reducing the bracket.
+Pick an interval that isolates the minimum you want. If you are
+minimizing over a closed interval and the objective keeps
+decreasing as you approach the upper bound, the best point is at
+the bound even though the derivative there can be negative.
+The interval search can narrow in on that point.
 
 ## Implementation
 

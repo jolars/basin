@@ -26,11 +26,14 @@ box constraints, use [bounded CMA injection](../bounded-cma-inject/).
 
 ## How it works
 
-After a [CMA-ES](../../global-and-stochastic/cma-es/) generation, Basin
-starts fresh local solves from the best $k$ members. Let $z$ be a local
-solution and $m,\sigma,C$ the updated mean, scale, and covariance shape.
-Basin forms the standardized displacement $y=(z-m)/\sigma$ and shortens
-it if necessary,
+A point drawn by [CMA-ES](../../global-and-stochastic/cma-es/) may
+land in a good region without being the best point in that region.
+After a generation, Basin starts a local solve from each of the
+best $k$ samples. To bring a local result $z$ back into the population,
+we first measure its distance from the updated mean $m$ in units of
+the current distribution's scale $\sigma$ and shape $C$.
+The standardized move $y=(z-m)/\sigma$ is shortened if it is too far
+from that distribution.
 
 $$
 y' = \frac{y}{\max(1,\|C^{-1/2}y\|_2/c_y)}.
@@ -51,10 +54,11 @@ Use Nelder–Mead to refine members of a seeded CMA-ES search on a sphere.
 
 ## Practical considerations
 
-The default is one refinement per generation. `with_k` sets how many
-members to refine and `with_inner_max_iter` limits the work on each.
-Increasing either spends more of the evaluation budget on the basins
-already found.
+Start by refining one member per generation, the default. Increase
+`with_k` if you want to refine more members, or `with_inner_max_iter`
+if the promising members need longer local solves. Either change
+spends calls that would otherwise be available for later generations.
+If each local solve is expensive, start by keeping both settings small.
 
 ## Implementation
 

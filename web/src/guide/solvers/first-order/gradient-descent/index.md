@@ -29,8 +29,10 @@ the valley while you make little progress along it. Directions from
 
 ## How it works
 
-Write $g_k = \nabla f(x_k)$ for the gradient at the current iterate. The
-steepest descent direction in the Euclidean norm is $-g_k$, so the update is
+Think of standing on a hillside and looking for the steepest way down.
+At $x_k$, the gradient $g_k=\nabla f(x_k)$ points the other way, toward
+the steepest increase. The solver reverses that direction and moves a
+distance controlled by the step length $\alpha_k$.
 
 $$
 x_{k+1} = x_k - \alpha_k g_k.
@@ -63,16 +65,23 @@ well at this scale.
 
 ## Practical considerations
 
-A line search is useful when one step size is hard to choose. Pass
-`Backtracking::new()` to `GradientDescent::with_line_search` to start with
-backtracking. With momentum and a line search, the search tests the step along
-$-g_k$. Basin then adds the momentum term and evaluates the resulting point.
+If a fixed step makes the objective rise or sends the iterates back
+and forth, try a line search. For example, pass `Backtracking::new()`
+to `GradientDescent::with_line_search`. Backtracking tries a shorter
+step when the decrease is too small for the distance traveled. This
+costs extra objective evaluations but saves you from having to pick a
+single step length that works everywhere.
+
+If you also enable momentum, Basin tests the move along $-g_k$
+before adding the momentum term. The point it evaluates after adding
+momentum can differ from the point the search accepted.
 
 ## Benchmarks
 
-Basin and argmin use gradient descent with a Moré–Thuente line search
-on chained Rosenbrock. Both start with alternating coordinates
-$(-1.2,1,-1.2,1,\ldots)$.
+In this benchmark, we compare Basin and argmin on chained Rosenbrock.
+The function couples neighboring coordinates, creating a narrow valley
+that makes the step length important. We start both solvers at
+$(-1.2,1,-1.2,1,\ldots)$ and use a Moré–Thuente line search for both.
 
 <CompetitorFigure solver="gd" problem="rosenbrock" />
 

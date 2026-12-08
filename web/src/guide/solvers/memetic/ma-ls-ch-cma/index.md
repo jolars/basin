@@ -25,11 +25,16 @@ with linear storage, use [Solis–Wets chains](../ma-ls-ch-sw/).
 
 ## How it works
 
-The [chain algorithm](../ma-ls-ch/) chooses a member for refinement after
-a steady-state genetic search. A new local distribution at member $x_i$
-starts with mean $x_i$ and scale
-$\sigma_i=\tfrac12\min_{j\ne i}\|x_i-x_j\|_2$, with a fallback if the
-distance is unusable.
+When a local CMA-ES search has learned a promising direction,
+starting it over would throw that information away. The
+[chain algorithm](../ma-ls-ch/) can instead return to the same
+distribution later. For a new chain at population member $x_i$,
+start the mean at $x_i$ and set the scale to half the distance
+to its closest neighbor,
+$\sigma_i=\tfrac12\min_{j\ne i}\|x_i-x_j\|_2$. This gives the first
+local samples a scale that reflects how crowded the population is
+near that point. A fallback supplies the scale when the distance
+cannot be used.
 
 A segment runs [CMA-ES](../../global-and-stochastic/cma-es/) for its
 evaluation allowance and returns its best evaluated point. When the
@@ -48,9 +53,11 @@ segments.
 
 ## Practical considerations
 
-The sampling box covers the population search. The local Gaussian samples
-can leave it. `with_inner_lambda` sets the local population size, and each
-CMA generation completes before the segment checks its remaining allowance.
+The sampling box defines the region for the population search.
+A local Gaussian draw can fall outside it. Choose `with_inner_lambda`
+with the local segment's allowance in mind. A large population spends
+more evaluations on each distribution update, and the segment always
+finishes its current generation before checking its allowance.
 
 ## Implementation
 

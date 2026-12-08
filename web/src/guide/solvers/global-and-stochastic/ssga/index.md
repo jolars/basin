@@ -27,9 +27,13 @@ worst member. This is the population search used by
 
 ## How it works
 
-Choose a parent at random. From a small random pool, choose the second
-parent farthest from the first in Euclidean distance. For a pair of parent
-coordinates $a,b$, draw a child coordinate uniformly from
+If two parents are nearly identical, drawing a child between them
+will usually keep the search in the same part of the box. Basin
+chooses the first parent at random and picks the farthest from it
+among a small pool of possible second parents. For coordinates
+$a$ and $b$ from the parents, the child's coordinate is drawn
+uniformly from the interval below. The parameter $\alpha$ controls
+how far that interval extends beyond the two parents.
 
 $$
 [\min(a,b)-\alpha|a-b|,\ \max(a,b)+\alpha|a-b|]\cap[\ell,u].
@@ -52,10 +56,15 @@ The seed determines the initial population and subsequent draws.
 
 ## Practical considerations
 
-Distances for choosing parents use the raw coordinates. Rescale parameters
-if one unit of distance should have comparable influence across coordinates.
-`with_blx_alpha` controls how far a child can begin beyond its parents.
-`with_bga_range_fraction` controls mutation size relative to the box width.
+Parent selection uses ordinary distances in the supplied coordinates.
+A parameter measured in thousands can dominate a parameter that varies
+between zero and one. If both should contribute to the choice, scale them
+to comparable ranges.
+
+`with_blx_alpha` controls how far a child can begin beyond its
+parents. `with_bga_range_fraction` controls mutation size relative to
+the full interval, so it still sets the size of possible moves after
+the population has gathered in a small region.
 
 ## Implementation
 

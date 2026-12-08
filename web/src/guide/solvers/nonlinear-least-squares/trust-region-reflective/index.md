@@ -28,12 +28,19 @@ Jacobians, see [bounded LM](../bounded-levenberg-marquardt/).
 
 ## How it works
 
-For the objective $\tfrac12\|r(x)\|^2$, let $r$ and $J$ be the residuals and
-Jacobian at $x$, and write $g=J^\top r$. Define $v_i$ as the distance to the
-bound in the direction $-g_i$, or $1$ if that side is unbounded or $g_i=0$.
-With $D=\operatorname{diag}(\sqrt{v_i})$ and
-$C=\operatorname{diag}(g_i\,\mathrm{d}v_i/\mathrm{d}x_i)$, TRF models the
-change in cost from a step $p=Dh$ by
+If the gradient points toward a nearby bound, one coordinate may
+have very little room to move while the rest can still take a long
+step. TRF works in scaled coordinates so a single trust-region
+radius can account for the different distances to the bounds.
+
+For the objective $\tfrac12\|r(x)\|^2$, let $r$ and $J$ be the
+residuals and Jacobian at $x$, with gradient $g=J^\top r$. Write
+$v_i$ for the distance to the bound in direction $-g_i$, or $1$ if
+that side is unbounded or $g_i=0$. The scaling
+$D=\operatorname{diag}(\sqrt{v_i})$ converts a model step $h$ into
+the actual step $p=Dh$. The diagonal term
+$C=\operatorname{diag}(g_i\,\mathrm{d}v_i/\mathrm{d}x_i)$ accounts
+for how the distances change with position. TRF uses the model
 
 $$
 m(h)=(Dg)^\top h+\tfrac12\|JDh\|_2^2+\tfrac12 h^\top C h,
@@ -63,17 +70,23 @@ coordinate, the solution is $(2,2)$ and the cost is $1/2$.
 
 ## Practical considerations
 
-Use equal finite bounds to fix a coordinate. Basin removes fixed coordinates
-from the subproblem and moves the starting point strictly inside the intervals
-for free coordinates. For numerical Jacobians, `BoundedFiniteDiff` keeps
-perturbations inside the box.
+If you know a parameter's value and want to hold it fixed, give it
+equal finite bounds. For example, bounds of $2$ and $2$ keep the
+parameter at $2$ while the solver fits the others. Basin removes
+that coordinate from the trust-region model and moves the starting
+values of the remaining coordinates strictly inside their intervals.
+
+When you approximate the Jacobian by finite differences, use
+`BoundedFiniteDiff` if your residual function is only defined
+inside the box. It keeps the probes within the declared bounds.
 
 ## Benchmarks
 
-The comparison pairs Basin TRF with rmpfit's bounded Levenberg–Marquardt.
-The first problem fits an exponential decay with an offset,
-$a\exp(-bt)+c$. The second fits the residuals $a^2-4$, $b-a$, and $c-3$
-with an upper bound on $a$ that is active at the solution.
+In these benchmarks, we compare Basin TRF with rmpfit's bounded
+Levenberg–Marquardt method. The first problem fits an exponential
+decay with an offset, $a\exp(-bt)+c$. The second minimizes the sum
+of squares of $a^2-4$, $b-a$, and $c-3$. The interval
+$0.25\le a\le1$ prevents the first residual from reaching zero.
 
 <TrustRegionReflectiveFigure />
 

@@ -29,8 +29,14 @@ The default update and line search are due to
 
 ## How it works
 
-Let $g_k=\nabla f(x_k)$ and start with $d_0=-g_0$. A line search picks
-$\alpha_k$, giving $x_{k+1}=x_k+\alpha_k d_k$. The next direction is
+Imagine the solver has just crossed a narrow valley. The new descent
+direction may point back across it, even though the last step made some
+progress along the valley. Nonlinear conjugate gradient uses some of
+that previous direction in the next step.
+
+Start with $d_0=-g_0$, where $g_k=\nabla f(x_k)$. A line search picks
+$\alpha_k$ and moves to $x_{k+1}=x_k+\alpha_k d_k$. The solver then
+combines $-g_{k+1}$ with the direction it just used.
 
 $$
 d_{k+1}=-g_{k+1}+\beta_k d_k.
@@ -63,16 +69,20 @@ $(1,-2)$.
 
 ## Practical considerations
 
-Use `with_update(CgUpdate::PolakRibierePlus)` to change the direction update.
-You can choose the line search independently with
-`NonlinearCg::with_line_search`. Both direction updates can restart
-periodically if you set `with_restart_interval`.
+Start with the default Hager–Zhang update and line search. If you are
+reproducing a run that uses Polak–Ribière+, select it with
+`with_update(CgUpdate::PolakRibierePlus)`. That setting changes how
+the solver builds its direction. Use `NonlinearCg::with_line_search`
+separately if you also need to match how the reference chooses the
+step length. A periodic restart via `with_restart_interval` discards
+the previous direction at regular intervals.
 
 ## Benchmarks
 
-The comparison uses chained Rosenbrock from the alternating start
-$(-1.2,1,-1.2,1,\ldots)$. Basin and argmin both use Polak–Ribière+ with
-a Moré–Thuente line search.
+In this benchmark, we compare the Polak–Ribière+ methods in Basin and
+argmin on chained Rosenbrock. We use the same Moré–Thuente line search
+settings and start both solvers at $(-1.2,1,-1.2,1,\ldots)$, on the side
+of the function's narrow, curved valley.
 
 <CompetitorFigure solver="nonlinear_cg" problem="rosenbrock" />
 

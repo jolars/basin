@@ -27,14 +27,17 @@ available, try [Brent with derivatives](../brent-derivative/).
 
 ## How it works
 
-Basin retains the best point and two other samples. Given three useful
-points, it fits a quadratic $q(t)=At^2+Bt+C$ to the sampled values.
-If $A>0$ and the minimizer $t=-B/(2A)$ gives a suitable step inside
-the interval, the solver tries it. Otherwise, it takes a
-[golden-section step](../golden-section/) toward the larger side of the
-interval. The new objective value updates the interval and sample history.
-See [Brent (1973), Chapter 5](#ref-brent-1973) and
-[Press et al. (1992), Section 10.2](#ref-press-etal-1992).
+Suppose you know the objective at three points near a minimum.
+If the function looks roughly parabolic there, the bottom of the
+parabola gives you a promising next trial. Basin fits
+$q(t)=At^2+Bt+C$ to the sampled values. If the parabola opens
+upward and its minimum $t=-B/(2A)$ gives a suitable move within
+the interval, Basin tries that point. Otherwise it takes a
+[golden-section step](../golden-section/) toward the larger side
+of the interval. The new objective value tells it how to update
+the interval and which samples to keep.
+[Brent (1973), Chapter 5](#ref-brent-1973) and
+[Press et al. (1992), Section 10.2](#ref-press-etal-1992)
 
 ## Example
 
@@ -48,15 +51,19 @@ point to start Brent's method.
 
 ## Practical considerations
 
-If you already know the interval, declare its bounds on the problem and
-pass an interior seed in `PointState`. You can also supply a monotone
-interval directly when the minimum is on its boundary.
+If you already know the interval, declare its bounds on the
+problem and pass a starting point inside it through `PointState`.
+For example, if you know the objective decreases up to an upper
+domain limit, supply that limit as the upper bound. Brent will
+approach the boundary from inside the interval.
 
 ## Benchmarks
 
-Basin and argmin minimize the quadratic $(x-2)^2$ and the quartic
-$d^2(1+d+d^2)$ with $d=x-1.25$. Both use Brent's method with the same
-search intervals and starting points.
+Here we compare Brent minimization in Basin and argmin on two
+one-dimensional functions. We use $(x-2)^2$ for a quadratic and
+$d^2(1+d+d^2)$, with $d=x-1.25$, for a quartic with a different
+shape on either side of the minimum. The intervals and starting
+points are the same in both libraries.
 
 See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#scalar-methods)
 for details on the comparison.

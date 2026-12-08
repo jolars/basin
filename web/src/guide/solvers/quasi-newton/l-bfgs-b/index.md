@@ -28,7 +28,12 @@ projection. [Byrd et al. (1995)](#ref-byrd-lu-nocedal-zhu-1995)
 
 ## How it works
 
-At $x_k$ with gradient $g_k$, L-BFGS-B builds a model of the form
+Consider a point on the upper bound of a parameter whose negative
+gradient points farther up. A projected gradient step leaves that
+coordinate in place while the others can still move.
+L-BFGS-B starts by building a quadratic model of the objective around
+its current point $x_k$. Here $g_k$ is the gradient and $B_k$ is the
+curvature approximation.
 
 $$
 m_k(p) = f(x_k)+g_k^\top p+\tfrac12 p^\top B_k p.
@@ -80,17 +85,23 @@ objective and gradient callbacks.
 
 ## Practical considerations
 
-Use contiguous parameter vectors. The default history holds ten curvature
-pairs, and `with_m_capacity` changes how many are retained. The solver measures
-stationarity with the projected gradient, accounting for coordinates where
-the descent direction points outside the box.
+Start with the default history of ten pairs. If you are fitting
+many parameters and memory is tight, reduce the capacity with
+`with_m_capacity`. The [L-BFGS guide](../l-bfgs/#practical-considerations)
+explains how the history affects memory and the work per step.
+
+When a parameter ends on a bound, the raw gradient may still be
+large there. What matters is whether the negative gradient suggests
+a move you can make inside the box. Basin checks the projected
+gradient, which accounts for those blocked directions.
 
 ## Benchmarks
 
-Basin and the `lbfgsb` crate solve a box-constrained extended Rosenbrock
-problem. Every coordinate starts at $3$, and the lower bounds alternate
-between $1$ and $-100$. The all-ones minimizer lies on the lower bounds
-of the odd coordinates.
+In this benchmark, we compare Basin and the `lbfgsb` crate on a
+box-constrained extended Rosenbrock problem. Every coordinate starts
+at $3$ and the lower bounds alternate between $1$ and $-100$. At
+the all-ones minimizer, every odd coordinate sits on its lower bound,
+so the search has to adjust to an active set.
 
 <CompetitorFigure solver="lbfgsb" problem="extended_rosenbrock" />
 

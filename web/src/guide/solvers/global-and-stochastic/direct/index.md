@@ -29,10 +29,13 @@ dimensions. The method is due to
 
 ## How it works
 
-Basin maps the free coordinates to the unit box and starts at its center.
-Let $f_j$ be the value at rectangle $j$'s center and $d_j$ the Euclidean
-length of its half-diagonal. A rectangle is a candidate for subdivision if
-there is a slope $K>0$ for which
+Suppose one rectangle is small but has a good value at its center,
+while another is large and mostly unexplored. DIRECT can explore
+both because it compares them across a range of possible slopes.
+Basin first normalizes the free intervals to $[0,1]$. For rectangle
+$j$ in that space, $f_j$ is the objective at the center and $d_j$ is
+the distance from the center to a corner. A rectangle is a candidate
+for subdivision if there is a slope $K>0$ for which
 
 $$
 f_j-Kd_j\le f_i-Kd_i\quad\text{for every }i,\qquad
@@ -56,16 +59,21 @@ provides the parameter shape. DIRECT starts at the midpoint of the box.
 
 ## Practical considerations
 
-Normalization gives each free interval the same geometric weight. Choose
-bounds that reflect the region worth searching. An executor evaluation
-limit is checked between subdivision sweeps, each of which can evaluate
-several rectangles.
+A wide interval gives the search a lot of physical ground to cover
+on that coordinate, even though normalization initially treats all
+intervals alike. For instance, if all plausible values are between
+$0$ and $10$, using an upper bound of $1{,}000$ spends subdivisions on
+a much larger region. Use the tightest bounds you can justify.
+
+The executor checks an evaluation limit between subdivision sweeps.
+A sweep can split several rectangles and spend several calls.
 
 ## Benchmarks
 
-Basin and NLopt start at the midpoint of the same search box. The two
-plots cover a six-dimensional Styblinski–Tang function and an Ackley
-function whose minimum is shifted away from the origin.
+Here we compare Basin and NLopt on two six-dimensional problems,
+Styblinski–Tang and a shifted Ackley function. Both have multiple
+minima. We start each solver at the center of the same box, and the
+shift puts the Ackley minimizer away from that center.
 
 <DirectFigure />
 

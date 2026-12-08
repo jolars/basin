@@ -27,8 +27,12 @@ vector operations, so there is no covariance matrix to maintain.
 
 ## How it works
 
-For a target $x_i$, the default mutation selects three distinct peers
-$a,b,c$ and forms a donor
+The population supplies a natural scale for each proposal. When its
+members are far apart, their differences can produce large moves.
+When they cluster together, the same rule makes smaller ones.
+To propose an alternative to the current member $x_i$, the default
+mutation takes three distinct peers $a,b,c$. It starts from $a$ and
+adds a multiple $F$ of the difference between $b$ and $c$.
 
 $$
 v=a+F(b-c).
@@ -56,16 +60,23 @@ the solver to draw the initial population uniformly.
 
 ## Practical considerations
 
-A larger population covers more of the box at initialization and uses more
-evaluations per generation. `with_pop_size` lets you adjust that trade-off.
-`with_f` sets the mutation scale. With `with_dither`, one scale is drawn for
-the whole generation.
+With a fixed evaluation budget, doubling the population gives you
+more initial coverage and about half as many opportunities to update
+it. Adjust `with_pop_size` based on which part of the search you want
+to spend those calls on.
+
+The mutation scale `with_f` multiplies the difference between
+population members. If you want that multiplier to vary over the run,
+`with_dither` draws a new one for each generation and shares it
+across the proposals in that generation.
 
 ## Benchmarks
 
-Basin, optibo, and math-differential-evolution run `DE/rand/1/bin` on
-bounded Rastrigin and Rosenbrock problems. Each comparison starts the
-three solvers from the same population.
+We compare Basin, optibo, and math-differential-evolution on two
+bounded problems, Rastrigin and Rosenbrock. Rastrigin has many local
+minima, while Rosenbrock has a narrow, curved valley. All three use
+`DE/rand/1/bin`, and for each comparison we start them from the same
+population.
 
 <DifferentialEvolutionFigure />
 

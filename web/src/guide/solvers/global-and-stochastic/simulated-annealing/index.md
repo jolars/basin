@@ -28,8 +28,12 @@ parameter types. [Kirkpatrick, Gelatt, and Vecchi (1983)](#ref-kirkpatrick-gelat
 
 ## How it works
 
-From the current $x$, propose a neighbor $y$. At temperature $T$,
-the Metropolis rule accepts the move with probability
+Think of a search that has reached a local minimum. If it only takes
+downhill moves, a proposal that offers a way out can be rejected
+because its first step goes uphill. Annealing sometimes accepts
+those steps. From the current point $x$, propose a neighbor $y$.
+The temperature $T$ sets the scale of the objective differences
+the Metropolis rule is willing to accept.
 
 $$
 \min\left(1,\exp\left(-\frac{f(y)-f(x)}{T}\right)\right).
@@ -53,12 +57,16 @@ The size of the perturbations shrinks with the square root of the temperature.
 
 ## Practical considerations
 
-Choose a neighbor with symmetric forward and reverse probabilities for
-the Metropolis rule. For example, choose a pair of positions uniformly
-and swap them. Set the temperature relative to the objective changes made
-by typical proposals. Multiplying the objective by a positive constant
-calls for the same rescaling of the temperature if you want to keep those
-acceptance probabilities.
+Start with a proposal you can reverse just as easily as you can
+make it. For a permutation, for instance, a uniformly chosen swap
+has the same probability in both directions. This is the proposal
+symmetry the Metropolis rule uses here.
+
+Choose the initial temperature relative to the changes in objective
+your proposals tend to make. At temperature $T$, a proposal that
+raises the objective by $T$ is accepted about 37% of the time.
+That gives you a scale for interpreting $T$ in the units of the
+objective.
 
 ## Implementation
 

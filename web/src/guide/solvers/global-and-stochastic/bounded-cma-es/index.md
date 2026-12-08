@@ -27,9 +27,12 @@ adapt while keeping every objective call inside the box.
 
 ## How it works
 
-Draw $x\sim\mathcal N(m,\sigma^2 C)$ and let $\bar x=P_B(x)$ be its projection
-onto the box $B$. Basin
-evaluates $f(\bar x)$ and ranks the sample by
+Several Gaussian draws can land beyond the same face and all get
+clipped to the same point. Using only their objective values would
+give the search no reason to favor the draw closest to the box.
+Basin therefore adds a penalty when ranking the original draw
+$x\sim\mathcal N(m,\sigma^2 C)$. It evaluates the objective only at
+$\bar x=P_B(x)$, the projection onto the box $B$.
 
 $$
 f(\bar x)+\frac{1}{n}\sum_{i=1}^n\gamma_i(x_i-\bar x_i)^2.
@@ -52,10 +55,12 @@ to $(1,-1)$. The objective checks that each evaluation stays in the box.
 
 ## Practical considerations
 
-Supply both bound vectors. You can use a signed infinity for an unbounded
-side. Scale the initial distribution to the box widths. If the spread is
-much larger than a width, many samples will be evaluated on that interval's
-endpoints.
+Supply both bound vectors, using a signed infinity for an unbounded
+side. Compare the initial spread with the width of each interval. If
+an interval is one unit wide and the initial standard deviation is
+ten units, many draws will land on an endpoint after clipping.
+Use `with_stds` to bring the initial spread on that coordinate closer
+to its useful range.
 
 ## Implementation
 
