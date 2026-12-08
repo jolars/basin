@@ -5,9 +5,9 @@
 
 # L-BFGS
 
-L-BFGS uses a few recent steps to estimate how the gradient varies with the
-parameters. This gives it a quasi-Newton direction with memory that grows
-linearly in the number of parameters.
+L-BFGS uses recent changes in the gradient to choose a search direction. This
+helps when a steepest descent step would mostly move across a narrow valley in
+the objective, leaving little progress along the valley itself.
 
 [API
 reference](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.LimitedMemoryBfgs.html)
@@ -22,25 +22,29 @@ reference](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.LimitedMemoryB
 
 ## When to use it
 
-For large problems, the inverse-Hessian approximation used by
-[BFGS](../bfgs/) can be too large to store. The limited-memory form
-keeps only a few recent steps. With box bounds, use
-[L-BFGS-B](../l-bfgs-b/). [Liu and Nocedal (1989)](#ref-liu-nocedal-1989)
+[BFGS](../bfgs/) keeps a dense matrix that approximates the inverse Hessian.
+With 10,000 parameters, that matrix alone has 100 million entries. L-BFGS
+gets a search direction from a short history of vectors, which makes it a
+good starting point for large, smooth problems when gradients are available.
+If you also have box bounds, use [L-BFGS-B](../l-bfgs-b/).
+[Liu and Nocedal (1989)](#ref-liu-nocedal-1989)
 
 ## How it works
 
-After an accepted step, the solver forms a curvature pair
+Suppose the solver has just moved from $x_k$ to $x_{k+1}$. It records
+the step $s_k$ and the change in gradient $y_k$.
 
 $$
 s_k=x_{k+1}-x_k,\qquad
 y_k=\nabla f(x_{k+1})-\nabla f(x_k).
 $$
 
-To compute $-H_k\nabla f(x_k)$, L-BFGS starts from a scaled identity and
-applies the inverse BFGS updates implied by the most recent $m$ pairs. A
-backward and a forward pass through the history give the matrix-vector
-product without forming $H_k$.
-See [Nocedal and Wright (2006), Algorithm 7.4](#ref-nocedal-wright-2006).
+Together, these two vectors tell the solver how much the gradient changed
+in response to a move. L-BFGS uses the most recent $m$ pairs to approximate
+the inverse Hessian $H_k$ and search along $-H_k\nabla f(x_k)$. A pass
+backward and then forward through the pairs applies the approximation
+directly to the gradient without constructing the matrix.
+[Nocedal and Wright (2006), Algorithm 7.4](#ref-nocedal-wright-2006)
 
 Basin uses a Moré–Thuente line search to choose the step along this direction.
 The search combines sufficient decrease with a strong Wolfe curvature
@@ -57,13 +61,23 @@ minimum is at $(1,-2)$.
 
 ## Practical considerations
 
-The default history holds ten pairs. `with_m_capacity` changes the memory
-and work per step, both of which grow as $O(mn)$ for $n$ parameters.
+Start with the default history of ten pairs. Each pair stores two vectors
+the size of the parameter vector, and the solver works through the history
+to compute every search direction. If memory is tight, try
+`Lbfgs::new().with_m_capacity(5)`. That halves the storage for the history.
+
+A longer history gives the direction more information about how the
+objective curves. If you try increasing the capacity, compare the time
+to reach the accuracy you need. The extra work of building each direction
+can offset a reduction in the number of steps.
 
 ## Benchmarks
 
-Basin, argmin, and NLopt run L-BFGS on chained Rosenbrock from
-$(-1.2,1,-1.2,1,\ldots)$. All three use a history of ten curvature pairs.
+Basin, argmin, and NLopt minimize a 100-variable Rosenbrock function.
+Each term couples neighboring coordinates, and the objective has a narrow,
+curved valley leading to its minimum at $(1,\ldots,1)$. The three solvers
+start from the same alternating vector $(-1.2,1,-1.2,1,\ldots)$ and can
+each store ten curvature pairs.
 
 <CompetitorFigure solver="lbfgs" problem="rosenbrock" />
 
@@ -72,8 +86,9 @@ for details on the comparison.
 
 ## Implementation
 
-The default line search ports the MINPACK-2 routines `dcsrch` and `dcstep`.
-To supply a different search, use `Lbfgs::with_line_search`.
+Basin uses the Moré–Thuente search from MINPACK-2. You can pass another
+line search to `Lbfgs::with_line_search` if you want to change how Basin
+chooses the step length while keeping the L-BFGS direction.
 
 <References
 :entries='["liu-nocedal-1989", "nocedal-wright-2006", "more-thuente-1994"]' />
