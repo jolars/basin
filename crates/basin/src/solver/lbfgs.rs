@@ -1495,25 +1495,13 @@ where
             *d = -*d;
         }
 
-        // gᵀd for the curvature-skip threshold (Fortran `gdold`).
-        let gdold: F = {
-            let g_slice = g_v.as_float_slice();
-            let d_slice = d_v.as_float_slice();
-            let mut acc = F::zero();
-            for i in 0..n {
-                acc = acc + g_slice[i] * d_slice[i];
-            }
-            acc
-        };
-
-        let line_search_result =
-            self.line_search.search(&mut LineSearchContext::new(
-                problem,
-                state.param(),
-                f_old,
-                &g_v,
-                &d_v,
-            ))?;
+        // Share gᵀd between the line search and the curvature-skip threshold
+        // (Fortran `gdold`).
+        let gdold = g_v.dot(&d_v);
+        let mut context =
+            LineSearchContext::new(problem, state.param(), f_old, &g_v, &d_v)
+                .with_initial_slope(gdold);
+        let line_search_result = self.line_search.search(&mut context)?;
         let stp = line_search_result.step().unwrap_or_else(F::zero);
 
         if !(stp.is_finite() && stp > F::zero()) {

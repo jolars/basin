@@ -237,10 +237,10 @@ numerical work against analytic cases and reference implementations.
   SVD to see how much time remains in Basin's vector and constraint kernels.
   Match workloads, accuracy targets, and thread settings using the
   [benchmark protocol](crates/basin/benches/benchmarking.md#solver-and-levenbergmarquardt-backends).
-- [ ] **Reuse the initial line-search slope in unbounded L-BFGS.** The curvature
-  check and Moré–Thuente currently compute the same directional derivative
-  separately. Measure a shared backend dot product at the same accuracy
-  target.
+- [x] **Reuse the initial line-search slope in unbounded L-BFGS.** Share one
+  backend dot product between the line search and the curvature check.
+  Each dense backend matched its own 100-variable Rosenbrock baseline
+  for accepted steps, objective values, and evaluation counts.
 - [ ] **Benchmark nalgebra and faer dot products.** Basin's `Dot`
   implementations use scalar reductions for both backends. Compare their
   native kernels over representative vector lengths and check solver
