@@ -230,13 +230,11 @@ numerical work against analytic cases and reference implementations.
   from about 9.3 to 5.0 ms with identical evaluation counts. Adding native
   matrix-vector products brought it to about 2.9 ms at the same accuracy
   target, with three more objective and gradient evaluations each.
-- [ ] **Benchmark the opt-in BLAS and LAPACK builds.** With `ndarray-blas`,
-  check when the native Gram and matrix-vector paths select BLAS. Compare
-  kernel and solver timings against pure-Rust builds. With `nalgebra-lapack`,
-  compare complete solves that use LAPACK Cholesky, eigendecomposition, or TRF
-  SVD to see how much time remains in Basin's vector and constraint kernels.
-  Match workloads, accuracy targets, and thread settings using the
-  [benchmark protocol](crates/basin/benches/benchmarking.md#solver-and-levenbergmarquardt-backends).
+- [x] **Benchmark the opt-in BLAS and LAPACK builds.** Single-threaded
+  OpenBLAS sped up large ndarray transpose products and the 192-parameter
+  TRF fits. LAPACK modestly improved the largest nalgebra Gauss–Newton and
+  Levenberg–Marquardt fits and slowed CMA-ES at its shared objective target.
+  See the [dispatch checks, timings, and profiles](crates/basin/benches/blas_lapack.md).
 - [x] **Reuse the initial line-search slope in unbounded L-BFGS.** Share one
   backend dot product between the line search and the curvature check.
   Each dense backend matched its own 100-variable Rosenbrock baseline

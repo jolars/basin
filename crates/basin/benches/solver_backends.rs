@@ -16,7 +16,8 @@ use std::sync::Once;
 use std::time::Duration;
 
 use basin::problems::{
-    Ackley, Levy, Rastrigin, Rosenbrock, SparseLeastSquares, StyblinskiTang,
+    Ackley, Levy, Rastrigin, Rosenbrock, SparseLeastSquares, Sphere,
+    StyblinskiTang,
 };
 use basin::{
     Bfgs, CmaEs, DenseBackend, DenseMatrixFromFn, Executor, FirstOrderState,
@@ -33,7 +34,7 @@ use criterion::{
 use crate::backend_aliases::NALGEBRA_FACTORIZATION;
 use crate::backend_aliases::faer::Col;
 use crate::backend_aliases::faer::sparse::{SparseColMat, Triplet};
-use crate::backend_aliases::nalgebra::DVector;
+use crate::backend_aliases::nalgebra::{DMatrix, DVector};
 use crate::backend_aliases::nalgebra_sparse::{CooMatrix, CscMatrix};
 use crate::backend_aliases::ndarray::Array1;
 
@@ -316,6 +317,42 @@ fn bench_cmaes(c: &mut Criterion) {
     }
 }
 
+fn bench_cmaes_eigen(c: &mut Criterion) {
+    const TARGET: f64 = 1e-8;
+    for n in [4, 16, 32] {
+        let mut group = c.benchmark_group(format!("cmaes_sphere_n{n}"));
+        let start = DVector::from_element(n, 3.0);
+        let solve = |x| {
+            Executor::new(
+                Sphere::<DVector<f64>>::new(),
+                CmaEs::<DVector<f64>, DMatrix<f64>>::new(42, 0.3),
+                PopulationProgress::from_point(x),
+            )
+            .max_iter(2_000)
+            .target_objective(TARGET)
+            .run()
+            .expect("CMA-ES solve")
+        };
+        let preflight = Once::new();
+        group.bench_function(BenchmarkId::from_parameter(NALGEBRA_FACTORIZATION), |b| {
+            preflight.call_once(|| {
+                let result = solve(start.clone());
+                let cost: f64 = result.selected_record().unwrap().param.iter().map(|x| x * x).sum();
+                let code = result.report.code();
+                eprintln!(
+                    "CMA-ES n={n} {NALGEBRA_FACTORIZATION}: {code:?}, {} iterations, {} objective calls, selected objective {cost:.2e}",
+                    result.iter(),
+                    result.cost_evals(),
+                );
+                assert_eq!(code, TerminationCode::TargetCost);
+                assert!(cost <= TARGET);
+            });
+            b.iter_batched(|| start.clone(), |x| black_box(solve(x)), BatchSize::SmallInput);
+        });
+        group.finish();
+    }
+}
+
 fn bench_lsq<P, V, S>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     backend: &str,
@@ -415,7 +452,7 @@ fn bench_config() -> Criterion {
 criterion_group! {
     name = benches;
     config = bench_config();
-    targets = bench_gd, bench_nm, bench_lbfgs, bench_bfgs, bench_cmaes, bench_least_squares, bench_slsqp
+    targets = bench_gd, bench_nm, bench_lbfgs, bench_bfgs, bench_cmaes, bench_cmaes_eigen, bench_least_squares, bench_slsqp
 }
 criterion_main!(benches);
 

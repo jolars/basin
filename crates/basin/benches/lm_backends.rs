@@ -9,14 +9,14 @@
 //! Run with
 //! `cargo bench --features nalgebra,ndarray,faer,problems --bench lm_backends`.
 
-use std::{convert::Infallible, hint::black_box};
+use std::{convert::Infallible, hint::black_box, sync::Once};
 
 use basin::problems::{
     ExponentialFit, PowellSingular, exponential_fit_jacobian,
 };
 use basin::{
     DenseMatrix, Executor, FactorizePivotedQr, GramMatrix, Jacobian,
-    LevenbergMarquardt, LinearSolveSpd, MatTransposeVec, PointState,
+    LevenbergMarquardt, LinearSolveSpd, MatTransposeVec, MatVec, PointState,
     RegularizedQrSolve, Residual,
 };
 use criterion::{
@@ -26,7 +26,7 @@ use criterion::{
 use crate::backend_aliases::NALGEBRA_FACTORIZATION;
 use crate::backend_aliases::faer::{Col, Mat};
 use crate::backend_aliases::nalgebra::{DMatrix, DVector};
-use crate::backend_aliases::ndarray::{Array1, Array2};
+use crate::backend_aliases::ndarray::{Array1, Array2, ShapeBuilder, s};
 
 /// SplitMix64-style deterministic pseudo-random values in `[-0.5, 0.5)`.
 fn rng(i: u64) -> f64 {
@@ -227,6 +227,77 @@ fn bench_mat_transpose_vec(c: &mut Criterion) {
     g.finish();
 }
 
+fn bench_ndarray_products(c: &mut Criterion) {
+    let mut group = c.benchmark_group("ndarray_products");
+    // Cover both sides of Basin's native-product thresholds, ndarray's GEMM
+    // cutoff, and the layouts that can and cannot use BLAS.
+    for (m, n, layout) in [
+        (256, 4, "row"),
+        (7, 7, "row"),
+        (8, 7, "row"),
+        (8, 15, "row"),
+        (8, 16, "row"),
+        (64, 30, "row"),
+        (64, 30, "column"),
+        (64, 30, "strided"),
+        (399, 200, "row"),
+        (1024, 256, "row"),
+    ] {
+        let label = format!("{m}x{n}-{layout}");
+        let entry = |i, j| rng((j * m + i) as u64);
+        let a = match layout {
+            "row" => Array2::from_shape_fn((m, n), |(i, j)| entry(i, j)),
+            "column" => Array2::from_shape_fn((m, n).f(), |(i, j)| entry(i, j)),
+            _ => Array2::from_shape_fn((m, 2 * n), |(i, j)| entry(i, j / 2))
+                .slice_move(s![.., ..;2]),
+        };
+        let x = Array1::from_vec(vec_data(n, 1 << 20));
+        let r = Array1::from_vec(vec_data(m, 1 << 21));
+
+        let preflight = Once::new();
+        group.bench_function(BenchmarkId::new("gram", &label), |b| {
+            preflight.call_once(|| {
+                for ((i, j), &actual) in a.gram().indexed_iter() {
+                    let expected: f64 =
+                        (0..m).map(|k| entry(k, i) * entry(k, j)).sum();
+                    assert!((actual - expected).abs() <= 1e-10);
+                }
+            });
+            b.iter(|| black_box(black_box(&a).gram()));
+        });
+        let preflight = Once::new();
+        group.bench_function(BenchmarkId::new("matvec", &label), |b| {
+            preflight.call_once(|| {
+                for (i, &actual) in a.matvec(&x).iter().enumerate() {
+                    let expected: f64 =
+                        (0..n).map(|j| entry(i, j) * x[j]).sum();
+                    assert!((actual - expected).abs() <= 1e-10);
+                }
+            });
+            b.iter(|| black_box(black_box(&a).matvec(black_box(&x))));
+        });
+        let preflight = Once::new();
+        group.bench_function(
+            BenchmarkId::new("transpose_matvec", &label),
+            |b| {
+                preflight.call_once(|| {
+                    for (j, &actual) in
+                        a.mat_transpose_vec(&r).iter().enumerate()
+                    {
+                        let expected: f64 =
+                            (0..m).map(|i| entry(i, j) * r[i]).sum();
+                        assert!((actual - expected).abs() <= 1e-10);
+                    }
+                });
+                b.iter(|| {
+                    black_box(black_box(&a).mat_transpose_vec(black_box(&r)))
+                });
+            },
+        );
+    }
+    group.finish();
+}
+
 fn bench_solve_spd(c: &mut Criterion) {
     let mut g = c.benchmark_group("lm_solve_spd");
     for (_, n) in SHAPES {
@@ -373,6 +444,7 @@ criterion_group!(
     benches,
     bench_gram,
     bench_mat_transpose_vec,
+    bench_ndarray_products,
     bench_solve_spd,
     bench_qr,
     bench_full_solve

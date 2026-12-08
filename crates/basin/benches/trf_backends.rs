@@ -114,6 +114,7 @@ fn bench_backend<V>(
     backend: &str,
     data: &LinearData,
     make_vector: fn(Vec<f64>) -> V,
+    bound: f64,
 ) where
     V: Clone + VectorIndex + VectorLen + DenseMatrixFromFn,
     V::Matrix: Clone + MatrixIndex,
@@ -124,8 +125,8 @@ fn bench_backend<V>(
         jacobian: V::dense_from_fn(data.values.len(), n, |i, j| {
             data.design[i * n + j]
         }),
-        lower: make_vector(vec![f64::NEG_INFINITY; n]),
-        upper: make_vector(vec![f64::INFINITY; n]),
+        lower: make_vector(vec![-bound; n]),
+        upper: make_vector(vec![bound; n]),
         make_vector,
     };
     let start = make_vector(vec![0.0; n]);
@@ -150,13 +151,14 @@ fn bench_backend<V>(
                 |error, (i, &target)| {
                     let delta = (x.get_scalar(i) - target).abs();
                     assert!(delta.is_finite(), "non-finite parameter error");
+                    assert!(x.get_scalar(i).abs() <= bound, "infeasible point");
                     error.max(delta)
                 },
             );
             let residual_norm = data.residuals(x).map(|r| r * r).sum::<f64>().sqrt();
             let code = result.report.code();
             eprintln!(
-                "TRF {}x{n} {backend}: {code:?}, {} iterations, {} residual calls, {} Jacobian calls, parameter error {parameter_error:.2e}, residual norm {residual_norm:.2e}",
+                "TRF {}x{n} {backend} (bound {bound}): {code:?}, {} iterations, {} residual calls, {} Jacobian calls, parameter error {parameter_error:.2e}, residual norm {residual_norm:.2e}",
                 data.values.len(),
                 result.iter(),
                 result.counts.residual_evals,
@@ -186,14 +188,35 @@ fn bench_trf(c: &mut Criterion) {
     };
     for n in DIMS {
         let data = LinearData::new(n);
-        let mut group = c.benchmark_group(format!("trf_denselsq_n{n}"));
-        bench_backend(&mut group, "vec", &data, std::convert::identity);
-        bench_backend(&mut group, nalgebra, &data, DVector::from_vec);
-        bench_backend(&mut group, ndarray, &data, Array1::from_vec);
-        bench_backend(&mut group, "faer", &data, |values| {
-            Col::from_fn(values.len(), |i| values[i])
-        });
-        group.finish();
+        for (case, bound) in [("denselsq", f64::INFINITY), ("boxlsq", 1.25)] {
+            if bound.is_finite() && ![32, 192].contains(&n) {
+                continue;
+            }
+            let mut group = c.benchmark_group(format!("trf_{case}_n{n}"));
+            bench_backend(
+                &mut group,
+                "vec",
+                &data,
+                std::convert::identity,
+                bound,
+            );
+            bench_backend(
+                &mut group,
+                nalgebra,
+                &data,
+                DVector::from_vec,
+                bound,
+            );
+            bench_backend(&mut group, ndarray, &data, Array1::from_vec, bound);
+            bench_backend(
+                &mut group,
+                "faer",
+                &data,
+                |values| Col::from_fn(values.len(), |i| values[i]),
+                bound,
+            );
+            group.finish();
+        }
     }
 }
 

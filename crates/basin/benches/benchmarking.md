@@ -103,6 +103,8 @@ cargo bench --locked -p basin --bench lm_backends --features "$backend_features"
 ```
 
 `task bench:backends` runs both solver builds and collects the website data.
+The [single-threaded BLAS and LAPACK comparison](blas_lapack.md) covers
+ndarray dispatch thresholds, matched solver accuracy, and CPU profiles.
 
 ## Dense TRF backends
 
