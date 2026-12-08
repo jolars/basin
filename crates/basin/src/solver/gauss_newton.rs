@@ -86,9 +86,8 @@ use crate::{VectorIndex, VectorLen};
 /// LA-heavy: the default `Vec<f64>` backend (over the hand-rolled
 /// [`DenseMatrix<f64>`](crate::DenseMatrix), via a pure-Rust Cholesky),
 /// nalgebra (`DVector<f64>`/`DMatrix<f64>`), faer (`Col<f64>` /
-/// `Mat<f64>`), and ndarray (`Array1<f64>`/`Array2<f64>`, the latter over
-/// the same pure-Rust Cholesky), plus the nalgebra-sparse / faer-sparse
-/// matrices.
+/// `Mat<f64>`), and ndarray (`Array1<f64>`/`Array2<f64>`), plus the
+/// nalgebra-sparse and faer-sparse matrices.
 /// All support `f32` and `f64`; use `GaussNewton::default()` for `f32`.
 /// Robust objectives additionally require
 /// [`ScaleRowsInPlace`](crate::ScaleRowsInPlace) on custom Jacobian types.

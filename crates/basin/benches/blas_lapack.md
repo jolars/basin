@@ -72,8 +72,8 @@ For nalgebra's standalone Cholesky solve, median times at 10, 20, and
 30 columns were 0.277 → 0.414 µs, 0.880 → 0.997 µs, and 2.10 → 1.72 µs.
 Both nalgebra solvers reached LAPACK's `dpotrf`. At 200 parameters,
 LAPACK cut nalgebra solve times by 9–10% for Gauss–Newton and 16–17%
-for Levenberg–Marquardt across the two sweeps. ndarray uses Basin's Rust
-Cholesky solver in both builds. Its 200-parameter
+for Levenberg–Marquardt across the two sweeps. Both builds used Basin's Rust
+Cholesky solver for ndarray. Its 200-parameter
 Levenberg–Marquardt solve took 5% longer with BLAS in both sweeps.
 
 ## CMA-ES
@@ -217,6 +217,78 @@ Levenberg–Marquardt. The ndarray solve timings varied more.
 Gauss–Newton speedups ranged from 1.03 to 1.36×, and
 Levenberg–Marquardt ratios ranged from 0.94 to 1.16×.
 
+## LAPACK Cholesky solves for ndarray
+
+Both builds enable `ndarray-blas` on ndarray 0.17.2. The baseline uses Basin
+at `3e98b71` with the new benchmark cases. This keeps Gram products,
+matrix-vector products, and solver settings the same in both runs. Timing used
+Rust 1.89.0, the workspace bench profile, and LP64 OpenBLAS 0.3.33 (Zen kernel)
+with one thread on logical CPU 6 of an AMD Ryzen 7 8700G under Linux.
+
+The kernel benchmark solves deterministic, diagonally dominant systems. It
+checks each solution against the known parameters to within `64ε`. Timing
+includes a writable matrix copy, the right-hand side copy, any layout packing,
+and result destruction. LAPACK reads packed column-major matrices directly
+from the copy. A row-major copy is the transpose in LAPACK's column-major
+layout, so `POTRF` and `POTRS` use the upper triangle to read ndarray's lower
+triangle. Strided matrices are packed into row-major storage.
+[LAPACK `POTRF`](https://www.netlib.org/lapack/explore-html/d2/d09/group__potrf_ga84e90859b02139934b166e579dd211d4.html)
+[LAPACK `POTRS`](https://www.netlib.org/lapack/explore-html/d3/dc8/group__potrs_ga70a04d13ff2123745a26b1e236212cf7.html)
+
+The first sweep enabled LAPACK at every tested size. Ratios divide the median
+Rust time by the median LAPACK time, using 30 Criterion samples per case.
+
+| System order | `f32` row | `f32` column | `f32` strided | `f64` row | `f64` column | `f64` strided |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 0.39× | 0.45× | 0.44× | 0.39× | 0.43× | 0.42× |
+| 16 | 0.98× | 1.03× | 0.90× | 1.03× | 1.27× | 1.05× |
+| 20 | 1.04× | 1.21× | 0.99× | 1.17× | 1.42× | 1.20× |
+| 24 | 1.23× | 1.49× | 1.21× | 1.34× | 1.61× | 1.35× |
+| 32 | 1.58× | 1.90× | 1.54× | 1.65× | 1.99× | 1.62× |
+
+The first tested size with a gain in all layouts was 16 for `f64` and 24
+for `f32`. The dispatch starts at 32 for both precisions, where all six cases
+saved at least a third of the original time. The smaller systems use Basin's
+Rust solver. Calls traced at the LAPACK entry points confirmed both precisions
+and all three layouts used `POTRF` and `POTRS` at 32. The 24-row cases used Rust.
+
+| Precision and layout | Order 32, Rust → LAPACK (µs) | Order 200, Rust → LAPACK (µs) |
+| --- | ---: | ---: |
+| `f32` row | 3.53 → 2.23 | 684 → 60.6 |
+| `f32` column | 3.74 → 1.97 | 692 → 51.2 |
+| `f32` strided | 3.74 → 2.43 | 693 → 66.9 |
+| `f64` row | 3.88 → 2.35 | 697 → 109 |
+| `f64` column | 4.14 → 2.09 | 708 → 86.0 |
+| `f64` strided | 4.15 → 2.57 | 709 → 111 |
+
+After enabling the cutoff, a focused row-major repeat gave 3.53 → 2.17 µs
+in `f32` and 3.88 → 2.34 µs in `f64` at 32 rows. At two rows, both
+precisions were within 1 ns of their Rust baselines.
+
+The complete `f64` solves used the dense linear least-squares fixture described
+above. Timing includes executor and solver construction and all evaluations.
+Both implementations converged within `1e-7` of the known parameters, with
+identical iteration, residual, and Jacobian counts at each size. Gauss–Newton
+used one iteration and two calls of each kind. Levenberg–Marquardt used three
+iterations and four calls of each kind at 60 parameters and five iterations
+and six calls at 200. The table gives medians of 30 samples from the first
+focused comparison with the cutoff enabled.
+
+| Complete solve | 60 parameters, Rust → LAPACK (µs) | 200 parameters, Rust → LAPACK (ms) |
+| --- | ---: | ---: |
+| Gauss–Newton | 33.9 → 23.0 | 1.00 → 0.411 |
+| Levenberg–Marquardt | 193 → 116 | 10.88 → 3.17 |
+
+At 200 parameters, the interquartile ranges were 1.002–1.004 ms and
+0.409–0.412 ms for Gauss–Newton, and 10.856–10.904 ms and 3.165–3.172 ms
+for Levenberg–Marquardt. A repeat in reverse build order gave the same
+speedups to two significant digits. An earlier sweep overlapped with heavy
+host load and showed substantial drift between builds. With the cutoff, the
+two-parameter Gauss–Newton fit took about 0.28 µs in both builds. The
+Levenberg–Marquardt fit took 0.57–0.58 µs on the baseline and 0.59 µs with
+dispatch. The ungated LAPACK build slowed both solvers at two and six
+parameters and was roughly even at 20.
+
 ## Reproduce
 
 Run these Bash commands from the repository root in the development shell.
@@ -270,6 +342,28 @@ builds, the standard backend cases include size-gated SYRK dispatch.
 run native lm_backends '^syrk_gram_' 0.25 0.6
 run native solver_backends '^(gn|lm)_denselsq_n(2|20|60|200)/(nalgebra-lapack|nalgebra-syrk|ndarray|ndarray-syrk)$' 0.25 0.6
 ```
+
+For the ndarray Cholesky comparison, use CPU 6 in `run` on the benchmark
+machine. Build both revisions with the same features and copy the kernel
+benchmark into the baseline checkout.
+
+```bash
+chol_features=nalgebra_v0_35,ndarray-blas,faer_v0_24,problems
+git worktree add --detach "$out/cholesky-baseline" 3e98b71
+git diff 3e98b71 -- crates/basin/benches/lm_backends.rs \
+  | git -C "$out/cholesky-baseline" apply -
+for bench in lm_backends solver_backends; do
+  (cd "$out/cholesky-baseline" && build chol-rust bench "$bench" "$chol_features" -L "$OPENBLAS_LP64_LIB" -l openblas)
+  build chol-lapack bench "$bench" "$chol_features" -L "$OPENBLAS_LP64_LIB" -l openblas
+done
+for mode in chol-rust chol-lapack; do
+  run "$mode" lm_backends '^ndarray_solve_spd_' 0.15 0.35
+  run "$mode" solver_backends '^(gn|lm)_denselsq_n(2|6|20|60|200)/ndarray$' 0.25 0.6
+done
+```
+
+For the crossover sweep, lower the dispatch threshold from 32 to 1 in a
+separate checkout of the LAPACK build.
 
 To observe a dispatch, break at the corresponding OpenBLAS symbol during
 a single `--test` run. For example, `8x7-row` hits this breakpoint and

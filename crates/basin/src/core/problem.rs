@@ -580,9 +580,8 @@ pub trait Residual {
 ///   `faer::sparse::SparseColMat<usize, f64>` (sparse). Both ride on
 ///   the `faer` feature.
 /// - `Param = ndarray::Array1<f64>` → `Jacobian = ndarray::Array2<f64>`,
-///   on the `ndarray` feature; `Array2` reuses the same pure-Rust Cholesky
-///   as `DenseMatrix` (no `ndarray-linalg`/BLAS, so the wasm-default tenet
-///   holds).
+///   on the `ndarray` feature. See [`crate::LinearSolveSpd`] for Cholesky
+///   support.
 ///
 /// A least-squares solver's trait bounds require the matrix operations it uses.
 ///

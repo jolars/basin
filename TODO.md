@@ -241,10 +241,11 @@ numerical work against analytic cases and reference implementations.
   200-parameter nalgebra least-squares solves sped up with identical
   evaluation counts. The smallest solves slowed on both backends.
   See the [SYRK comparison](crates/basin/benches/blas_lapack.md#syrk-for-gram-matrices).
-- [ ] **Benchmark LAPACK Cholesky solves for ndarray.** Compare
-  `POTRF`/`POTRS` with Basin's Rust solver under `ndarray-blas`. Include
-  any layout conversions or copies, measure the size crossover, and
-  verify complete Gauss–Newton and Levenberg–Marquardt solves.
+- [x] **Benchmark LAPACK Cholesky solves for ndarray.** `ndarray-blas` uses
+  `POTRF` and `POTRS` for `f32` and `f64` systems with at least 32 rows.
+  At 200 parameters, Gauss–Newton and Levenberg–Marquardt ran 2.4× and 3.4×
+  faster with identical evaluation counts. See the
+  [layout and solver timings](crates/basin/benches/blas_lapack.md#lapack-cholesky-solves-for-ndarray).
 - [ ] **Benchmark BLAS matrix-vector and rank-one updates for nalgebra.**
   Compare `GEMV` and `GER` with nalgebra's Rust kernels under the
   opt-in build. Check complete solves for cases that benefit at the

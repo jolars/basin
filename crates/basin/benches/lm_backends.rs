@@ -392,6 +392,67 @@ fn bench_solve_spd(c: &mut Criterion) {
     g.finish();
 }
 
+#[cfg(feature = "ndarray_v0_17-blas")]
+fn bench_ndarray_solve_spd_precision<F: basin::Scalar>(
+    c: &mut Criterion,
+    precision: &str,
+) {
+    let mut group = c.benchmark_group(format!("ndarray_solve_spd_{precision}"));
+    for n in [2, 8, 12, 16, 20, 24, 32, 48, 60, 128, 200, 256] {
+        let data = spd_data(n);
+        let expected = vec_data(n, 1 << 21);
+        let rhs = Array1::from_shape_fn(n, |i| {
+            let value: f64 =
+                (0..n).map(|j| data[i * n + j] * expected[j]).sum();
+            F::from_f64(value).unwrap()
+        });
+        let entry = |i, j| F::from_f64(data[i * n + j]).unwrap();
+        let row = Array2::from_shape_fn((n, n), |(i, j)| entry(i, j));
+        let column = Array2::from_shape_fn((n, n).f(), |(i, j)| entry(i, j));
+        let strided = Array2::from_shape_fn((n, 2 * n), |(i, j)| {
+            if j % 2 == 0 {
+                entry(i, j / 2)
+            } else {
+                F::nan()
+            }
+        })
+        .slice_move(s![.., ..;2]);
+
+        for (layout, matrix) in
+            [("row", row), ("column", column), ("strided", strided)]
+        {
+            let preflight = Once::new();
+            group.bench_function(BenchmarkId::new(layout, n), |b| {
+                preflight.call_once(|| {
+                    let solution = matrix.solve_spd(&rhs).unwrap();
+                    let tolerance = 64.0 * F::epsilon().to_f64().unwrap();
+                    for (&actual, &expected) in solution.iter().zip(&expected) {
+                        assert!(
+                            (actual.to_f64().unwrap() - expected).abs()
+                                <= tolerance
+                        );
+                    }
+                });
+                b.iter(|| {
+                    black_box(
+                        black_box(&matrix).solve_spd(black_box(&rhs)).unwrap(),
+                    )
+                });
+            });
+        }
+    }
+    group.finish();
+}
+
+#[cfg(feature = "ndarray_v0_17-blas")]
+fn bench_ndarray_solve_spd(c: &mut Criterion) {
+    bench_ndarray_solve_spd_precision::<f32>(c, "f32");
+    bench_ndarray_solve_spd_precision::<f64>(c, "f64");
+}
+
+#[cfg(not(feature = "ndarray_v0_17-blas"))]
+fn bench_ndarray_solve_spd(_: &mut Criterion) {}
+
 // Reuse the corpus's analytic Jacobian for the Vec fixture.
 struct VecExponentialFit(ExponentialFit);
 
@@ -500,6 +561,7 @@ criterion_group!(
     bench_mat_transpose_vec,
     bench_ndarray_products,
     bench_solve_spd,
+    bench_ndarray_solve_spd,
     bench_qr,
     bench_full_solve
 );

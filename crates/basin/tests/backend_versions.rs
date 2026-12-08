@@ -1562,6 +1562,9 @@ macro_rules! ndarray_checks {
     ($module:ident, $dependency:ident, $blas_feature:literal) => {
         mod $module {
             use $dependency as backend;
+            use backend::{Array1, Array2, ShapeBuilder, s};
+            use basin::{LinearSolveError, LinearSolveSpd, Scalar};
+
             #[test]
             fn trf_lapack_is_version_specific() {
                 fn check<F: basin::Scalar>() {
@@ -1579,6 +1582,79 @@ macro_rules! ndarray_checks {
 
                 check::<f32>();
                 check::<f64>();
+            }
+
+            fn check_cholesky_layouts<F: Scalar>() {
+                for n in [2, 64] {
+                    let diagonal = F::from_u8(4).unwrap();
+                    let target = |i| F::from_usize(i % 5).unwrap();
+                    let entry = |i, j| {
+                        if i < j {
+                            F::nan()
+                        } else if i == j {
+                            diagonal
+                        } else if i == j + 1 {
+                            F::one()
+                        } else {
+                            F::zero()
+                        }
+                    };
+                    let row = Array2::from_shape_fn((n, n), |(i, j)| entry(i, j));
+                    let col = Array2::from_shape_fn((n, n).f(), |(i, j)| entry(i, j));
+                    let strided = Array2::from_shape_fn((2 * n, 2 * n), |(i, j)| {
+                        entry(n - 1 - i / 2, j / 2)
+                    })
+                    .slice_move(s![..;-2, ..;2]);
+                    let rhs = Array1::from_shape_fn(2 * n, |i| {
+                        let i = i / 2;
+                        let mut value = diagonal * target(i);
+                        if i > 0 {
+                            value = value + target(i - 1);
+                        }
+                        if i + 1 < n {
+                            value = value + target(i + 1);
+                        }
+                        value
+                    })
+                    .slice_move(s![..;2]);
+                    let tolerance = F::from_u8(64).unwrap() * F::epsilon();
+                    for matrix in [row, col, strided] {
+                        let x = matrix.solve_spd(&rhs).unwrap();
+                        for (i, &actual) in x.iter().enumerate() {
+                            assert!((actual - target(i)).abs() <= tolerance);
+                        }
+                    }
+                }
+            }
+
+            #[test]
+            fn cholesky_solves_use_only_the_lower_triangle_in_all_layouts() {
+                check_cholesky_layouts::<f32>();
+                check_cholesky_layouts::<f64>();
+            }
+
+            fn check_cholesky_pivots<F: Scalar>() {
+                let n = 64;
+                let mut a = Array2::<F>::eye(n);
+                let rhs = Array1::ones(n);
+                for pivot in [F::zero(), -F::one()] {
+                    a[(n - 1, n - 1)] = pivot;
+                    assert_eq!(
+                        a.solve_spd(&rhs),
+                        Err(LinearSolveError::NotPositiveDefinite)
+                    );
+                }
+                a[(n - 1, n - 1)] = F::nan();
+                assert!(a.solve_spd(&rhs).unwrap()[n - 1].is_nan());
+
+                let empty = Array2::<F>::zeros((0, 0));
+                assert!(empty.solve_spd(&Array1::zeros(0)).unwrap().is_empty());
+            }
+
+            #[test]
+            fn cholesky_solves_preserve_pivot_and_empty_behavior() {
+                check_cholesky_pivots::<f32>();
+                check_cholesky_pivots::<f64>();
             }
 
             #[test]

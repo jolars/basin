@@ -506,18 +506,45 @@ impl<F: Scalar> LinearSolveSpd<Array1<F>> for Array2<F> {
             b.len()
         );
         let n = self.nrows();
-        // `cholesky_solve_spd` takes a row-major `&[F]`. `as_standard_layout`
-        // returns a contiguous C-order view (borrowing when `self` is already
-        // standard, otherwise cloning), exactly like the `SymmetricEigen` impl.
+        if_ndarray_blas! {{
+            // At 32 rows, LAPACK amortizes its setup and the packing cost
+            // in both precisions, including for strided inputs.
+            if n >= 32 {
+                if let Some(result) = solve_spd_lapack(self, b) {
+                    return result;
+                }
+            }
+        }}
+        // The Rust solver takes row-major storage.
         let standard = self.as_standard_layout();
+        let rhs = b.as_standard_layout();
         let slice = standard
             .as_slice()
             .expect("as_standard_layout produces a contiguous row-major slice");
-        let b_slice =
-            b.as_slice().expect("Array1 right-hand side is contiguous");
+        let b_slice = rhs.as_slice().expect("standard layout is contiguous");
         super::dense_chol::cholesky_solve_spd(slice, n, b_slice)
             .map(Array1::from_vec)
             .ok_or(LinearSolveError::NotPositiveDefinite)
+    }
+}
+
+if_ndarray_blas! {
+    fn solve_spd_lapack<F: Scalar>(
+        a: &Array2<F>,
+        b: &Array1<F>,
+    ) -> Option<Result<Array1<F>, LinearSolveError>> {
+        let kernel = super::lapack_chol::kernel::<F>()?;
+
+        // Keep packed column-major storage. For row-major storage, LAPACK
+        // sees the transpose, so use its upper triangle for ndarray's lower.
+        let (mut factor, triangle) = if a.t().is_standard_layout() {
+            (a.to_owned(), b'L')
+        } else {
+            (a.as_standard_layout().into_owned(), b'U')
+        };
+        let mut x = b.as_standard_layout().into_owned();
+        let result = kernel(triangle, factor.as_slice_memory_order_mut()?, x.as_slice_mut()?)?;
+        Some(result.map(|()| x))
     }
 }
 

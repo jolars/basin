@@ -128,12 +128,12 @@ pub trait GramMatrix<G = Self> {
 /// nalgebra (`DMatrix<f64>`) and faer (`Mat<f64>`) at the dense tier,
 /// their sparse counterparts, the default `Vec<f64>` backend over
 /// [`DenseMatrix`](super::DenseMatrix), and `ndarray::Array2<f64>`. All use a
-/// dense (or sparse) Cholesky (`L Lᵀ`); the `DenseMatrix` and `Array2` impls
-/// share the same pure-Rust Cholesky (`dense_chol`), wasm-clean with no
-/// BLAS/LAPACK. Pivoting variants live in the backend crates if needed. With
-/// the opt-in `nalgebra-lapack` feature the
-/// nalgebra `DMatrix` impl routes through LAPACK's Cholesky instead (f32/f64
-/// only); see the feature note in `Cargo.toml`.
+/// dense or sparse Cholesky factorization. `DenseMatrix` and `Array2` share
+/// Basin's pure-Rust Cholesky solver. With `ndarray-blas` or the matching
+/// versioned feature, `Array2` uses LAPACK for sufficiently large `f32` and
+/// `f64` systems. Both ndarray paths read the lower triangle and the diagonal.
+/// With `nalgebra-lapack`, the nalgebra `DMatrix` implementation uses LAPACK
+/// Cholesky for `f32` and `f64`.
 pub trait LinearSolveSpd<V> {
     /// Solve `self · x = b` assuming `self` is SPD. Returns
     /// [`LinearSolveError::NotPositiveDefinite`] when factorization
