@@ -22,7 +22,7 @@ const series = configurations.map(({ id, label, color }) => ({
     <figure class="benchmark-figure not-prose my-8 w-full max-w-lg">
         <ConvergenceChart
             :series="series"
-            yLabel="relative RSS gap"
+            yLabel="Relative RSS gap"
             ariaLabel="BoxBOD start 1 convergence, relative residual sum of squares gap over time for three dogleg configurations"
         ></ConvergenceChart>
         <ul class="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
@@ -39,9 +39,9 @@ const series = configurations.map(({ id, label, color }) => ({
         <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
             BoxBOD, start 1. Each line tracks the best residual sum of squares
             seen across all trials, including rejected steps. The gap is
-            relative to the NIST reference RSS and is floored at 1e-12. Both
-            axes are logarithmic. Each line ends at the elapsed time of its last
-            residual evaluation.
+            relative to the NIST reference RSS and is floored at 1e-12 on the
+            logarithmic vertical axis. Each line ends at the elapsed time of its
+            last residual evaluation.
         </figcaption>
     </figure>
 </template>

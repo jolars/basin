@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { formatDuration } from "./data/benchmarks";
 import { placeLineLabels } from "./lineLabels";
+import { linearTimeAxis } from "./timeAxis";
 
 type Point = {
     tNs: number;
@@ -17,10 +17,9 @@ type Series = {
 let {
     series,
     ariaLabel = "convergence chart",
-    yLabel = "suboptimality f(x) − f*",
-    xScale = "log",
-    /** Drop the per-chart axis titles ("suboptimality f(x) − f*",
-     * "elapsed time"). For multi-panel grids where the caller provides
+    yLabel = "Suboptimality f(x) − f*",
+    /** Drop the per-chart axis titles ("Suboptimality f(x) − f*",
+     * "Time"). For multi-panel grids where the caller provides
      * shared labels around the grid edges. Tightens the left + bottom
      * padding too so the plot area gets the freed-up space. */
     compact = false,
@@ -31,7 +30,6 @@ let {
     series: Series[];
     ariaLabel?: string;
     yLabel?: string;
-    xScale?: "log" | "linear";
     compact?: boolean;
     directLabels?: boolean;
 }>();
@@ -50,29 +48,13 @@ const innerW = computed(() => W - padL.value - padR);
 const innerH = computed(() => H - padT - padB.value);
 const axisY = computed(() => padT + innerH.value);
 
-// Logarithmic time clamps the initial sample at t = 0 to the left edge.
 const g = computed(() => {
-    const allT = series
-        .flatMap((s) => s.points.map((p) => p.tNs))
-        .filter((v) => v > 0);
-    const xLo = Math.floor(Math.log10(allT.length ? Math.min(...allT) : 1));
-    const xHi = Math.max(
-        Math.ceil(Math.log10(allT.length ? Math.max(...allT) : 1000)),
-        xLo + 1,
-    );
-    const xSpan = xHi - xLo;
-    const tFloor = 10 ** xLo;
-    const maxTime = Math.max(1, ...allT);
-    const timeDecade = 10 ** Math.floor(Math.log10(maxTime));
-    const timeLimit = Math.ceil(maxTime / timeDecade) * timeDecade;
-    const [unit, nsPerUnit] =
-        timeLimit >= 1e9
-            ? (["s", 1e9] as const)
-            : timeLimit >= 1e6
-              ? (["ms", 1e6] as const)
-              : timeLimit >= 1e3
-                ? (["µs", 1e3] as const)
-                : (["ns", 1] as const);
+    const times = series.flatMap((s) => s.points.map((p) => p.tNs));
+    const {
+        x: xPx,
+        ticks: xTicks,
+        unit,
+    } = linearTimeAxis(Math.max(...times), padL.value, innerW.value);
 
     const allY = series
         .flatMap((s) => s.points.map((p) => p.subopt))
@@ -84,40 +66,8 @@ const g = computed(() => {
     );
     const ySpan = yHi - yLo;
 
-    const xPx = (t: number) =>
-        padL.value +
-        (xScale === "linear"
-            ? t / timeLimit
-            : (Math.log10(Math.max(t, tFloor)) - xLo) / xSpan) *
-            innerW.value;
     const yPx = (s: number) =>
         axisY.value - ((Math.log10(s) - yLo) / ySpan) * innerH.value;
-
-    // Edge anchors keep tick labels inside the plot.
-    const xTicks: {
-        x: number;
-        label: string;
-        anchor: "start" | "middle" | "end";
-    }[] = [];
-    if (xScale === "linear") {
-        for (let i = 0; i <= 4; i++) {
-            const time = (i / 4) * timeLimit;
-            xTicks.push({
-                x: xPx(time),
-                label: String(Number((time / nsPerUnit).toPrecision(6))),
-                anchor: i === 0 ? "start" : i === 4 ? "end" : "middle",
-            });
-        }
-    } else {
-        for (let k = xLo; k <= xHi; k++) {
-            const anchor = k === xLo ? "start" : k === xHi ? "end" : "middle";
-            xTicks.push({
-                x: xPx(10 ** k),
-                label: formatDuration(10 ** k).replace(/\.0+ /, " "),
-                anchor,
-            });
-        }
-    }
 
     // y ticks at decades of suboptimality, thinned to ≤ ~7 labels so a wide
     // range (e.g. 1e1 → 1e-16) doesn't crowd the axis.
@@ -154,9 +104,7 @@ const g = computed(() => {
           })
         : [];
 
-    const timeLabel =
-        xScale === "linear" ? `elapsed time (${unit})` : "elapsed time";
-    return { xTicks, yTicks, lines, labels, timeLabel };
+    return { xTicks, yTicks, lines, labels, unit };
 });
 </script>
 
@@ -246,7 +194,7 @@ const g = computed(() => {
                 :y="H - 4"
                 text-anchor="middle"
             >
-                {{ g.timeLabel }}
+                Time ({{ g.unit }})
             </text>
         </template>
 

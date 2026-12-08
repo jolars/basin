@@ -118,7 +118,6 @@ const violations = computed(() =>
             </fieldset>
             <ConvergenceChart
                 :directLabels="results.length <= 4"
-                xScale="linear"
                 :series="results"
                 :ariaLabel="`${SOLVER_LABELS[solver]} on ${PROBLEM_LABELS[problem]}: suboptimality vs time for the selected runs`"
             ></ConvergenceChart>

@@ -34,8 +34,7 @@ const charts = data.comparisons.map((comparison) => ({
         </figcaption>
         <ConvergenceChart
             directLabels
-            xScale="linear"
-            yLabel="median best objective gap"
+            yLabel="Median best objective gap"
             :series="chart.series"
             :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for ${chart.series.map((series) => series.label).join(', ')}`"
         />

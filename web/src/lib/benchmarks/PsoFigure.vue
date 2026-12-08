@@ -33,8 +33,7 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
         </figcaption>
         <ConvergenceChart
             directLabels
-            xScale="linear"
-            yLabel="median best objective gap"
+            yLabel="Median best objective gap"
             :series="chart.series"
             :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for Basin and argmin particle swarm`"
         />

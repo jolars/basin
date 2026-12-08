@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { formatDuration } from "./data/benchmarks";
+import { linearTimeAxis } from "./timeAxis";
 
 type Series = {
     label: string;
@@ -30,9 +31,11 @@ const baseline = top + height;
 
 const chart = computed(() => {
     const points = series.flatMap((s) => s.points);
-    const maxTime = Math.max(1, ...points.map((p) => p.tNs));
-    const timeUnit = 10 ** Math.floor(Math.log10(maxTime));
-    const timeLimit = Math.ceil(maxTime / timeUnit) * timeUnit;
+    const {
+        x,
+        ticks: xTicks,
+        unit,
+    } = linearTimeAxis(Math.max(...points.map((p) => p.tNs)), left, width);
     const maxViolation = Math.max(tolerance, ...points.map((p) => p.violation));
     const upperExponent = Math.ceil(Math.log10(maxViolation));
     const upper = 10 ** upperExponent;
@@ -41,7 +44,6 @@ const chart = computed(() => {
     // Above it, decades keep large infeasible excursions in the same view.
     const scale = (v: number) =>
         v <= tolerance ? v / tolerance : 1 + Math.log10(v / tolerance);
-    const x = (time: number) => left + (time / timeLimit) * width;
     const y = (violation: number) =>
         baseline - (scale(violation) / scale(upper)) * height;
     const ticks = [0, tolerance];
@@ -59,10 +61,8 @@ const chart = computed(() => {
         x,
         y,
         toleranceY: y(tolerance),
-        xTicks: Array.from({ length: 5 }, (_, i) => ({
-            x: x((i / 4) * timeLimit),
-            label: String(Number((((i / 4) * timeLimit) / 1e6).toPrecision(6))),
-        })),
+        xTicks,
+        unit,
         yTicks: ticks.map((value) => ({
             y: y(value),
             label:
@@ -113,7 +113,7 @@ const chart = computed(() => {
             :height="baseline - chart.toleranceY"
             class="fill-stone-100 dark:fill-stone-800"
         ></rect>
-        <template v-for="(tick, i) in chart.xTicks">
+        <template v-for="tick in chart.xTicks">
             <line
                 :x1="tick.x"
                 :x2="tick.x"
@@ -124,7 +124,7 @@ const chart = computed(() => {
             <text
                 :x="tick.x"
                 :y="baseline + 18"
-                :text-anchor="i === 0 ? 'start' : i === 4 ? 'end' : 'middle'"
+                :text-anchor="tick.anchor"
                 class="fill-stone-500 dark:fill-stone-400"
             >
                 {{ tick.label }}
@@ -195,7 +195,7 @@ const chart = computed(() => {
             text-anchor="middle"
             class="fill-stone-500 dark:fill-stone-400"
         >
-            maximum constraint violation
+            Maximum constraint violation
         </text>
         <text
             :x="left + width / 2"
@@ -203,7 +203,7 @@ const chart = computed(() => {
             text-anchor="middle"
             class="fill-stone-500 dark:fill-stone-400"
         >
-            time (ms)
+            Time ({{ chart.unit }})
         </text>
     </svg>
     <p class="mt-1 text-xs text-stone-500 dark:text-stone-400">

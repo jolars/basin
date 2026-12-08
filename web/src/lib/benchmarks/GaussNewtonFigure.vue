@@ -39,7 +39,7 @@ const charts = data.comparisons.map((comparison) => ({
         <p class="text-center text-sm font-medium">{{ chart.name }}</p>
         <ConvergenceChart
             directLabels
-            yLabel="scaled RSS gap"
+            yLabel="Scaled RSS gap"
             :series="chart.series"
             :ariaLabel="`${chart.name}, scaled RSS gap over time for Basin and argmin Gauss–Newton`"
         />

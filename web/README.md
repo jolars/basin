@@ -309,8 +309,8 @@ evaluation counts, stop reasons, fit quality, and run metadata.
 
 Each point is Criterion's mean time for a complete solve. The
 [committed results](src/lib/data/backend-benchmarks.json) record the iteration
-cap. Solvers can converge before that cap. The figures use logarithmic axes for
-both solve time and problem size.
+cap. Solvers can converge before that cap. The figures use a linear scale for solve
+time and a logarithmic scale for problem size.
 
 The committed results also record the machine and 95% confidence intervals on
 the mean. The figures show the means. Small visual differences should be read with

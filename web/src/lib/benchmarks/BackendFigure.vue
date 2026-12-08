@@ -42,7 +42,7 @@ const series = computed(() =>
         <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
             {{ SOLVER_LABELS[solver] }} on {{ PROBLEM_LABELS[problem] }}. Mean
             solve time is on the horizontal axis and parameter count is on the
-            vertical axis. Both axes are logarithmic.
+            logarithmic vertical axis.
         </figcaption>
     </figure>
 </template>

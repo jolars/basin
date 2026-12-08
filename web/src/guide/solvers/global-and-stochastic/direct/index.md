@@ -143,8 +143,8 @@ margin. The problems are Styblinski–Tang in two and six dimensions and
 six-dimensional Ackley with its minimum shifted to `0.37` in every coordinate.
 
 The two six-dimensional problems share a budget of 10,000 objective evaluations.
-Their convergence plots show the best objective gap over elapsed time on
-logarithmic axes, with a display floor of $10^{-16}$. The target is a reporting
+Their convergence plots show the best objective gap over elapsed time. The
+logarithmic vertical axis floors the gap at $10^{-16}$. The target is a reporting
 threshold. Basin finishes its last subdivision sweep, so it can exceed the
 shared budget. The curves and target counts use only evaluations inside that
 budget. The run details also include the two-dimensional case, which has a

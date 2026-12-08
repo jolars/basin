@@ -35,7 +35,7 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
         </figcaption>
         <ConvergenceChart
             directLabels
-            yLabel="best objective gap"
+            yLabel="Best objective gap"
             :series="chart.series"
             :ariaLabel="`${chart.name}, best objective gap over time for Basin and NLopt DIRECT`"
         />
