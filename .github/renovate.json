@@ -42,6 +42,14 @@
       "assignAutomerge": false
     },
     {
+      "description": "Manage the Python interpreter version in CI manually",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["uses-with"],
+      "matchDepNames": ["python"],
+      "matchFileNames": [".github/workflows/python.yml"],
+      "enabled": false
+    },
+    {
       "matchManagers": ["cargo"],
       "matchPackageNames": [
         "nalgebra",
