@@ -2,28 +2,20 @@
 import { computed, ref } from "vue";
 import ConvergenceChart from "#lib/ConvergenceChart.vue";
 import ConstraintViolationChart from "#lib/ConstraintViolationChart.vue";
-import { BACKEND_COLORS, BACKEND_LABELS } from "#lib/data/benchmarks.ts";
+import { BACKEND_LABELS } from "#lib/data/benchmarks.ts";
 import {
     COMPETITOR_BENCHMARKS as data,
     DENSE_BACKENDS,
     LIBRARY_COLORS,
-    LIBRARY_LABELS,
     PROBLEM_LABELS,
     SOLVER_LABELS,
+    competitorLabel,
     selectCompetitorResults,
     type DenseBackend,
     type Solver,
 } from "#lib/data/competitors.ts";
 
 let { solver, problem } = defineProps<{ solver: Solver; problem: string }>();
-
-const referenceColors = {
-    ...LIBRARY_COLORS,
-    slsqp: "#16a34a",
-    nlopt: "#9333ea",
-    "levenberg-marquardt": "#64748b",
-    cmaes: "#64748b",
-};
 
 const caseResults = computed(() =>
     data.results.filter((r) => r.solver === solver && r.problem === problem),
@@ -35,44 +27,32 @@ const backends = computed(() =>
         ),
     ),
 );
-const selection = ref<DenseBackend[]>();
-const selectedBackends = computed({
+const selection = ref<DenseBackend>();
+const selectedBackend = computed({
     get() {
-        if (selection.value) {
-            return selection.value.filter((backend) =>
-                backends.value.includes(backend),
-            );
+        if (selection.value && backends.value.includes(selection.value)) {
+            return selection.value;
         }
         const preferred =
             solver === "lm" || solver === "cmaes" ? "nalgebra" : "vec";
-        const initial = backends.value.includes(preferred)
+        return backends.value.includes(preferred)
             ? preferred
             : backends.value[0];
-        return initial ? [initial] : [];
     },
     set(value) {
         selection.value = value;
     },
 });
 const results = computed(() =>
-    selectCompetitorResults(caseResults.value, selectedBackends.value).map(
-        (r) => {
-            const backend = r.backend === "native" ? undefined : r.backend;
-            const library = LIBRARY_LABELS[r.library];
-            return {
-                ...r,
-                key: `${r.library}/${r.backend ?? "legacy"}`,
-                label: backend
-                    ? `${library} ${BACKEND_LABELS[backend]}`
-                    : library,
-                color:
-                    backend && (r.library === "basin" || r.library === "argmin")
-                        ? BACKEND_COLORS[backend]
-                        : referenceColors[r.library],
-                dashed: r.library !== "basin",
-            };
-        },
-    ),
+    selectCompetitorResults(
+        caseResults.value,
+        selectedBackend.value ? [selectedBackend.value] : [],
+    ).map((r) => ({
+        ...r,
+        key: `${r.library}/${r.backend ?? "legacy"}`,
+        label: competitorLabel(r),
+        color: LIBRARY_COLORS[r.library],
+    })),
 );
 const violations = computed(() =>
     results.value.map((r) => ({
@@ -93,31 +73,26 @@ const violations = computed(() =>
         </template>
 
         <figure class="benchmark-figure w-full max-w-lg">
-            <fieldset v-if="backends.length > 1" class="mb-3">
-                <legend class="mb-2 text-sm font-medium">Basin backends</legend>
-                <div class="flex flex-wrap gap-2">
-                    <label
+            <label
+                v-if="backends.length > 1"
+                class="mb-3 inline-flex items-center gap-2 text-sm font-medium"
+            >
+                Backend
+                <select
+                    v-model="selectedBackend"
+                    class="rounded-md border border-stone-300 bg-white px-2.5 py-1.5 dark:border-stone-700 dark:bg-stone-900"
+                >
+                    <option
                         v-for="option in backends"
                         :key="option"
-                        class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-stone-300 px-2.5 py-1.5 text-sm dark:border-stone-700"
-                        :class="{
-                            'bg-stone-100 dark:bg-stone-800':
-                                selectedBackends.includes(option),
-                        }"
+                        :value="option"
                     >
-                        <input
-                            v-model="selectedBackends"
-                            type="checkbox"
-                            :value="option"
-                            :style="{ accentColor: BACKEND_COLORS[option] }"
-                            class="size-4"
-                        />
-                        {{ BACKEND_LABELS[option] }}
-                    </label>
-                </div>
-            </fieldset>
+                        {{ option === "vec" ? "Vec" : BACKEND_LABELS[option] }}
+                    </option>
+                </select>
+            </label>
             <ConvergenceChart
-                :directLabels="results.length <= 4"
+                directLabels
                 :series="results"
                 :ariaLabel="`${SOLVER_LABELS[solver]} on ${PROBLEM_LABELS[problem]}: suboptimality vs time for the selected runs`"
             ></ConvergenceChart>
@@ -130,28 +105,6 @@ const violations = computed(() =>
                 </template>
                 objective value recorded so far, expressed as a gap from the
                 reference minimum.
-                <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                    <li
-                        v-for="r in results"
-                        :key="r.key"
-                        class="inline-flex items-center gap-1.5"
-                    >
-                        <span
-                            aria-hidden="true"
-                            class="w-4 shrink-0 border-t-2"
-                            :class="r.dashed ? 'border-dashed' : 'border-solid'"
-                            :style="{ borderColor: r.color }"
-                        ></span>
-                        <span>
-                            <strong>{{ r.label }}</strong>
-                            {{
-                                r.backend === "native"
-                                    ? "built-in"
-                                    : r.backendVersion
-                            }}
-                        </span>
-                    </li>
-                </ul>
             </figcaption>
         </figure>
 

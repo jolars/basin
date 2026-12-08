@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { formatDuration } from "./data/benchmarks";
+import { placeLineLabels } from "./lineLabels";
+import TrajectoryLabels from "./TrajectoryLabels.vue";
 import { linearTimeAxis } from "./timeAxis";
 
 type Series = {
@@ -57,9 +58,21 @@ const chart = computed(() => {
         ticks.push(10 ** exponent);
     }
 
+    const lines = series.map((s) => ({
+        label: s.label,
+        color: s.color,
+        points: s.points.map((p) => ({ x: x(p.tNs), y: y(p.violation) })),
+    }));
+    const labels = placeLineLabels(lines, {
+        left,
+        right: W - right,
+        top,
+        bottom: baseline,
+    });
+
     return {
-        x,
-        y,
+        lines,
+        labels,
         toleranceY: y(tolerance),
         xTicks,
         unit,
@@ -78,27 +91,6 @@ const chart = computed(() => {
 </script>
 
 <template>
-    <div
-        class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-600 dark:text-stone-400"
-    >
-        <template v-for="(s, i) in series">
-            <span class="inline-flex items-center gap-1.5">
-                <span
-                    class="h-2 w-2"
-                    :class="{ 'rounded-full': i % 2 === 0 }"
-                    :style="{ backgroundColor: s.color }"
-                ></span>
-                {{ s.label }}
-            </span>
-        </template>
-        <span class="inline-flex items-center gap-1.5">
-            <span
-                class="w-4 border-t border-dashed border-stone-500 dark:border-stone-400"
-            ></span>
-            Feasibility tolerance
-        </span>
-    </div>
-
     <svg
         :viewBox="'0 0 ' + W + ' ' + H"
         class="h-auto w-full"
@@ -153,41 +145,21 @@ const chart = computed(() => {
                 {{ tick.label }}
             </text>
         </template>
-        <template v-for="(s, i) in series">
-            <template v-for="point in s.points">
-                <template v-if="i % 2 === 0">
-                    <circle
-                        :cx="chart.x(point.tNs)"
-                        :cy="chart.y(point.violation)"
-                        r="2.5"
-                        :fill="s.color"
-                        fill-opacity="0.8"
-                    >
-                        <title>
-                            {{ s.label }}:
-                            {{ point.violation.toExponential(3) }} at
-                            {{ formatDuration(point.tNs) }}
-                        </title>
-                    </circle>
-                </template>
-                <template v-else>
-                    <rect
-                        :x="chart.x(point.tNs) - 2"
-                        :y="chart.y(point.violation) - 2"
-                        width="4"
-                        height="4"
-                        :fill="s.color"
-                        fill-opacity="0.8"
-                    >
-                        <title>
-                            {{ s.label }}:
-                            {{ point.violation.toExponential(3) }} at
-                            {{ formatDuration(point.tNs) }}
-                        </title>
-                    </rect>
-                </template>
-            </template>
-        </template>
+        <polyline
+            v-for="line in chart.lines"
+            :key="line.label"
+            :points="
+                line.points
+                    .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+                    .join(' ')
+            "
+            :stroke="line.color"
+            stroke-width="2"
+            fill="none"
+        >
+            <title>{{ line.label }}</title>
+        </polyline>
+        <TrajectoryLabels :labels="chart.labels" />
         <text
             x="14"
             :y="top + height / 2"

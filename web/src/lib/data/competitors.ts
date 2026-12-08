@@ -10,6 +10,7 @@
  */
 
 import {
+    BACKEND_LABELS,
     PROBLEM_LABELS as BASE_PROBLEM_LABELS,
     SOLVER_LABELS as BASE_SOLVER_LABELS,
     type Solver as BaseSolver,
@@ -128,6 +129,15 @@ export const LIBRARY_LABELS: Record<Library, string> = {
     lbfgsb: "lbfgsb (C)",
     cmaes: "cmaes",
 };
+
+export function competitorLabel({
+    library,
+    backend,
+}: Pick<CompetitorResult, "library" | "backend">): string {
+    const name = LIBRARY_LABELS[library];
+    if (!backend || backend === "native") return name;
+    return `${name} (${backend === "vec" ? "Vec" : BACKEND_LABELS[backend]})`;
+}
 
 /** Line and legend colors per library, legible on light and dark backgrounds.
  * basin is indigo (its backend-chart `Vec<f64>` hue); argmin is amber;
@@ -283,7 +293,7 @@ export function selectCompetitorResults(
                 (r) => r.backend === undefined || selected.has(r.backend),
             );
         }
-        if (library === "argmin" && matching.length > 0) return matching;
+        if (matching.length > 0) return matching;
         const run = runs.find((r) => r.backend === "vec") ?? runs[0];
         return run ? [run] : [];
     });

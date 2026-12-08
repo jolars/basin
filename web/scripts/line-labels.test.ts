@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BACKEND_LABELS } from "../src/lib/data/benchmarks";
 import {
     COMPETITOR_BENCHMARKS,
     COMPETITOR_CASES,
-    LIBRARY_LABELS,
+    competitorLabel,
     selectCompetitorResults,
 } from "../src/lib/data/competitors";
 import {
@@ -58,9 +57,7 @@ for (const c of COMPETITOR_CASES) {
         const high = Math.max(Math.ceil(Math.max(...logs)), low + 1);
         const lines = rows.map((r) =>
             line(
-                r.backend && r.backend !== "native"
-                    ? `${LIBRARY_LABELS[r.library]} ${BACKEND_LABELS[r.backend]}`
-                    : LIBRARY_LABELS[r.library],
+                competitorLabel(r),
                 r.points.map((p) => ({
                     x:
                         bounds.left +

@@ -18,11 +18,10 @@ numerical safeguards can still produce different paths. These are comparisons of
 solver effectiveness, including implementation costs, rather than measurements
 of identical numerical work.
 
-Check one or more backends to overlay Basin runs with Vec, nalgebra, ndarray,
-or faer. The chart includes matching argmin runs where measured and uses the
-Vec reference if the selection has no argmin match. Argmin BFGS uses Vec or
-ndarray because the update requires vector outer products. The caption lists
-the backend and resolved version for each curve.
+Choose a Basin backend from the dropdown. The chart uses the matching argmin
+run where available and falls back to the Vec reference otherwise. Argmin BFGS
+uses Vec or ndarray because the update requires vector outer products. Curve
+labels identify the library and backend.
 
 For the convergence traces, each case warms up once. Each timestamp is the
 median at the corresponding sample across timing repetitions of the same
