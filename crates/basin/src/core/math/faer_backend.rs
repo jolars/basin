@@ -897,7 +897,7 @@ where
         let (rows, cols) = (self.nrows(), self.ncols());
         assert_eq!(input.vec_len(), cols);
         assert_eq!(output.len(), rows);
-        if rows >= 16 && cols >= 8 && super::linalg::primitive_float::<F>() {
+        if rows >= 16 && cols >= 8 && super::primitive_float::<F>() {
             super::linalg::column_major_matvec(
                 (0..cols).map(|j| self.col_as_slice(j)),
                 input,

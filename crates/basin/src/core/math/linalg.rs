@@ -767,18 +767,6 @@ pub trait MatTransposeVecInto<V, F: super::Scalar = f64>: MatrixShape {
     feature = "ndarray_all",
     feature = "faer_all"
 ))]
-pub(super) fn primitive_float<F: super::Scalar>() -> bool {
-    use std::any::TypeId;
-    // Keep the scalar implementations' own Sum behavior for other types.
-    let scalar = TypeId::of::<F>();
-    scalar == TypeId::of::<f32>() || scalar == TypeId::of::<f64>()
-}
-
-#[cfg(any(
-    feature = "nalgebra_all",
-    feature = "ndarray_all",
-    feature = "faer_all"
-))]
 pub(super) fn column_major_matvec<'a, V, F>(
     columns: impl IntoIterator<Item = &'a [F]>,
     input: &V,

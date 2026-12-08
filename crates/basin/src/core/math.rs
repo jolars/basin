@@ -238,6 +238,13 @@ pub trait Dot<F = f64> {
     fn dot(&self, other: &Self) -> F;
 }
 
+pub(crate) fn primitive_float<F: Scalar>() -> bool {
+    use std::any::TypeId;
+    // Keep the scalar implementations' own Sum behavior for other types.
+    let scalar = TypeId::of::<F>();
+    scalar == TypeId::of::<f32>() || scalar == TypeId::of::<f64>()
+}
+
 #[cfg(any(feature = "nalgebra_all", feature = "faer_all"))]
 type SliceDot<F> = fn(&[F], &[F]) -> F;
 

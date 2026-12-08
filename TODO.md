@@ -254,9 +254,13 @@ numerical work against analytic cases and reference implementations.
   evaluation counts. Keep SLSQP's row-packed storage. In its 256-by-64
   case, the QP solve accounted for about 97% of CPU samples and constraint
   value evaluation for under 1%.
-- [ ] **Profile TNC's preconditioner.** Measure its two-loop recursion with
-  analytic and finite-difference Hessian-vector products before changing its
-  history storage.
+- [x] **Profile TNC's preconditioner.** The two-loop recursion accounted
+  for 38–58% of sampled CPU time, and history updates accounted for under
+  4%. Use independent dot-product accumulators in the recursion and keep
+  chronological history for checkpoints. On 4,096-variable Rosenbrock,
+  median solve time fell from 4.17 to 3.04 ms with analytic Hessian-vector
+  products and from 4.77 to 3.59 ms with gradient differences. Both modes
+  matched their own baseline iteration and evaluation counts.
 
 ### Fixed-size backends
 

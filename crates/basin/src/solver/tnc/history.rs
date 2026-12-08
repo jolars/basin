@@ -2,6 +2,7 @@
 // Adapted from sisyfuzz 0.1.0, Copyright 2026 Frans Henskens (Apache-2.0).
 // Contributed to Basin under MIT OR Apache-2.0; see COPYRIGHT for provenance.
 use super::{Scalar, VectorIndex, VectorLen, dot};
+use crate::core::math::primitive_float;
 
 #[derive(Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -18,7 +19,7 @@ impl<F: Scalar> History<F> {
         out.extend_from_slice(r);
         self.alphas.clear();
         for (s, y, rho) in self.pairs.iter().rev() {
-            let a = *rho * dot(s, out);
+            let a = *rho * apply_dot(s, out);
             self.alphas.push(a);
             for (q, &v) in out.iter_mut().zip(y) {
                 *q = *q - a * v;
@@ -29,7 +30,7 @@ impl<F: Scalar> History<F> {
         }
         for ((s, y, rho), &a) in self.pairs.iter().zip(self.alphas.iter().rev())
         {
-            let beta = *rho * dot(y, out);
+            let beta = *rho * apply_dot(y, out);
             for (q, &v) in out.iter_mut().zip(s) {
                 *q = *q + (a - beta) * v;
             }
@@ -79,6 +80,31 @@ impl<F: Scalar> History<F> {
         self.pairs.push((s, y, rho));
         self.scale = Some(scale);
     }
+}
+
+fn apply_dot<F: Scalar>(a: &[F], b: &[F]) -> F {
+    const LANES: usize = 8;
+    let n = a.len().min(b.len());
+    if n < 32 || !primitive_float::<F>() {
+        return dot(a, b);
+    }
+
+    // Independent accumulators let the compiler vectorize the two-loop dot
+    // products. The curvature checks in update use the original reduction.
+    let mut lhs = a[..n].chunks_exact(LANES);
+    let mut rhs = b[..n].chunks_exact(LANES);
+    let mut sums = [-F::zero(); LANES];
+    for (x, y) in lhs.by_ref().zip(rhs.by_ref()) {
+        let x: &[F; LANES] = x.try_into().unwrap();
+        let y: &[F; LANES] = y.try_into().unwrap();
+        for i in 0..LANES {
+            sums[i] = sums[i] + x[i] * y[i];
+        }
+    }
+    lhs.remainder()
+        .iter()
+        .zip(rhs.remainder())
+        .fold(sums.into_iter().sum::<F>(), |sum, (&x, &y)| sum + x * y)
 }
 
 #[cfg(test)]
@@ -162,5 +188,30 @@ mod tests {
     #[test]
     fn reused_inverse_and_evicted_pairs_match_dense_bfgs_f32() {
         check_reuse::<f32>();
+    }
+
+    fn check_apply_dot<F: Scalar>() {
+        let values = |n: usize, stride: usize| {
+            (0..n)
+                .map(|i| {
+                    F::from_usize(i * stride % 17).unwrap()
+                        - F::from_usize(8).unwrap()
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut a = values(67, 5);
+        let b = values(67, 7);
+        for n in [0, 31, 32, 67] {
+            assert_eq!(apply_dot(&a[..n], &b), dot(&a[..n], &b[..n]));
+        }
+
+        a[66] = F::nan();
+        assert!(apply_dot(&a, &b).is_nan());
+    }
+
+    #[test]
+    fn apply_dot_handles_partial_blocks_in_both_precisions() {
+        check_apply_dot::<f32>();
+        check_apply_dot::<f64>();
     }
 }

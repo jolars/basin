@@ -969,7 +969,7 @@ where
         let (rows, cols) = self.dim();
         assert_eq!(input.vec_len(), cols);
         assert_eq!(output.len(), rows);
-        if super::linalg::primitive_float::<F>() {
+        if super::primitive_float::<F>() {
             if cols >= 16 && self.len() >= 2048 && self.is_standard_layout() {
                 matvec_with_packed_input(self, input, output);
                 return;
@@ -999,7 +999,7 @@ where
         let (rows, cols) = self.dim();
         assert_eq!(input.len(), rows);
         assert_eq!(output.vec_len(), cols);
-        if super::linalg::primitive_float::<F>() {
+        if super::primitive_float::<F>() {
             if rows >= 16 && self.len() >= 1024 {
                 if let Some(matrix) = self.as_slice() {
                     mat_transpose_vec_from_rows(matrix, cols, input, output);

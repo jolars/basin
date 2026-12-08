@@ -1499,7 +1499,7 @@ where
         let (rows, cols) = self.shape();
         assert_eq!(input.vec_len(), cols);
         assert_eq!(output.len(), rows);
-        if rows >= 16 && cols >= 8 && super::linalg::primitive_float::<F>() {
+        if rows >= 16 && cols >= 8 && super::primitive_float::<F>() {
             super::linalg::column_major_matvec(
                 self.as_slice().chunks_exact(rows),
                 input,
