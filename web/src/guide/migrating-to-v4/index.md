@@ -436,7 +436,7 @@ To adjust the allowed cost spread, use `with_absolute_simplex_cost_tolerance` or
 `with_relative_simplex_cost_tolerance`. To stop after a chosen number of
 iterations without sufficient improvement in the best cost, use
 `Executor::no_objective_improvement(patience, min_delta)`. See the [Nelder–Mead
-guide](../solvers/derivative-free/nelder-mead/#interpret-the-simplex-tests).
+guide](../solvers/derivative-free/nelder-mead/#how-it-works).
 
 ## Moving configured runs between threads
 
