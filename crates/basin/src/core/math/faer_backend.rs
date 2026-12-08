@@ -1,8 +1,8 @@
 use std::any::Any;
 
-use faer::linalg::matmul::matmul;
+use faer::linalg::matmul::{dot::inner_prod, matmul};
 use faer::linalg::solvers::{Llt, Solve};
-use faer::{Accum, Col, Mat, Par, Side};
+use faer::{Accum, Col, ColRef, Conj, Mat, Par, Side};
 use rand::{Rng, RngExt};
 use rand_distr::{Distribution, StandardNormal, uniform::SampleUniform};
 
@@ -87,8 +87,31 @@ impl<F: Scalar> NormInfinity<F> for Col<F> {
 impl<F: Scalar> Dot<F> for Col<F> {
     fn dot(&self, other: &Self) -> F {
         assert_eq!(self.nrows(), other.nrows(), "dot: shape mismatch");
+        // The SIMD dispatch costs more than the scalar loop on short columns.
+        if self.nrows() >= 32 {
+            if let Some(dot) = super::primitive_dot_kernel::<F>(
+                native_dot::<f32>,
+                native_dot::<f64>,
+            ) {
+                let lhs = self
+                    .try_as_col_major()
+                    .expect("owned columns are contiguous")
+                    .as_slice();
+                let rhs = other
+                    .try_as_col_major()
+                    .expect("owned columns are contiguous")
+                    .as_slice();
+                return dot(lhs, rhs);
+            }
+        }
         self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
     }
+}
+
+fn native_dot<F: faer_traits::ComplexField>(lhs: &[F], rhs: &[F]) -> F {
+    let lhs = ColRef::from_slice(lhs).as_dyn_stride();
+    let rhs = ColRef::from_slice(rhs).as_dyn_stride();
+    inner_prod(lhs.transpose(), Conj::No, rhs, Conj::No)
 }
 
 impl<F: Scalar> NegInPlace for Col<F> {
@@ -906,6 +929,20 @@ where
 mod tests {
     use super::*;
     use crate::core::math::MatrixIndex;
+
+    fn check_long_dot<F: Scalar>() {
+        let mut x = Col::from_fn(67, |i| F::from_usize(i + 1).unwrap());
+        let expected = F::from_usize((1..=67).map(|i| i * i).sum()).unwrap();
+        assert_eq!(Dot::dot(&x, &x), expected);
+        x[66] = F::nan();
+        assert!(Dot::dot(&x, &x).is_nan());
+    }
+
+    #[test]
+    fn dot_handles_long_columns_in_both_precisions() {
+        check_long_dot::<f32>();
+        check_long_dot::<f64>();
+    }
 
     fn check_thin_svd<F: Scalar>(factor: ThinSvdKernel<F>) {
         let one = F::one();

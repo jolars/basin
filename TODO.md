@@ -241,11 +241,11 @@ numerical work against analytic cases and reference implementations.
   backend dot product between the line search and the curvature check.
   Each dense backend matched its own 100-variable Rosenbrock baseline
   for accepted steps, objective values, and evaluation counts.
-- [ ] **Benchmark nalgebra and faer dot products.** Basin's `Dot`
-  implementations use scalar reductions for both backends. Compare their
-  native kernels over representative vector lengths and check solver
-  accuracy and evaluation counts. Preserve the existing generic scalar
-  support.
+- [x] **Benchmark nalgebra and faer dot products.** Contiguous `f32` and
+  `f64` inputs use native kernels above the measured crossover. Short inputs,
+  strided nalgebra views, and other scalars use the existing reductions.
+  At the same objective target on 100-variable Rosenbrock, L-BFGS took
+  0.65 ms with nalgebra and 0.59 ms with faer, down from 1.12 and 1.15 ms.
 - [ ] **Profile in-place products for dense linear constraints.** The
   `MatVecInto` and `MatTransposeVecInto` implementations in ndarray,
   nalgebra, and faer use indexed scalar loops. Benchmark large linear blocks

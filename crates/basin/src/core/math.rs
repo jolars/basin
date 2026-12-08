@@ -229,12 +229,30 @@ pub(crate) fn norm_infinity<F: Scalar>(values: impl Iterator<Item = F>) -> F {
 
 /// Inner product of two same-shaped values. Used by line searches that take
 /// an explicit search direction (Armijo and curvature checks both need
-/// `gᵀd`). Generalizes `NormSquared`: `x.norm_squared() == x.dot(x)`.
+/// `gᵀd`). The dot product of a vector with itself is its squared Euclidean
+/// norm. The two operations may use different floating-point reductions.
 ///
 /// `F` defaults to `f64`; see [`NormSquared`] for the rationale.
 pub trait Dot<F = f64> {
     /// Compute `Σᵢ self[i] · other[i]` as `F`.
     fn dot(&self, other: &Self) -> F;
+}
+
+#[cfg(any(feature = "nalgebra_all", feature = "faer_all"))]
+type SliceDot<F> = fn(&[F], &[F]) -> F;
+
+#[cfg(any(feature = "nalgebra_all", feature = "faer_all"))]
+fn primitive_dot_kernel<F: Scalar>(
+    f32_kernel: SliceDot<f32>,
+    f64_kernel: SliceDot<f64>,
+) -> Option<SliceDot<F>> {
+    // Match the whole function-pointer type so native kernels can use their
+    // scalar bounds while the backend still supports every Basin scalar.
+    use std::any::Any;
+    (&f64_kernel as &dyn Any)
+        .downcast_ref::<SliceDot<F>>()
+        .copied()
+        .or_else(|| (&f32_kernel as &dyn Any).downcast_ref().copied())
 }
 
 /// In-place negation. Lets solvers compute `direction = -gradient` in a

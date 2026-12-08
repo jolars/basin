@@ -2,8 +2,8 @@ use std::any::Any;
 
 use nalgebra::{ClosedAddAssign, ClosedMulAssign, RealField};
 use nalgebra::{
-    Const, DMatrix, DVector, Dim, Dyn, Matrix, OMatrix, SMatrix, SVector,
-    Storage, StorageMut,
+    Const, DMatrix, DVector, DVectorView, Dim, Dyn, Matrix, OMatrix, SMatrix,
+    SVector, Storage, StorageMut,
 };
 use rand::{Rng, RngExt};
 use rand_distr::{Distribution, StandardNormal, uniform::SampleUniform};
@@ -142,11 +142,28 @@ where
         if let (Some(lhs), Some(rhs)) =
             (contiguous_slice(self), contiguous_slice(other))
         {
+            if lhs.len() >= 16 {
+                if let Some(dot) = super::primitive_dot_kernel::<F>(
+                    native_dot::<f32>,
+                    native_dot::<f64>,
+                ) {
+                    return dot(lhs, rhs);
+                }
+            }
             lhs.iter().zip(rhs).map(|(a, b)| *a * *b).sum()
         } else {
             self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
         }
     }
+}
+
+fn native_dot<F>(lhs: &[F], rhs: &[F]) -> F
+where
+    F: Scalar + ClosedAddAssign + ClosedMulAssign,
+{
+    let lhs = DVectorView::from_slice(lhs, lhs.len());
+    let rhs = DVectorView::from_slice(rhs, rhs.len());
+    lhs.dot(&rhs)
 }
 
 impl<F, R, C, S> NegInPlace for Matrix<F, R, C, S>
@@ -1568,6 +1585,28 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn check_long_dot<F: Scalar>() {
+        let value = |i| F::from_usize(i + 1).unwrap();
+        let x = DVector::from_fn(67, |i, _| value(i));
+        let expected = F::from_usize((1..=67).map(|i| i * i).sum()).unwrap();
+        assert_eq!(Dot::dot(&x, &x), expected);
+
+        let padded = DMatrix::from_fn(13, 6, |i, j| {
+            if i < 12 { value(12 * j + i) } else { F::nan() }
+        });
+        let view = padded.view((0, 0), (12, 6));
+        let expected = F::from_usize((1..=72).map(|i| i * i).sum()).unwrap();
+        assert_eq!(Dot::dot(&view, &view), expected);
+        let owned = view.clone_owned();
+        assert_eq!(Dot::dot(&owned, &owned), expected);
+    }
+
+    #[test]
+    fn dot_handles_long_vectors_and_matrix_views() {
+        check_long_dot::<f32>();
+        check_long_dot::<f64>();
+    }
 
     #[test]
     fn dot_and_infinity_norm_respect_strided_views() {
