@@ -235,6 +235,20 @@ numerical work against analytic cases and reference implementations.
   TRF fits. LAPACK modestly improved the largest nalgebra Gauss–Newton and
   Levenberg–Marquardt fits and slowed CMA-ES at its shared objective target.
   See the [dispatch checks, timings, and profiles](crates/basin/benches/blas_lapack.md).
+- [ ] **Benchmark BLAS `SYRK` for dense Gram matrices.** Start with
+  nalgebra, where forming the Gram matrix accounted for 81–82% of sampled
+  cycles in the 200-parameter LAPACK least-squares solves. Compare against
+  nalgebra's column dot products and ndarray's `GEMM` path. Include the
+  cost of mirroring the computed triangle and check complete solves at
+  matched accuracy.
+- [ ] **Benchmark LAPACK Cholesky solves for ndarray.** Compare
+  `POTRF`/`POTRS` with Basin's Rust solver under `ndarray-blas`. Include
+  any layout conversions or copies, measure the size crossover, and
+  verify complete Gauss–Newton and Levenberg–Marquardt solves.
+- [ ] **Benchmark BLAS matrix-vector and rank-one updates for nalgebra.**
+  Compare `GEMV` and `GER` with nalgebra's Rust kernels under the
+  opt-in build. Check complete solves for cases that benefit at the
+  kernel level.
 - [x] **Reuse the initial line-search slope in unbounded L-BFGS.** Share one
   backend dot product between the line search and the curvature check.
   Each dense backend matched its own 100-variable Rosenbrock baseline
