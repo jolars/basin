@@ -84,9 +84,8 @@ The plots show the RSS gap at each iterate against elapsed time, starting
 with the initial residual evaluation. Each gap is divided by the larger of
 one and the reference RSS. Both solvers aim for a scaled gap of $10^{-10}$
 within 100 iterations. The logarithmic display floors gaps at $10^{-14}$.
-The captions report the median and middle 50% of 25 paired batches with
-tracing disabled. Both solvers reach the target after two full steps on
-Rosenbrock and four from each Gauss1 start.
+Both solvers reach the target after two full steps on Rosenbrock and four
+from each Gauss1 start.
 
 <GaussNewtonFigure />
 

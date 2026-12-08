@@ -53,20 +53,11 @@ const charts = data.comparisons.map((comparison) => ({
                 class="mt-2"
             >
                 <strong>{{ result.library }}</strong>
-                <template v-if="result.timing">
-                    took {{ result.timing.median_us.toPrecision(3) }} µs ({{
-                        result.timing.p25_us.toPrecision(3)
-                    }}–{{ result.timing.p75_us.toPrecision(3) }}
-                    µs).
-                </template>
-                <template v-else-if="!result.meets_target">
-                    missed the target ({{ result.stop }}).
-                </template>
-                <template v-else>
-                    reached the target ({{ result.stop }}).
-                </template>
-                {{ result.residual_calls }} residual and
+                used {{ result.residual_calls }} residual and
                 {{ result.jacobian_calls }} Jacobian evaluations.
+                <template v-if="!result.meets_target">
+                    The run missed the target ({{ result.stop }}).
+                </template>
             </p>
         </figcaption>
     </figure>
