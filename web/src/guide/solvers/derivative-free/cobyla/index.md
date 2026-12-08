@@ -125,7 +125,7 @@ Basin's PRIMA implementation is compared with [cobyla](https://docs.rs/cobyla/)
 use an initial radius of $0.5$, a final radius of about $7.45 \times 10^{-9}$,
 a 10,000-objective-call budget, and disabled optional objective-change stops.
 The references use native bounds and a zero tolerance for the sum constraint.
-Objective trials enter the main curve only when their maximum constraint
+Objective trials enter the convergence curve only when their maximum constraint
 violation is at most $1.49 \times 10^{-8}$.
 
 The [NLopt variant](https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/#cobyla-constrained-optimization-by-linear-approximations)
@@ -135,9 +135,8 @@ modern PRIMA, so matched budgets and radii do not imply identical trajectories.
 
 <CompetitorFigure solver="cobyla" problem="quadratic_30d" />
 
-Read the violation plot alongside objective progress: an infeasible trial with a
-lower objective is not a better constrained solution. Small negative objective
-gaps permitted by the feasibility tolerance appear at the display floor.
+Small negative objective gaps permitted by the feasibility tolerance appear
+at the display floor.
 
 Constraint counts use different callback units. Basin records vector callbacks
 including bounds, while both references record scalar nonlinear callbacks and

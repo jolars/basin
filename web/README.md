@@ -38,7 +38,8 @@ the timer. Argmin uses an observer, Basin and gomez use driving loops, and NLopt
 uses objective callbacks, so sampling and instrumentation costs differ.
 
 The objective curves retain at most about 512 samples plus the endpoint from
-each full recorded trace. Feasibility plots retain all recorded trials.
+each full recorded trace. The benchmark data also record trial violations
+for COBYLA and SLSQP.
 Objective gaps are floored at $10^{-16}$ for display, including small negative
 gaps allowed by constrained feasibility tolerances. Absolute times depend on the
 machine. The [committed results](src/lib/data/competitor-benchmarks.json) record

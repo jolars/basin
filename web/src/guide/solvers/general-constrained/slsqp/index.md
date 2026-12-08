@@ -141,7 +141,7 @@ constraint-violation tolerance of $10^{-8}$.
 
 Termination statuses and independent accuracy and feasibility checks are
 reported in the run details. Passing an independent solution check does not mean
-that the solver reported convergence. The main curve records best feasible
+that the solver reported convergence. The convergence curve records best feasible
 trials, which can differ from the returned point.
 
 [Benchmark methodology and reproduction](https://github.com/jolars/basin/blob/main/web/README.md#competitors)

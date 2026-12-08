@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import ConvergenceChart from "#lib/ConvergenceChart.vue";
-import ConstraintViolationChart from "#lib/ConstraintViolationChart.vue";
 import { BACKEND_LABELS } from "#lib/data/benchmarks.ts";
 import {
     COMPETITOR_BENCHMARKS as data,
@@ -54,13 +53,6 @@ const results = computed(() =>
         color: LIBRARY_COLORS[r.library],
     })),
 );
-const violations = computed(() =>
-    results.value.map((r) => ({
-        label: r.label,
-        color: r.color,
-        points: r.violations ?? [],
-    })),
-);
 </script>
 
 <template>
@@ -107,27 +99,6 @@ const violations = computed(() =>
                 reference minimum.
             </figcaption>
         </figure>
-
-        <template v-if="solver === 'cobyla' || solver === 'slsqp'">
-            <figure class="benchmark-figure mt-8 w-full max-w-lg">
-                <ConstraintViolationChart
-                    :tolerance="
-                        solver === 'cobyla' ? 1.4901161193847656e-8 : 1e-8
-                    "
-                    :series="violations"
-                    :ariaLabel="`${SOLVER_LABELS[solver]}: trial constraint violation vs time`"
-                ></ConstraintViolationChart>
-                <figcaption
-                    class="mt-3 text-sm text-stone-500 dark:text-stone-400"
-                >
-                    Constraint violation for {{ SOLVER_LABELS[solver] }} on
-                    {{ PROBLEM_LABELS[problem] }}. The plot includes every trial
-                    and the returned point. The shaded band marks the
-                    feasibility tolerance. The vertical scale is linear inside
-                    that band and logarithmic above it.
-                </figcaption>
-            </figure>
-        </template>
 
         <template v-if="results.some((r) => r.summary)">
             <details
