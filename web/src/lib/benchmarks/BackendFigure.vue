@@ -33,7 +33,7 @@ const series = computed(() =>
 </script>
 
 <template>
-    <figure class="not-prose mx-auto my-8 w-full max-w-lg">
+    <figure class="benchmark-figure not-prose my-8 w-full max-w-lg">
         <BackendChart
             :series="series"
             :dims="dims"

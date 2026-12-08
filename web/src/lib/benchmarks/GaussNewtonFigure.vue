@@ -31,38 +31,40 @@ const charts = data.comparisons.map((comparison) => ({
 </script>
 
 <template>
-    <div class="not-prose my-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        <figure v-for="chart in charts" :key="chart.name" class="min-w-0">
-            <p class="text-center text-sm font-medium">{{ chart.name }}</p>
-            <ConvergenceChart
-                directLabels
-                yLabel="scaled RSS gap"
-                :series="chart.series"
-                :ariaLabel="`${chart.name}, scaled RSS gap over time for Basin and argmin Gauss–Newton`"
-            />
-            <figcaption class="text-sm text-stone-600 dark:text-stone-400">
-                <p
-                    v-for="result in chart.results"
-                    :key="result.library"
-                    class="mt-2"
-                >
-                    <strong>{{ result.library }}</strong>
-                    <template v-if="result.timing">
-                        took {{ result.timing.median_us.toPrecision(3) }} µs ({{
-                            result.timing.p25_us.toPrecision(3)
-                        }}–{{ result.timing.p75_us.toPrecision(3) }}
-                        µs).
-                    </template>
-                    <template v-else-if="!result.meets_target">
-                        missed the target ({{ result.stop }}).
-                    </template>
-                    <template v-else>
-                        reached the target ({{ result.stop }}).
-                    </template>
-                    {{ result.residual_calls }} residual and
-                    {{ result.jacobian_calls }} Jacobian evaluations.
-                </p>
-            </figcaption>
-        </figure>
-    </div>
+    <figure
+        v-for="chart in charts"
+        :key="chart.name"
+        class="benchmark-figure not-prose my-8 w-full max-w-lg"
+    >
+        <p class="text-center text-sm font-medium">{{ chart.name }}</p>
+        <ConvergenceChart
+            directLabels
+            yLabel="scaled RSS gap"
+            :series="chart.series"
+            :ariaLabel="`${chart.name}, scaled RSS gap over time for Basin and argmin Gauss–Newton`"
+        />
+        <figcaption class="text-sm text-stone-600 dark:text-stone-400">
+            <p
+                v-for="result in chart.results"
+                :key="result.library"
+                class="mt-2"
+            >
+                <strong>{{ result.library }}</strong>
+                <template v-if="result.timing">
+                    took {{ result.timing.median_us.toPrecision(3) }} µs ({{
+                        result.timing.p25_us.toPrecision(3)
+                    }}–{{ result.timing.p75_us.toPrecision(3) }}
+                    µs).
+                </template>
+                <template v-else-if="!result.meets_target">
+                    missed the target ({{ result.stop }}).
+                </template>
+                <template v-else>
+                    reached the target ({{ result.stop }}).
+                </template>
+                {{ result.residual_calls }} residual and
+                {{ result.jacobian_calls }} Jacobian evaluations.
+            </p>
+        </figcaption>
+    </figure>
 </template>

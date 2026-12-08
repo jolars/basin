@@ -24,18 +24,20 @@ const charts = data.comparisons.map((comparison) => ({
 </script>
 
 <template>
-    <div class="not-prose my-8 grid gap-6 sm:grid-cols-2">
-        <figure v-for="chart in charts" :key="chart.name" class="min-w-0">
-            <figcaption class="text-center text-sm font-medium">
-                {{ chart.name }} ({{ chart.dimension }}D)
-            </figcaption>
-            <ConvergenceChart
-                directLabels
-                xScale="linear"
-                yLabel="median best objective gap"
-                :series="chart.series"
-                :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for ${chart.series.map((series) => series.label).join(', ')}`"
-            />
-        </figure>
-    </div>
+    <figure
+        v-for="chart in charts"
+        :key="chart.name"
+        class="benchmark-figure not-prose my-8 w-full max-w-lg"
+    >
+        <figcaption class="text-center text-sm font-medium">
+            {{ chart.name }} ({{ chart.dimension }}D)
+        </figcaption>
+        <ConvergenceChart
+            directLabels
+            xScale="linear"
+            yLabel="median best objective gap"
+            :series="chart.series"
+            :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for ${chart.series.map((series) => series.label).join(', ')}`"
+        />
+    </figure>
 </template>

@@ -17,6 +17,10 @@
     --vp-c-brand-3: #326777;
 }
 
+.vp-doc figure.benchmark-figure {
+    margin-inline: auto;
+}
+
 .visualizer-container {
     width: 100%;
     max-width: calc(72rem + 3rem);

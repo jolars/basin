@@ -19,7 +19,7 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
 </script>
 
 <template>
-    <figure class="not-prose mx-auto my-8 w-full max-w-lg">
+    <figure class="benchmark-figure not-prose my-8 w-full max-w-lg">
         <ConvergenceChart
             :series="series"
             directLabels

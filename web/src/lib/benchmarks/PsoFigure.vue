@@ -23,37 +23,37 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
 </script>
 
 <template>
-    <div class="not-prose my-8 grid gap-6 sm:grid-cols-2">
-        <figure v-for="chart in charts" :key="chart.name" class="min-w-0">
-            <figcaption class="text-center text-sm font-medium">
-                {{ chart.name }} ({{ data.dimension }}D)
-            </figcaption>
-            <ConvergenceChart
-                directLabels
-                xScale="linear"
-                yLabel="median best objective gap"
-                :series="chart.series"
-                :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for Basin and argmin particle swarm`"
-            />
-            <p class="text-sm text-stone-600 dark:text-stone-400">
-                Target gap {{ chart.target_gap.toExponential() }}.
-            </p>
-            <ul
-                class="mt-1 space-y-1 text-sm text-stone-600 dark:text-stone-400"
-            >
-                <li v-for="result in chart.results" :key="result.library">
-                    <strong>{{ result.library }}</strong> reached the target in
-                    {{
-                        result.trials.filter(
-                            (trial) => trial.calls_to_target !== null,
-                        ).length
-                    }}
-                    of {{ result.trials.length }} runs. The median final gap was
-                    {{ result.points.at(-1)?.[1].toExponential(2) }}.
-                </li>
-            </ul>
-        </figure>
-    </div>
+    <figure
+        v-for="chart in charts"
+        :key="chart.name"
+        class="benchmark-figure not-prose my-8 w-full max-w-lg"
+    >
+        <figcaption class="text-center text-sm font-medium">
+            {{ chart.name }} ({{ data.dimension }}D)
+        </figcaption>
+        <ConvergenceChart
+            directLabels
+            xScale="linear"
+            yLabel="median best objective gap"
+            :series="chart.series"
+            :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for Basin and argmin particle swarm`"
+        />
+        <p class="text-sm text-stone-600 dark:text-stone-400">
+            Target gap {{ chart.target_gap.toExponential() }}.
+        </p>
+        <ul class="mt-1 space-y-1 text-sm text-stone-600 dark:text-stone-400">
+            <li v-for="result in chart.results" :key="result.library">
+                <strong>{{ result.library }}</strong> reached the target in
+                {{
+                    result.trials.filter(
+                        (trial) => trial.calls_to_target !== null,
+                    ).length
+                }}
+                of {{ result.trials.length }} runs. The median final gap was
+                {{ result.points.at(-1)?.[1].toExponential(2) }}.
+            </li>
+        </ul>
+    </figure>
 
     <p class="text-sm text-stone-500 dark:text-stone-400">
         {{ data.swarm_size }} particles and {{ formatCalls(data.budget) }}

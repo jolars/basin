@@ -19,7 +19,7 @@ const series = configurations.map(({ id, label, color }) => ({
 </script>
 
 <template>
-    <figure class="not-prose mx-auto my-8 w-full max-w-lg">
+    <figure class="benchmark-figure not-prose my-8 w-full max-w-lg">
         <ConvergenceChart
             :series="series"
             yLabel="relative RSS gap"

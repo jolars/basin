@@ -92,7 +92,7 @@ const violations = computed(() =>
             </p>
         </template>
 
-        <figure class="mx-auto w-full max-w-lg">
+        <figure class="benchmark-figure w-full max-w-lg">
             <fieldset v-if="backends.length > 1" class="mb-3">
                 <legend class="mb-2 text-sm font-medium">Basin backends</legend>
                 <div class="flex flex-wrap gap-2">
@@ -152,7 +152,7 @@ const violations = computed(() =>
         </figure>
 
         <template v-if="solver === 'cobyla' || solver === 'slsqp'">
-            <figure class="mx-auto mt-8 w-full max-w-lg">
+            <figure class="benchmark-figure mt-8 w-full max-w-lg">
                 <ConstraintViolationChart
                     :tolerance="
                         solver === 'cobyla' ? 1.4901161193847656e-8 : 1e-8

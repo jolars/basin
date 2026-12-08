@@ -25,22 +25,24 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
 </script>
 
 <template>
-    <div class="not-prose my-8 grid gap-6 sm:grid-cols-2">
-        <figure v-for="chart in charts" :key="chart.name" class="min-w-0">
-            <figcaption class="text-center text-sm font-medium">
-                {{ chart.name }}
-            </figcaption>
-            <ConvergenceChart
-                directLabels
-                yLabel="best objective gap"
-                :series="chart.series"
-                :ariaLabel="`${chart.name}, best objective gap over time for Basin and NLopt DIRECT`"
-            />
-            <p class="text-center text-sm text-stone-500 dark:text-stone-400">
-                Target gap {{ chart.target_gap.toExponential() }}
-            </p>
-        </figure>
-    </div>
+    <figure
+        v-for="chart in charts"
+        :key="chart.name"
+        class="benchmark-figure not-prose my-8 w-full max-w-lg"
+    >
+        <figcaption class="text-center text-sm font-medium">
+            {{ chart.name }}
+        </figcaption>
+        <ConvergenceChart
+            directLabels
+            yLabel="best objective gap"
+            :series="chart.series"
+            :ariaLabel="`${chart.name}, best objective gap over time for Basin and NLopt DIRECT`"
+        />
+        <p class="text-center text-sm text-stone-500 dark:text-stone-400">
+            Target gap {{ chart.target_gap.toExponential() }}
+        </p>
+    </figure>
 
     <details>
         <summary>Objective calls and final gaps</summary>

@@ -24,7 +24,7 @@ const comparisons = data.comparisons.map((comparison) => ({
     <figure
         v-for="comparison in comparisons"
         :key="comparison.name"
-        class="not-prose mx-auto my-8 w-full max-w-lg"
+        class="benchmark-figure not-prose my-8 w-full max-w-lg"
     >
         <ConvergenceChart
             directLabels
