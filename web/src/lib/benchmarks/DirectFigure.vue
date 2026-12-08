@@ -30,18 +30,17 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
         :key="chart.name"
         class="benchmark-figure not-prose my-8 w-full max-w-lg"
     >
-        <figcaption class="text-center text-sm font-medium">
-            {{ chart.name }}
-        </figcaption>
         <ConvergenceChart
             directLabels
             yLabel="Best objective gap"
             :series="chart.series"
             :ariaLabel="`${chart.name}, best objective gap over time for Basin and NLopt DIRECT`"
         />
-        <p class="text-center text-sm text-stone-500 dark:text-stone-400">
-            Target gap {{ chart.target_gap.toExponential() }}
-        </p>
+        <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
+            Basin and NLopt DIRECT on {{ chart.name }}. Each curve tracks the
+            best objective gap within the shared evaluation budget. A gap of
+            {{ chart.target_gap.toExponential() }} or less meets the target.
+        </figcaption>
     </figure>
 
     <details>

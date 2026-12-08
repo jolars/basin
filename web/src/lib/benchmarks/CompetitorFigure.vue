@@ -122,9 +122,14 @@ const violations = computed(() =>
                 :ariaLabel="`${SOLVER_LABELS[solver]} on ${PROBLEM_LABELS[problem]}: suboptimality vs time for the selected runs`"
             ></ConvergenceChart>
             <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
-                {{ SOLVER_LABELS[solver] }} on {{ PROBLEM_LABELS[problem] }}, n
-                = {{ caseResults[0]?.n }}. Lower objective gaps and shorter
-                times are better. Time is linear; objective gap is logarithmic.
+                {{ SOLVER_LABELS[solver] }} on
+                {{ PROBLEM_LABELS[problem] }} with
+                {{ caseResults[0]?.n }} parameters. Each curve tracks the best
+                <template v-if="solver === 'cobyla' || solver === 'slsqp'">
+                    feasible
+                </template>
+                objective value recorded so far, expressed as a gap from the
+                reference minimum.
                 <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                     <li
                         v-for="r in results"
@@ -162,9 +167,11 @@ const violations = computed(() =>
                 <figcaption
                     class="mt-3 text-sm text-stone-500 dark:text-stone-400"
                 >
-                    Every trial and the returned point, including infeasible
-                    trials. Time is linear; violation is linear within the
-                    shaded feasibility band and logarithmic above it.
+                    Constraint violation for {{ SOLVER_LABELS[solver] }} on
+                    {{ PROBLEM_LABELS[problem] }}. The plot includes every trial
+                    and the returned point. The shaded band marks the
+                    feasibility tolerance. The vertical scale is linear inside
+                    that band and logarithmic above it.
                 </figcaption>
             </figure>
         </template>

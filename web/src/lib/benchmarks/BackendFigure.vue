@@ -40,9 +40,9 @@ const series = computed(() =>
             :ariaLabel="`${SOLVER_LABELS[solver]} on ${PROBLEM_LABELS[problem]}: problem size versus mean solve time, one line per backend`"
         ></BackendChart>
         <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
-            {{ SOLVER_LABELS[solver] }} on {{ PROBLEM_LABELS[problem] }}. Mean
-            solve time is on the horizontal axis and parameter count is on the
-            logarithmic vertical axis.
+            {{ SOLVER_LABELS[solver] }} on {{ PROBLEM_LABELS[problem] }}. Each
+            point shows Criterion's mean time for a complete solve at that
+            problem size. The vertical axis uses a logarithmic scale.
         </figcaption>
     </figure>
 </template>

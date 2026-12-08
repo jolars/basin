@@ -37,11 +37,11 @@ const series = configurations.map(({ id, label, color }) => ({
             </template>
         </ul>
         <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
-            BoxBOD, start 1. Each line tracks the best residual sum of squares
-            seen across all trials, including rejected steps. The gap is
-            relative to the NIST reference RSS and is floored at 1e-12 on the
-            logarithmic vertical axis. Each line ends at the elapsed time of its
-            last residual evaluation.
+            Three dogleg configurations on BoxBOD from the first NIST starting
+            point. The gap measures the difference from the reference residual
+            sum of squares relative to that reference. Each curve includes
+            improvements found at rejected trials and ends at the last residual
+            evaluation. Gaps below 1e-12 appear at 1e-12.
         </figcaption>
     </figure>
 </template>

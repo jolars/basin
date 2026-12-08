@@ -36,14 +36,17 @@ const charts = data.comparisons.map((comparison) => ({
         :key="chart.name"
         class="benchmark-figure not-prose my-8 w-full max-w-lg"
     >
-        <p class="text-center text-sm font-medium">{{ chart.name }}</p>
         <ConvergenceChart
             directLabels
             yLabel="Scaled RSS gap"
             :series="chart.series"
             :ariaLabel="`${chart.name}, scaled RSS gap over time for Basin and argmin Gauss–Newton`"
         />
-        <figcaption class="text-sm text-stone-600 dark:text-stone-400">
+        <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
+            Gauss–Newton on {{ chart.name }}. Each point compares the residual
+            sum of squares (RSS) at one iterate with the reference RSS. The
+            plotted gap divides that difference by the larger of 1 and the
+            reference RSS.
             <p
                 v-for="result in chart.results"
                 :key="result.library"

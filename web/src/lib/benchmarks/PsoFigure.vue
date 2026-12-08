@@ -28,18 +28,18 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
         :key="chart.name"
         class="benchmark-figure not-prose my-8 w-full max-w-lg"
     >
-        <figcaption class="text-center text-sm font-medium">
-            {{ chart.name }} ({{ data.dimension }}D)
-        </figcaption>
         <ConvergenceChart
             directLabels
             yLabel="Median best objective gap"
             :series="chart.series"
             :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for Basin and argmin particle swarm`"
         />
-        <p class="text-sm text-stone-600 dark:text-stone-400">
-            Target gap {{ chart.target_gap.toExponential() }}.
-        </p>
+        <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
+            Particle swarm on {{ chart.name }} with {{ data.dimension }}
+            parameters. Each curve shows the median across seeds of the best
+            objective gap found by that time. A gap of
+            {{ chart.target_gap.toExponential() }} or less meets the target.
+        </figcaption>
         <ul class="mt-1 space-y-1 text-sm text-stone-600 dark:text-stone-400">
             <li v-for="result in chart.results" :key="result.library">
                 <strong>{{ result.library }}</strong> reached the target in

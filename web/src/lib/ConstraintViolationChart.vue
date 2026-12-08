@@ -206,8 +206,4 @@ const chart = computed(() => {
             Time ({{ chart.unit }})
         </text>
     </svg>
-    <p class="mt-1 text-xs text-stone-500 dark:text-stone-400">
-        Each point is one trial. Zero is on the baseline; the shaded band meets
-        the feasibility tolerance.
-    </p>
 </template>

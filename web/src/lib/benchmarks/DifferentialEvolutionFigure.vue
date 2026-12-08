@@ -29,14 +29,17 @@ const charts = data.comparisons.map((comparison) => ({
         :key="chart.name"
         class="benchmark-figure not-prose my-8 w-full max-w-lg"
     >
-        <figcaption class="text-center text-sm font-medium">
-            {{ chart.name }} ({{ chart.dimension }}D)
-        </figcaption>
         <ConvergenceChart
             directLabels
             yLabel="Median best objective gap"
             :series="chart.series"
             :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for ${chart.series.map((series) => series.label).join(', ')}`"
         />
+        <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
+            Differential evolution on {{ chart.name }} with
+            {{ chart.dimension }} parameters. At each time, the curve takes the
+            median of the best gap from each run. Once a run finishes, its final
+            gap continues to count toward the median.
+        </figcaption>
     </figure>
 </template>

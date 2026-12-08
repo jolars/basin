@@ -27,7 +27,11 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
             ariaLabel="Best error relative to target over time for Basin and NLopt augmented Lagrangian methods"
         />
         <figcaption class="text-sm text-stone-600 dark:text-stone-400">
-            A value of 1 or less meets all three accuracy thresholds.
+            Basin and NLopt on a 64-variable quadratic with one equality
+            constraint. For each trial, the benchmark divides the equality
+            residual, projected gradient norm, and absolute objective gap by
+            their respective tolerances and takes the largest ratio. A value of
+            1 or less meets all three tolerances.
         </figcaption>
     </figure>
 

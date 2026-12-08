@@ -32,8 +32,10 @@ const comparisons = data.comparisons.map((comparison) => ({
             :ariaLabel="`${comparison.name}, best feasible objective gap over time for Basin and NLopt BOBYQA`"
         />
         <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
-            {{ comparison.name }}. Objective gap target
-            {{ comparison.target_gap.toExponential() }}.
+            Basin and NLopt BOBYQA on {{ comparison.name }}. The curves track
+            the best feasible objective gap found so far. A gap of
+            {{ comparison.target_gap.toExponential() }} or less meets the
+            target.
             <ul class="mt-2 space-y-1">
                 <li v-for="result in comparison.results" :key="result.library">
                     <strong>{{ result.library }}</strong> took
