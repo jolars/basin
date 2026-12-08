@@ -445,15 +445,34 @@ pub trait MiniBatchGradient: CostFunction {
 ///
 /// - **Implementor must:** be a *pure* function of `param`, with the
 ///   same call-order independence as [`CostFunction::cost`].
-/// - **Implementor must:** return an `Output` whose length `m` is fixed
-///   for a given problem; `m` does not depend on the iterate. Solvers
-///   may allocate workspace once based on the first call. `m` is
-///   independent of `param.len() = n`.
+/// - Keep the residual length and row order fixed across points unless the
+///   solver supports [changing residual rows](#changing-residual-rows).
+///   The residual length `m` is independent of the parameter length `n`.
 /// - When [`CostFunction`] is also implemented, the cost must agree
 ///   with the residual under the convention `cost(x) = ½ Σ rᵢ(x)²`,
 ///   unless the problem documents an unscaled `Σ rᵢ²` form (see e.g.
 ///   the existing Rosenbrock cost, which is the published unscaled
 ///   form).
+///
+/// # Changing residual rows
+///
+/// With an analytic [`Jacobian`] and a backend that supports dynamic row
+/// counts, [`GaussNewton`](crate::GaussNewton),
+/// [`LevenbergMarquardt`](crate::LevenbergMarquardt),
+/// [`LevenbergMarquardtQr`](crate::LevenbergMarquardtQr),
+/// [`BoundedLevenbergMarquardt`](crate::BoundedLevenbergMarquardt), and
+/// [`TrustRegionReflective`](crate::TrustRegionReflective) can use different
+/// sets of rows at different points. You can omit a row if its residual value
+/// and all its Jacobian entries are zero. This preserves the objective and
+/// the local least-squares model. Separate residual and Jacobian calls at
+/// the same point must use the same rows in the same order.
+///
+/// Finite-difference Jacobians and derivative checks require the same residual
+/// terms in the same positions throughout the stencil. The
+/// [least-squares trust region](crate::TrustRegion::least_squares_with),
+/// including dogleg, also compares entries by position when the current and
+/// trial vectors have equal lengths. Use a fixed slot for each term and fill
+/// inactive rows with zeros when these comparisons span changes in the active set.
 ///
 /// # Soft reject vs hard abort
 ///
@@ -550,8 +569,11 @@ pub trait Residual {
 /// - **Implementor must:** be a *pure* function of `param`, with the
 ///   same call-order independence as [`CostFunction::cost`].
 /// - **Implementor must:** return a matrix of shape `m × n` where
-///   `m = residual(param).len()` and `n = param.len()`. The `(i, j)`
-///   entry is `∂rᵢ / ∂xⱼ`. Shape is fixed across iterates.
+///   `m = residual(param).len()` and `n = param.len()`. Row `i` must
+///   differentiate residual entry `i` at that point, and columns follow
+///   the parameter order throughout the solve. The
+///   [residual contract](Residual#changing-residual-rows) describes when
+///   the row count and order can change.
 /// - The Jacobian must agree with [`Residual::residual`]: it is the
 ///   actual derivative, not a finite-difference approximation, unless
 ///   the implementor accepts the loss in solver convergence behavior.

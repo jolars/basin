@@ -2,8 +2,8 @@
 use super::least_squares_diagnostics::{
     LeastSquaresCheck, LeastSquaresDiagnostics, LeastSquaresObservation, Trace,
 };
-use crate::EvaluationBuffers;
 use crate::core::convergence::default_gradient_infinity_tolerance;
+use crate::{EvaluationBuffers, SolverInit};
 
 #[cfg(test)]
 mod accounting;
@@ -97,18 +97,24 @@ use step::{FreeCoordinate, Model, interior, number, update_radius};
 /// calls the raw problem's `CostFunction::cost`; state cost is `½‖r‖²` for an
 /// ordinary residual problem, or the chosen robust objective. Use
 /// [`crate::BoundedFiniteDiff`] when numerical Jacobians must respect bounds.
-/// Residual dimensions and bounds must remain fixed during a solve.
+/// With an analytic Jacobian, the residual count may change between points,
+/// including to or from zero. The Jacobian at each point must have one row per
+/// residual in that point's order and one column per parameter. See
+/// [changing residual rows](Residual#changing-residual-rows). Bounds must remain
+/// fixed during a solve.
 ///
 /// Finite initial parameters are projected strictly inside each free interval.
 /// Finite equal bounds fix a coordinate, which is eliminated internally.
 /// All-fixed problems evaluate the residual once and finish without a Jacobian.
-/// Signed infinite bounds are supported. Invalid shapes, reversed or NaN bounds,
-/// non-finite initial parameters, and invalid settings panic.
+/// Signed infinite bounds are supported. Reversed or NaN bounds, non-finite
+/// initial parameters, and invalid settings panic.
 ///
-/// Non-finite trial residuals cause rejection and radius contraction. Invalid
-/// initial evaluations or derivatives, failed factorizations,
-/// exhausted inner attempts, or other numerical breakdowns report
-/// [`crate::TerminationCode::SolverFailed`]. After a finite equal-cost rejection,
+/// Non-finite trial residuals cause rejection and radius contraction.
+/// A Jacobian whose shape disagrees with the residual or parameter count
+/// reports [`crate::TerminationCode::SolverFailed`]. The same code covers
+/// invalid initial evaluations or derivatives, failed factorizations,
+/// exhausted inner attempts, and other numerical breakdowns.
+/// After a finite equal-cost rejection,
 /// a contracted trial that changes no parameter in floating-point arithmetic
 /// reports [`crate::TerminationCode::NumericalNoProgress`] at the last accepted
 /// point. This safeguard does not establish stationarity or solution accuracy.
@@ -388,6 +394,20 @@ fn vector<V: VectorIndex<F> + VectorLen, F: Scalar>(v: &V) -> Vec<F> {
     (0..v.vec_len()).map(|i| v.get_scalar(i)).collect()
 }
 
+fn jacobian_shape_failure<M: MatrixIndex<F>, F: Scalar>(
+    jacobian: &M,
+    rows: usize,
+    cols: usize,
+) -> Option<Termination<F>> {
+    let (actual_rows, actual_cols) =
+        (jacobian.matrix_rows(), jacobian.matrix_cols());
+    (actual_rows != rows || actual_cols != cols).then(|| {
+        Termination::numerical_failure(format!(
+            "TRF expected a {rows} × {cols} Jacobian for the evaluated point, got {actual_rows} × {actual_cols}."
+        ))
+    })
+}
+
 fn copy_jacobian<M: MatrixIndex<F>, F: Scalar>(
     j: &M,
     rows: usize,
@@ -395,16 +415,6 @@ fn copy_jacobian<M: MatrixIndex<F>, F: Scalar>(
     free: &[FreeCoordinate<F>],
     out: &mut Vec<F>,
 ) -> bool {
-    assert_eq!(
-        j.matrix_rows(),
-        rows,
-        "Jacobian row count must equal residual count"
-    );
-    assert_eq!(
-        j.matrix_cols(),
-        cols,
-        "Jacobian column count must equal parameter count"
-    );
     if free.len() == cols {
         out.clear();
         out.reserve(rows * cols);
@@ -526,7 +536,7 @@ where
         &mut self,
         problem: &mut Problem<P>,
         state: &mut PointState<V, F>,
-    ) -> Result<crate::SolverInit<F>, Self::Error> {
+    ) -> Result<SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_coordinate_box_problem(
             problem.inner(),
             state.param().vec_len(),
@@ -535,7 +545,6 @@ where
         .map_err(crate::core::constraint::evaluation::invalid)?;
         self.init_evaluated(problem, state)
             .map_err(crate::ConstraintSolveError::Evaluation)
-            .map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -582,7 +591,7 @@ where
         &mut self,
         problem: &mut Problem<RobustLeastSquares<P, L, F, RW, I>>,
         state: &mut PointState<V, F>,
-    ) -> Result<crate::SolverInit<F>, Self::Error> {
+    ) -> Result<SolverInit<F>, Self::Error> {
         crate::core::constraint::evaluation::validate_coordinate_box_problem(
             problem.inner(),
             state.param().vec_len(),
@@ -591,7 +600,6 @@ where
         .map_err(crate::core::constraint::evaluation::invalid)?;
         self.init_evaluated(problem, state)
             .map_err(crate::ConstraintSolveError::Evaluation)
-            .map(|()| crate::SolverInit::Ready)
     }
     fn next_iter(
         &mut self,
@@ -608,7 +616,7 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         &mut self,
         problem: &mut E,
         state: &mut PointState<V, F>,
-    ) -> Result<(), E::Error>
+    ) -> Result<SolverInit<F>, E::Error>
     where
         V: Clone + VectorLen + VectorIndex<F>,
         R: Clone + VectorLen + VectorIndex<F>,
@@ -656,7 +664,7 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         state: &mut PointState<V, F>,
         residual_buffer: &mut Option<R>,
         jacobian_buffer: &mut Option<M>,
-    ) -> Result<(), E::Error>
+    ) -> Result<SolverInit<F>, E::Error>
     where
         V: Clone + VectorLen + VectorIndex<F>,
         R: Clone + VectorLen + VectorIndex<F>,
@@ -727,8 +735,26 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                     residual_buffer.take(),
                     jacobian_buffer.take(),
                 )?;
-                work.residual = vector(&r);
                 value = problem.cost(&r, cost);
+                if let Some(termination) =
+                    jacobian_shape_failure(&j, r.vec_len(), n)
+                {
+                    *residual_buffer = Some(r);
+                    *jacobian_buffer = Some(j);
+                    state.replace(
+                        param,
+                        if value.is_finite() {
+                            value
+                        } else {
+                            F::infinity()
+                        },
+                    );
+                    return Ok(SolverInit::Stopped {
+                        termination,
+                        resumable: false,
+                    });
+                }
+                work.residual = vector(&r);
                 if let Some((model_r, j)) = problem.model(&r, j) {
                     if let Some(model_r) = model_r {
                         work.residual = vector(&model_r);
@@ -746,10 +772,6 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                 }
                 *residual_buffer = Some(r);
             }
-            assert!(
-                !work.residual.is_empty(),
-                "TRF requires at least one residual"
-            );
             let f = value;
             value = if f.is_finite() { f } else { F::infinity() };
             work.failed |=
@@ -776,7 +798,7 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
         }
         self.work = Some(work);
         state.replace(param, value);
-        Ok(())
+        Ok(SolverInit::Ready)
     }
 
     fn next_model<V, E>(
@@ -1048,18 +1070,14 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                 return Err(error);
             }
             let raw_r = residual_buffer.as_ref().unwrap();
-            assert_eq!(
-                raw_r.vec_len(),
-                m,
-                "residual shape changed during solve"
-            );
+            let trial_rows = raw_r.vec_len();
             let new_cost = problem.cost(raw_r, cost);
             if let Some(index) = trial_record {
                 self.trace.as_mut().unwrap().observations[index].trial_cost =
                     Some(new_cost);
             }
             if !new_cost.is_finite()
-                || (0..m).any(|i| !raw_r.get_scalar(i).is_finite())
+                || (0..trial_rows).any(|i| !raw_r.get_scalar(i).is_finite())
             {
                 work.equal_cost_rejection = false;
                 work.radius = number::<F>(0.25) * length;
@@ -1102,6 +1120,21 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                         return Err(error);
                     }
                 };
+                let cols = trial.vec_len();
+                if let Some(termination) =
+                    jacobian_shape_failure(&j, trial_rows, cols)
+                {
+                    *jacobian_buffer = Some(j);
+                    if let Some(index) = trial_record {
+                        let row =
+                            &mut self.trace.as_mut().unwrap().observations
+                                [index];
+                        row.accepted = Some(false);
+                        row.outcome = Some("invalid_trial_jacobian_shape");
+                    }
+                    work.failed = true;
+                    return Ok(crate::SolverStep::stopped(termination));
+                }
                 let Some((model_r, j)) = problem.model(raw_r, j) else {
                     if let Some(trace) = &mut self.trace {
                         trace.event(
@@ -1114,8 +1147,8 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
                 };
                 let valid = copy_jacobian(
                     &j,
-                    m,
-                    state.param().vec_len(),
+                    trial_rows,
+                    cols,
                     &work.free,
                     &mut work.model.j,
                 );

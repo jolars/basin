@@ -52,6 +52,10 @@
 //!   work without changing the reported derivative-request count.
 //!   Fused cost/gradient and cost/gradient/Hessian calls share one base cost
 //!   evaluation, with identical probes for owned and `*_into` methods.
+//! - **Residual rows.** Jacobian synthesis and checks compare residual values
+//!   by position. Keep the same terms in the same order at the base point and
+//!   every probe. Keep zero rows for inactive terms so each difference
+//!   represents a single residual component.
 //! - **Domain & hard-abort.** Each probe `?`-propagates the inner
 //!   function's [`Error`](CostFunction::Error). If the inner `cost` /
 //!   `residual` returns `Err`, the derivative call returns the same `Err`:
@@ -141,7 +145,8 @@ impl Method {
 /// the matrix from [`DenseMatrixFromFn`].
 ///
 /// [`Jacobian`] uses [`DenseMatrixFromFn`] and takes its row count from the
-/// residual length. Nalgebra `SVector<F, N>` parameters produce
+/// residual length. Keep each residual term in the same position throughout
+/// the differentiation stencil. Nalgebra `SVector<F, N>` parameters produce
 /// `OMatrix<F, Dyn, Const<N>>` with either `SVector<F, M>` or `DVector<F>`
 /// residuals. Use [`FiniteDiff::with_array_jacobian`] to set the row count
 /// for native array parameters.

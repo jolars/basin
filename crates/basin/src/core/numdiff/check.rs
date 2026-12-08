@@ -190,7 +190,8 @@ impl<F: Scalar> DerivativeCheckReport<F> {
 /// Probes run on the calling thread by default. With the `parallel` feature,
 /// call `with_parallel_evaluation()` to evaluate independent coordinate probes
 /// on the active Rayon pool. All callbacks should return deterministic values
-/// at a given point.
+/// at a given point. Jacobian checks require the same residual terms in the
+/// same positions at the base point and all probes.
 ///
 /// # Backends
 ///

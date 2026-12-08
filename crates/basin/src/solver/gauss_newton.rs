@@ -32,6 +32,9 @@ use crate::{VectorIndex, VectorLen};
 /// [`TrustRegion::least_squares_with`](crate::TrustRegion::least_squares_with)
 /// with [`Dogleg`](crate::Dogleg).
 ///
+/// Analytic Jacobians can use
+/// [changing residual rows](crate::Residual#changing-residual-rows).
+///
 /// **Cholesky-on-`JᵀJ` vs QR-on-`J`.** Cholesky on the Gram is the
 /// simple path and the only one the
 /// [`linalg`](crate::core::math) tier exposes today. It squares the

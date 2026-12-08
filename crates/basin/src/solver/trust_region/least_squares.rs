@@ -18,6 +18,12 @@ use crate::{FirstOrderState, Problem, Solver, SolverStep, State, Termination};
 /// Gram matrix `G`. Use [`TrustRegion::least_squares_with`] when the two
 /// matrices have the same type and [`TrustRegion::least_squares_with_gram`]
 /// when they differ.
+///
+/// The reduction in cost is computed row by row when the current and trial
+/// residuals have equal lengths, and from their total costs when the lengths
+/// differ. To preserve the accuracy of the row-wise calculation, use stable
+/// row identities across points. Give each term a fixed position and return
+/// zeros for inactive residuals and their Jacobian rows.
 #[derive(Clone, Debug)]
 #[cfg_attr(
     feature = "serde",
@@ -73,6 +79,7 @@ impl<Sub, F: Scalar, R, M> TrustRegion<Sub, F, GaussNewtonModel<R, M>> {
     ///
     /// Supply [`Residual`](crate::Residual) and [`Jacobian`](crate::Jacobian),
     /// optionally wrapped in [`RobustLeastSquares`](crate::RobustLeastSquares).
+    /// See [`GaussNewtonModel`] for the row ordering used in trial comparisons.
     /// The solver builds the Gram matrix on the first step from each point
     /// and reuses it across rejections. Radius defaults match
     /// [`TrustRegion::new`].

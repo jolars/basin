@@ -188,6 +188,9 @@ use super::least_squares_diagnostics::{
 /// see `state.current_record().unwrap().cost.unwrap()` differ from `problem.cost(state.param())` by a
 /// factor of two; both go to zero at the optimum.
 ///
+/// Analytic Jacobians can use
+/// [changing residual rows](crate::Residual#changing-residual-rows).
+///
 /// # Examples
 ///
 /// See [`LevenbergMarquardt`](crate::LevenbergMarquardt) for the

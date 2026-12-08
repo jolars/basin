@@ -24,6 +24,8 @@ use std::marker::PhantomData;
 /// it uses a first-order difference. Fixed coordinates have zero derivative
 /// columns, representing derivatives on the remaining free coordinates.
 /// Actual representable displacements are used in denominators.
+/// Jacobian probes need the same residual terms in the same positions at
+/// the base point and every probe. Keep zero rows for inactive terms.
 ///
 /// This adapter synthesizes [`Gradient`], [`Jacobian`], and
 /// [`crate::ConstraintJacobian`], but does not advertise Hessian capabilities.

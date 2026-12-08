@@ -10,17 +10,13 @@ numerical work against analytic cases and reference implementations.
 
 ### Follow-up candidates
 
-- [ ] **Define support for changing analytic residual rows.**
+- [x] **Define support for changing analytic residual rows.**
   [Eunoia](https://github.com/jolars/eunoia/blob/4349ad18e1dbd5a9f7c5069feaa0ac35c4b15303/crates/eunoia/src/fitter/final_layout.rs#L1461-L1506)
   omits structurally zero rows as geometry changes to avoid enumerating
-  `2^n` regions. A toy problem with changing rows and matching analytic
-  Jacobians converges under bounded LM and panics in reflective TRF's shape
-  assertion. Document and test which analytic solvers support variable rows
-  before tightening the current fixed-length contract or recommending a
-  solver migration. Preserve stable row identities for finite differences
-  and other algorithms that compare rows across points. See
-  [Residual](crates/basin/src/core/problem.rs) and [reflective
-  TRF](crates/basin/src/solver/trust_region_reflective.rs).
+  `2^n` regions. [Reflective TRF](crates/basin/src/solver/trust_region_reflective.rs)
+  accepts changing row counts with matching analytic Jacobians. The
+  [residual contract](crates/basin/src/core/problem.rs) lists solver support
+  and where row identities must stay stable.
 - [ ] **Support bounded callback domains and feasible-trial observation for
   COBYLA integrations.**
   [EGObox](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L124-L193)

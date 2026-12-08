@@ -55,7 +55,7 @@ pub(crate) trait Evaluation<V, M, F: Scalar, R = V> {
     }
 
     fn cost(&self, r: &R, quadratic: impl FnOnce(&R) -> F) -> F;
-    // The caller supplies residuals with matching lengths.
+    // The caller supplies residuals with matching lengths and row identities.
     fn cost_and_reduction(
         &self,
         current: &R,

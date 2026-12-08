@@ -279,6 +279,9 @@ pub enum LmDamping {
 /// factor of two. Both go to zero at the optimum, so cost-based
 /// termination criteria are unaffected.
 ///
+/// Analytic Jacobians can use
+/// [changing residual rows](crate::Residual#changing-residual-rows).
+///
 /// # Benchmarks
 ///
 /// [Levenberg–Marquardt benchmarks](https://basin.rs/guide/solvers/nonlinear-least-squares/levenberg-marquardt/#benchmarks)
@@ -1669,6 +1672,9 @@ where
 /// cost, and convergence conventions as [`LevenbergMarquardt`].
 /// Its [robust stopping guidance](LevenbergMarquardt#state-convention) also
 /// applies to this factorization.
+///
+/// Analytic Jacobians can use
+/// [changing residual rows](crate::Residual#changing-residual-rows).
 ///
 /// # Rank and failures
 ///
