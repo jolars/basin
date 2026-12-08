@@ -147,8 +147,8 @@ Their convergence plots show the best objective gap over elapsed time on
 logarithmic axes, with a display floor of $10^{-16}$. The target is a reporting
 threshold. Basin finishes its last subdivision sweep, so it can exceed the
 shared budget. The curves and target counts use only evaluations inside that
-budget. The table gives the total calls for all three cases, including the
-two-dimensional case with a budget of 2,000 evaluations.
+budget. The run details also include the two-dimensional case, which has a
+budget of 2,000 evaluations.
 
 <DirectFigure />
 

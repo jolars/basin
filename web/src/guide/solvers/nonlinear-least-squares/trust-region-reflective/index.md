@@ -109,36 +109,24 @@ step bound. The thresholds are all $10^{-10}$. Each solve has a budget of
 20,000 residual evaluations and a 2,000-iteration cap. The residual counts
 include evaluations inside `rmpfit`’s Jacobian callback.
 
-<table>
-    <thead>
-        <tr>
-            <th scope="col">Fit</th>
-            <th scope="col">Solver</th>
-            <th scope="col">Solve time (µs)</th>
-            <th scope="col">Residual calls</th>
-            <th scope="col">Jacobian calls</th>
-            <th scope="col">RSS</th>
-            <th scope="col">Accuracy target</th>
-        </tr>
-    </thead>
-    <tbody>
-        <template v-for="comparison in trf.comparisons" :key="comparison.name">
-            <tr v-for="result in comparison.results" :key="result.solver">
-                <td>{{ comparison.name }}</td>
-                <th scope="row">{{ result.solver }}</th>
-                <td v-if="result.timing">
-                    {{ result.timing.median_us.toFixed(2) }}
-                    ({{ result.timing.p25_us.toFixed(2) }}–{{ result.timing.p75_us.toFixed(2) }})
-                </td>
-                <td v-else>Unavailable</td>
-                <td>{{ result.calls.residual_calls }}</td>
-                <td>{{ result.calls.jacobian_calls }}</td>
-                <td>{{ result.quality?.rss.toPrecision(3) ?? "Unavailable" }}</td>
-                <td>{{ result.meets_target ? "Met" : "Missed" }}</td>
-            </tr>
-        </template>
-    </tbody>
-</table>
+<div v-for="comparison in trf.comparisons" :key="comparison.name">
+    <p><strong>{{ comparison.name }}</strong></p>
+    <ul>
+        <li v-for="result in comparison.results" :key="result.solver">
+            <strong>{{ result.solver }}</strong>
+            {{ result.meets_target ? "met" : "missed" }} the accuracy target.
+            <template v-if="result.timing">
+                It took {{ result.timing.median_us.toFixed(2) }} µs
+                ({{ result.timing.p25_us.toFixed(2) }}–{{ result.timing.p75_us.toFixed(2) }} µs).
+            </template>
+            It used {{ result.calls.residual_calls }} residual
+            and {{ result.calls.jacobian_calls }} Jacobian calls.
+            <template v-if="result.quality">
+                The final RSS was {{ result.quality.rss.toPrecision(3) }}.
+            </template>
+        </li>
+    </ul>
+</div>
 
 The time is the median per solve, with the middle 50% of samples in
 parentheses. Measurements use {{ trf.samples }} paired batches on one thread

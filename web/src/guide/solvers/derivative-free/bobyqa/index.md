@@ -128,7 +128,7 @@ The curves show the best feasible objective gap over elapsed time, sampling
 every few callbacks on longer runs. The vertical axis is logarithmic and
 gaps are floored at $10^{-16}$ for display. The harness independently checks
 the returned objective and box violation and measures the solve times in the
-table with tracing disabled. Both solvers reached both targets with zero
+figure captions with tracing disabled. Both solvers reached both targets with zero
 observed bound violation across all trials.
 
 <BobyqaFigure />

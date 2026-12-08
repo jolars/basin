@@ -127,10 +127,9 @@ the objective at the final point. The timings include each solver's native
 evaluation work, setup, and teardown. Trajectory recording and final accuracy
 checks run outside the timer.
 
-| Solver | Objective calls | Gradient calls | Median time | Range |
-| --- | ---: | ---: | ---: | ---: |
-| Basin | 641 | 641 | 0.97 ms | 0.96–0.98 ms |
-| Optimization Engine | 1 | 640 | 1.35 ms | 1.34–1.38 ms |
+Basin took a median of 0.97 ms (0.96–0.98 ms) and made 641 calls each to
+the objective and gradient. Optimization Engine took 1.35 ms (1.34–1.38 ms)
+with one objective call and 640 gradient calls.
 
 Timings use 21 runs per solver in alternating order after a diagnostic run,
 with Rust 1.89.0 and the workspace release profile on one logical CPU of an

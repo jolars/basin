@@ -43,36 +43,28 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
         </figure>
     </div>
 
-    <table>
-        <thead>
-            <tr>
-                <th scope="col">Problem</th>
-                <th scope="col">Solver</th>
-                <th scope="col">Calls to target</th>
-                <th scope="col">Best gap within budget</th>
-                <th scope="col">Total calls</th>
-                <th scope="col">Stop reason</th>
-            </tr>
-        </thead>
-        <tbody>
-            <template v-for="comparison in data" :key="comparison.name">
-                <tr v-for="result in comparison.results" :key="result.library">
-                    <td>{{ comparison.name }}</td>
-                    <th scope="row">{{ result.library }}</th>
-                    <td>
-                        {{
-                            result.first_target_call === null
-                                ? "Missed"
-                                : formatCalls(result.first_target_call)
-                        }}
-                    </td>
-                    <td>{{ result.points.at(-1)?.[1].toExponential(2) }}</td>
-                    <td>{{ formatCalls(result.objective_calls) }}</td>
-                    <td>
-                        <code>{{ result.stop }}</code>
-                    </td>
-                </tr>
-            </template>
-        </tbody>
-    </table>
+    <details>
+        <summary>Objective calls and final gaps</summary>
+        <div v-for="comparison in data" :key="comparison.name">
+            <p>
+                <strong>{{ comparison.name }}</strong>
+            </p>
+            <ul>
+                <li v-for="result in comparison.results" :key="result.library">
+                    <strong>{{ result.library }}</strong>
+                    <template v-if="result.first_target_call === null">
+                        missed the target.
+                    </template>
+                    <template v-else>
+                        reached the target after
+                        {{ formatCalls(result.first_target_call) }} calls.
+                    </template>
+                    The best gap within budget was
+                    {{ result.points.at(-1)?.[1].toExponential(2) }}. The run
+                    ended with <code>{{ result.stop }}</code> after
+                    {{ formatCalls(result.objective_calls) }} calls.
+                </li>
+            </ul>
+        </div>
+    </details>
 </template>

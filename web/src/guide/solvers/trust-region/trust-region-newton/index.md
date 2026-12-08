@@ -151,26 +151,23 @@ the start of the subproblem. The fixed-CG run passes
 `TrustRegion::with_subproblem` to match argmin's relative tolerance.
 [Argmin's Steihaug source](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/steihaug.rs.html)
 
-| Variables | Solver | Objective calls | Gradient calls | Hessian calls | Final objective | Median time (25th–75th percentile) |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 2 | Basin | 29 | 26 | 25 | 6.34e-12 | 3.75 µs (3.74–3.78 µs) |
-| 2 | Basin (fixed CG) | 25 | 22 | 21 | 6.57e-14 | 3.49 µs (3.48–3.50 µs) |
-| 2 | argmin | 25 | 22 | 22 | 6.57e-14 | 14.44 µs (14.40–14.47 µs) |
-| 32 | Basin | 158 | 137 | 136 | 1.31e-11 | 209.30 µs (208.98–209.71 µs) |
-| 32 | Basin (fixed CG) | 103 | 85 | 84 | 1.05e-13 | 271.60 µs (271.14–272.14 µs) |
-| 32 | argmin | 104 | 87 | 87 | 1.80e-11 | 455.84 µs (455.17–456.19 µs) |
+On 2D Rosenbrock, median solve times were 3.75 µs for Basin with its
+default tolerance, 3.49 µs for Basin with the fixed tolerance, and 14.44 µs
+for argmin. In 32 dimensions, the medians were 209.30 µs, 271.60 µs, and
+455.84 µs, respectively. Matching the inner tolerance brought Basin's
+objective call count from 158 to 103 on the 32-variable problem, compared
+with 104 for argmin.
 
-All runs reach the objective target and pass the parameter check. Matching
-the inner tolerance closes the callback gap on these starts. A tighter solve
-can spend more Hessian-vector products per model while reducing the number
-of objectives, gradients, and Hessians the solver evaluates.
+All runs reach the objective target and pass the parameter check. A tighter
+inner solve can spend more Hessian-vector products per model while reducing
+the number of objectives, gradients, and Hessians the solver evaluates.
 
 Each Basin configuration runs in a separate comparison against argmin, using
 25 paired batches of 128 fresh solves per solver in alternating order after
-warm-up. The table shows argmin timing from the run with Basin's default. Timing
-includes executor setup, callbacks, and teardown. Verification runs separately.
-The benchmark uses Rust 1.89.0 and the workspace release profile on one logical
-CPU of an AMD Ryzen 7 8700G.
+warm-up. The argmin medians come from the comparison with Basin's default.
+Timing includes executor setup, callbacks, and teardown. Verification runs
+separately. The benchmark uses Rust 1.89.0 and the workspace release profile on
+one logical CPU of an AMD Ryzen 7 8700G.
 
 From the repository root in the development shell, choose an available CPU in
 place of `7` for the timed run.
@@ -199,12 +196,9 @@ each trial and evaluates the Hessian at every accepted point.
 [Argmin's dogleg source](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/dogleg.rs.html)
 and [trust-region driver](https://argmin-rs.github.io/argmin/src/argmin/solver/trustregion/trustregion_method.rs.html)
 
-| Variables | Solver | Objective calls | Gradient calls | Hessian calls | Final objective | Median time (25th–75th percentile) |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 2 | Basin | 25 | 22 | 21 | 6.57e-14 | 2.97 µs (2.94–2.99 µs) |
-| 2 | argmin | 25 | 22 | 22 | 8.07e-16 | 10.80 µs (10.77–10.82 µs) |
-| 32 | Basin | 78 | 65 | 64 | 3.94e-11 | 222.19 µs (221.92–223.03 µs) |
-| 32 | argmin | 82 | 63 | 63 | 1.47e-12 | 1243.65 µs (1243.07–1244.69 µs) |
+On 2D Rosenbrock, Basin took a median of 2.97 µs and argmin took 10.80 µs.
+Both used 25 objective calls. In 32 dimensions, Basin took 222.19 µs and used
+78 calls, while argmin took 1.24 ms and used 82 calls.
 
 All four runs reach the target and return parameters within $10^{-4}$ of 1
 in every coordinate. The verifier checks the objective at each returned point

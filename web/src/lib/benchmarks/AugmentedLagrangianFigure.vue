@@ -31,64 +31,33 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
         </figcaption>
     </figure>
 
-    <table>
-        <thead>
-            <tr>
-                <th scope="col">Solver</th>
-                <th scope="col">Objective calls to target</th>
-                <th scope="col">Objective calls</th>
-                <th scope="col">Gradient calls</th>
-                <th scope="col">Equality evaluations</th>
-                <th scope="col">Equality derivative uses</th>
-                <th scope="col">Stop reason</th>
-            </tr>
-        </thead>
-        <tbody>
-            <tr v-for="result in data.results" :key="result.library">
-                <th scope="row">{{ result.library }}</th>
-                <td>
-                    {{
-                        result.first_target_call === null
-                            ? "Missed"
-                            : formatCalls(result.first_target_call)
-                    }}
-                </td>
-                <td>{{ formatCalls(result.objective_calls) }}</td>
-                <td>{{ formatCalls(result.gradient_calls) }}</td>
-                <td>{{ formatCalls(result.equality_calls) }}</td>
-                <td>{{ formatCalls(result.equality_derivative_calls) }}</td>
-                <td>
-                    <code>{{ result.stop }}</code>
-                </td>
-            </tr>
-        </tbody>
-    </table>
-
-    <table>
-        <caption>
-            Accuracy at the returned point
-        </caption>
-        <thead>
-            <tr>
-                <th scope="col">Solver</th>
-                <th scope="col">Equality residual</th>
-                <th scope="col">Projected gradient norm</th>
-                <th scope="col">Absolute objective gap</th>
-            </tr>
-        </thead>
-        <tbody>
-            <tr v-for="result in data.results" :key="result.library">
-                <th scope="row">{{ result.library }}</th>
-                <td>
-                    {{ result.returned?.feasibility.toExponential(2) ?? "—" }}
-                </td>
-                <td>
-                    {{ result.returned?.stationarity.toExponential(2) ?? "—" }}
-                </td>
-                <td>
-                    {{ result.returned?.objective_gap.toExponential(2) ?? "—" }}
-                </td>
-            </tr>
-        </tbody>
-    </table>
+    <details>
+        <summary>Returned solutions and evaluation counts</summary>
+        <div v-for="result in data.results" :key="result.library">
+            <p>
+                <strong>{{ result.library }}</strong>
+                <template v-if="result.first_target_call === null">
+                    missed the target.
+                </template>
+                <template v-else>
+                    reached the target after
+                    {{ formatCalls(result.first_target_call) }} objective calls.
+                </template>
+                The run ended with <code>{{ result.stop }}</code> after
+                {{ formatCalls(result.objective_calls) }} objective calls,
+                {{ formatCalls(result.gradient_calls) }} gradient calls,
+                {{ formatCalls(result.equality_calls) }} equality evaluations,
+                and {{ formatCalls(result.equality_derivative_calls) }} uses of
+                the equality derivative.
+            </p>
+            <p v-if="result.returned">
+                The returned point had an equality residual of
+                {{ result.returned.feasibility.toExponential(2) }}, a projected
+                gradient norm of
+                {{ result.returned.stationarity.toExponential(2) }}, and an
+                absolute objective gap of
+                {{ result.returned.objective_gap.toExponential(2) }}.
+            </p>
+        </div>
+    </details>
 </template>

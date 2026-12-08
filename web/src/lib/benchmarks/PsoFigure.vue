@@ -35,38 +35,26 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
                 :series="chart.series"
                 :ariaLabel="`${chart.name}, median best objective gap versus elapsed time for Basin and argmin particle swarm`"
             />
+            <p class="text-sm text-stone-600 dark:text-stone-400">
+                Target gap {{ chart.target_gap.toExponential() }}.
+            </p>
+            <ul
+                class="mt-1 space-y-1 text-sm text-stone-600 dark:text-stone-400"
+            >
+                <li v-for="result in chart.results" :key="result.library">
+                    <strong>{{ result.library }}</strong> reached the target in
+                    {{
+                        result.trials.filter(
+                            (trial) => trial.calls_to_target !== null,
+                        ).length
+                    }}
+                    of {{ result.trials.length }} runs. The median final gap was
+                    {{ result.points.at(-1)?.[1].toExponential(2) }}.
+                </li>
+            </ul>
         </figure>
     </div>
 
-    <table>
-        <thead>
-            <tr>
-                <th scope="col">Problem</th>
-                <th scope="col">Solver</th>
-                <th scope="col">Target gap</th>
-                <th scope="col">Runs reaching target</th>
-                <th scope="col">Median final gap</th>
-            </tr>
-        </thead>
-        <tbody>
-            <template v-for="chart in charts" :key="chart.name">
-                <tr v-for="result in chart.results" :key="result.library">
-                    <td>{{ chart.name }}</td>
-                    <th scope="row">{{ result.library }}</th>
-                    <td>{{ chart.target_gap.toExponential() }}</td>
-                    <td>
-                        {{
-                            result.trials.filter(
-                                (trial) => trial.calls_to_target !== null,
-                            ).length
-                        }}
-                        of {{ result.trials.length }}
-                    </td>
-                    <td>{{ result.points.at(-1)?.[1].toExponential(2) }}</td>
-                </tr>
-            </template>
-        </tbody>
-    </table>
     <p class="text-sm text-stone-500 dark:text-stone-400">
         {{ data.swarm_size }} particles and {{ formatCalls(data.budget) }}
         objective evaluations per run, including initialization.
