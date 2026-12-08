@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { placeLineLabels } from "./lineLabels";
 import TrajectoryLabels from "./TrajectoryLabels.vue";
+import { powerOfTen } from "./powersOfTen";
 import { linearTimeAxis } from "./timeAxis";
 
 type Series = {
@@ -76,16 +77,21 @@ const chart = computed(() => {
         toleranceY: y(tolerance),
         xTicks,
         unit,
-        yTicks: ticks.map((value) => ({
-            y: y(value),
-            label:
+        yTicks: ticks.map((value) => {
+            const threshold = value === tolerance;
+            const [coefficient, exponent] = value
+                .toExponential(threshold ? 2 : 0)
+                .split("e")
+                .map(Number);
+            const power = powerOfTen(exponent);
+            const label =
                 value === 0
                     ? "0"
-                    : value
-                          .toExponential(value === tolerance ? 2 : 0)
-                          .replace("e+", "e"),
-            threshold: value === tolerance,
-        })),
+                    : coefficient === 1
+                      ? power
+                      : `${coefficient} × ${power}`;
+            return { y: y(value), label, threshold };
+        }),
     };
 });
 </script>

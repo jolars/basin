@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { placeLineLabels } from "./lineLabels";
+import { powerOfTen } from "./powersOfTen";
 import { linearTimeAxis } from "./timeAxis";
 import TrajectoryLabels from "./TrajectoryLabels.vue";
 
@@ -42,7 +43,7 @@ const H = 264;
 const padR = 20;
 const padT = 16;
 // Left and bottom padding depend on `compact` so they react if the prop flips.
-// Bumped slightly to give the widest y label ("1e-10") clearance on the left.
+// Bumped slightly to give the widest y labels clearance on the left.
 const padL = computed(() => (compact ? 42 : 60));
 const padB = computed(() => (compact ? 24 : 38));
 const innerW = computed(() => W - padL.value - padR);
@@ -75,7 +76,7 @@ const g = computed(() => {
     const step = Math.max(1, Math.ceil(ySpan / 6));
     const yTicks: { y: number; label: string }[] = [];
     for (let k = yHi; k >= yLo; k -= step) {
-        yTicks.push({ y: yPx(10 ** k), label: `1e${k}` });
+        yTicks.push({ y: yPx(10 ** k), label: powerOfTen(k) });
     }
 
     const lines = series.map((s) => {
