@@ -19,7 +19,6 @@ let {
     ariaLabel = "convergence chart",
     yLabel = "suboptimality f(x) − f*",
     xScale = "log",
-    stepped = false,
     /** Drop the per-chart axis titles ("suboptimality f(x) − f*",
      * "elapsed time"). For multi-panel grids where the caller provides
      * shared labels around the grid edges. Tightens the left + bottom
@@ -33,7 +32,6 @@ let {
     ariaLabel?: string;
     yLabel?: string;
     xScale?: "log" | "linear";
-    stepped?: boolean;
     compact?: boolean;
     directLabels?: boolean;
 }>();
@@ -130,14 +128,9 @@ const g = computed(() => {
     }
 
     const lines = series.map((s) => {
-        const samples = [...s.points]
+        const points = [...s.points]
             .sort((a, b) => a.tNs - b.tNs)
             .map((p) => ({ x: xPx(p.tNs), y: yPx(p.subopt) }));
-        const points = stepped
-            ? samples.flatMap((p, i) =>
-                  i ? [{ x: p.x, y: samples[i - 1].y }, p] : [p],
-              )
-            : samples;
         const d = points
             .map(
                 (p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`,

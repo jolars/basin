@@ -132,7 +132,7 @@ struct Measurement {
 #[derive(Serialize)]
 struct Progress {
     first_target_call: Option<usize>,
-    // Strict improvements, plus the endpoint, for an exact step chart.
+    // Strict improvements and the last sample within the evaluation budget.
     points: Vec<(u128, f64)>,
 }
 

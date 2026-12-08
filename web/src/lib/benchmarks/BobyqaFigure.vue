@@ -29,7 +29,6 @@ const comparisons = data.comparisons.map((comparison) => ({
         <ConvergenceChart
             directLabels
             xScale="linear"
-            stepped
             :series="comparison.series"
             :ariaLabel="`${comparison.name}, best feasible objective gap over time for Basin and NLopt BOBYQA`"
         />

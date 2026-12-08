@@ -22,7 +22,6 @@ const series = configurations.map(({ id, label, color }) => ({
     <figure class="not-prose mx-auto my-8 w-full max-w-lg">
         <ConvergenceChart
             :series="series"
-            stepped
             yLabel="relative RSS gap"
             ariaLabel="BoxBOD start 1 convergence, relative residual sum of squares gap over time for three dogleg configurations"
         ></ConvergenceChart>
