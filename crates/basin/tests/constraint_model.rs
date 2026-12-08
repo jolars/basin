@@ -446,18 +446,20 @@ fn differentiation_bounds_use_the_same_strict_sentinel_policy() {
 
 fn independent_products<V, M, F>(
     make: impl Fn(&[F]) -> V,
-    matrix: impl Fn(&[F]) -> M,
+    matrix: impl Fn(usize, usize, &[F]) -> M,
 ) where
     V: VectorLen + Index<usize, Output = F>,
     M: MatrixShape
         + MatrixFinite
         + basin::MatVecInto<V, F>
-        + basin::MatTransposeVecInto<V, F>,
+        + basin::MatTransposeVecInto<V, F>
+        + basin::MatVecInto<Vec<F>, F>
+        + basin::MatTransposeVecInto<Vec<F>, F>,
     F: Scalar,
 {
     let num = |x| F::from_f64(x).unwrap();
     let coefficients = [1.0, 2.0, 0.0, -3.0, 0.0, 4.0].map(num);
-    let a = matrix(&coefficients);
+    let a = matrix(2, 3, &coefficients);
     assert_eq!((a.matrix_rows(), a.matrix_cols()), (2, 3));
     assert!(a.matrix_is_finite());
     let mut values = [F::nan(); 2];
@@ -471,7 +473,35 @@ fn independent_products<V, M, F>(
     );
     let mut invalid = coefficients;
     invalid[1] = F::nan();
-    assert!(!matrix(&invalid).matrix_is_finite());
+    assert!(!matrix(2, 3, &invalid).matrix_is_finite());
+
+    // The rectangular case spans multiple blocks and a partial final block.
+    // Integer inputs make the reference products exact in both precisions.
+    for (rows, cols) in [(0, 3), (2, 0), (65, 259)] {
+        let coefficients: Vec<_> = (0..rows * cols)
+            .map(|k| num((k % 17) as f64 - 8.0))
+            .collect();
+        let a = matrix(rows, cols, &coefficients);
+        assert!(a.matrix_is_finite());
+        let x: Vec<_> = (0..cols).map(|j| num((j % 7) as f64 - 3.0)).collect();
+        let weights: Vec<_> =
+            (0..rows).map(|i| num((i % 5) as f64 - 2.0)).collect();
+        let mut values = vec![F::nan(); rows];
+        let mut transpose = vec![F::nan(); cols];
+        a.matvec_into(&x, &mut values);
+        a.mat_transpose_vec_into(&weights, &mut transpose);
+        for (i, &value) in values.iter().enumerate() {
+            let expected: F =
+                (0..cols).map(|j| coefficients[i * cols + j] * x[j]).sum();
+            assert_eq!(value, expected);
+        }
+        for (j, &value) in transpose.iter().enumerate() {
+            let expected: F = (0..rows)
+                .map(|i| coefficients[i * cols + j] * weights[i])
+                .sum();
+            assert_eq!(value, expected);
+        }
+    }
 }
 macro_rules! products {
     ($module:ident,$vector:expr,$matrix:expr) => {
@@ -487,90 +517,137 @@ macro_rules! products {
         }
     };
 }
-products!(vec_products, |x| x.to_vec(), |a| {
-    basin::DenseMatrix::from_row_slice(2, 3, a)
-});
+products!(
+    vec_products,
+    |x| x.to_vec(),
+    basin::DenseMatrix::from_row_slice
+);
 #[cfg(feature = "nalgebra_v0_32")]
 products!(
     nalgebra_v0_32_products,
     ::nalgebra_0_32::DVector::from_column_slice,
-    |a| ::nalgebra_0_32::DMatrix::from_row_slice(2, 3, a)
+    ::nalgebra_0_32::DMatrix::from_row_slice
 );
 #[cfg(feature = "nalgebra_v0_33")]
 products!(
     nalgebra_v0_33_products,
     ::nalgebra_0_33::DVector::from_column_slice,
-    |a| ::nalgebra_0_33::DMatrix::from_row_slice(2, 3, a)
+    ::nalgebra_0_33::DMatrix::from_row_slice
 );
 #[cfg(feature = "nalgebra_v0_34")]
 products!(
     nalgebra_v0_34_products,
     ::nalgebra_0_34::DVector::from_column_slice,
-    |a| ::nalgebra_0_34::DMatrix::from_row_slice(2, 3, a)
+    ::nalgebra_0_34::DMatrix::from_row_slice
 );
 #[cfg(feature = "nalgebra_v0_35")]
 products!(
     nalgebra_v0_35_products,
     ::nalgebra::DVector::from_column_slice,
-    |a| ::nalgebra::DMatrix::from_row_slice(2, 3, a)
+    ::nalgebra::DMatrix::from_row_slice
 );
 #[cfg(feature = "ndarray_v0_15")]
 products!(
     ndarray_v0_15_products,
     |x| ::ndarray_0_15::Array1::from_vec(x.to_vec()),
-    |a| ::ndarray_0_15::Array2::from_shape_vec((2, 3), a.to_vec()).unwrap()
+    |rows, cols, a| ::ndarray_0_15::Array2::from_shape_vec(
+        (rows, cols),
+        a.to_vec()
+    )
+    .unwrap()
 );
 #[cfg(feature = "ndarray_v0_16")]
 products!(
     ndarray_v0_16_products,
     |x| ::ndarray_0_16::Array1::from_vec(x.to_vec()),
-    |a| ::ndarray_0_16::Array2::from_shape_vec((2, 3), a.to_vec()).unwrap()
+    |rows, cols, a| ::ndarray_0_16::Array2::from_shape_vec(
+        (rows, cols),
+        a.to_vec()
+    )
+    .unwrap()
 );
 #[cfg(feature = "ndarray_v0_17")]
 products!(
     ndarray_v0_17_products,
     |x| ::ndarray::Array1::from_vec(x.to_vec()),
-    |a| ::ndarray::Array2::from_shape_vec((2, 3), a.to_vec()).unwrap()
+    |rows, cols, a| ::ndarray::Array2::from_shape_vec((rows, cols), a.to_vec())
+        .unwrap()
+);
+#[cfg(feature = "ndarray_all")]
+products!(
+    ndarray_column_major_products,
+    |x| x.to_vec(),
+    |rows, cols, a| {
+        use crate::backend_aliases::ndarray::{Array2, ShapeBuilder};
+        Array2::from_shape_fn((rows, cols).f(), |(i, j)| a[i * cols + j])
+    }
+);
+#[cfg(feature = "ndarray_all")]
+fn ndarray_strided_matrix<F: Scalar>(
+    rows: usize,
+    cols: usize,
+    a: &[F],
+) -> backend_aliases::ndarray::Array2<F> {
+    use crate::backend_aliases::ndarray::{Array2, s};
+    Array2::from_shape_fn((rows, 2 * cols), |(i, j)| {
+        if j % 2 == 0 {
+            a[(rows - 1 - i) * cols + j / 2]
+        } else {
+            F::nan()
+        }
+    })
+    .slice_move(s![..;-1, ..;2])
+}
+#[cfg(feature = "ndarray_all")]
+products!(
+    ndarray_strided_products,
+    |x| x.to_vec(),
+    super::ndarray_strided_matrix
 );
 #[cfg(feature = "faer_v0_22")]
 products!(
     faer_v0_22_products,
     |x| ::faer_0_22::Col::from_fn(x.len(), |i| x[i]),
-    |a| ::faer_0_22::Mat::from_fn(2, 3, |i, j| a[3 * i + j])
+    |rows, cols, a| ::faer_0_22::Mat::from_fn(rows, cols, |i, j| a
+        [cols * i + j])
 );
 #[cfg(feature = "faer_v0_23")]
 products!(
     faer_v0_23_products,
     |x| ::faer_0_23::Col::from_fn(x.len(), |i| x[i]),
-    |a| ::faer_0_23::Mat::from_fn(2, 3, |i, j| a[3 * i + j])
+    |rows, cols, a| ::faer_0_23::Mat::from_fn(rows, cols, |i, j| a
+        [cols * i + j])
 );
 #[cfg(feature = "faer_v0_24")]
 products!(
     faer_v0_24_products,
     |x| ::faer::Col::from_fn(x.len(), |i| x[i]),
-    |a| ::faer::Mat::from_fn(2, 3, |i, j| a[3 * i + j])
+    |rows, cols, a| ::faer::Mat::from_fn(rows, cols, |i, j| a[cols * i + j])
 );
 
 #[cfg(feature = "nalgebra_all")]
-products!(nalgebra_csc_products, |x| x.to_vec(), |a| {
+products!(nalgebra_csc_products, |x| x.to_vec(), |rows, cols, a| {
     use crate::backend_aliases::nalgebra_sparse::{CooMatrix, CscMatrix};
-    let mut coo = CooMatrix::new(2, 3);
-    for i in 0..2 {
-        for j in 0..3 {
-            if a[3 * i + j] != 0.0 {
-                coo.push(i, j, a[3 * i + j]);
+    let mut coo = CooMatrix::new(rows, cols);
+    for i in 0..rows {
+        for j in 0..cols {
+            if a[cols * i + j] != 0.0 {
+                coo.push(i, j, a[cols * i + j]);
             }
         }
     }
     CscMatrix::from(&coo)
 });
 #[cfg(feature = "faer_all")]
-products!(faer_csc_products, |x| x.to_vec(), |a| {
+products!(faer_csc_products, |x| x.to_vec(), |rows, cols, a| {
     use crate::backend_aliases::faer::sparse::{SparseColMat, Triplet};
-    let triplets: Vec<_> = (0..2)
-        .flat_map(|i| (0..3).map(move |j| Triplet::new(i, j, a[3 * i + j])))
+    let triplets: Vec<_> = (0..rows)
+        .flat_map(|i| {
+            (0..cols).map(move |j| Triplet::new(i, j, a[cols * i + j]))
+        })
         .collect();
-    SparseColMat::<usize, _>::try_new_from_triplets(2, 3, &triplets).unwrap()
+    SparseColMat::<usize, _>::try_new_from_triplets(rows, cols, &triplets)
+        .unwrap()
 });
 #[test]
 fn empty_linear_transpose_overwrites_its_destination() {

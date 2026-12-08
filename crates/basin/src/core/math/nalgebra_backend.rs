@@ -1401,7 +1401,10 @@ impl<F: Scalar, R: Dim, C: Dim, S: Storage<F, R, C>> super::MatrixFinite
     for Matrix<F, R, C, S>
 {
     fn matrix_is_finite(&self) -> bool {
-        self.iter().all(|x| x.is_finite())
+        match contiguous_slice(self) {
+            Some(values) => values.iter().all(|x| x.is_finite()),
+            None => self.iter().all(|x| x.is_finite()),
+        }
     }
 }
 
@@ -1493,14 +1496,19 @@ where
     F: super::Scalar,
 {
     fn matvec_into(&self, input: &V, output: &mut [F]) {
-        assert_eq!(input.vec_len(), super::MatrixShape::matrix_cols(self));
-        assert_eq!(output.len(), super::MatrixShape::matrix_rows(self));
+        let (rows, cols) = self.shape();
+        assert_eq!(input.vec_len(), cols);
+        assert_eq!(output.len(), rows);
+        if rows >= 16 && cols >= 8 && super::linalg::primitive_float::<F>() {
+            super::linalg::column_major_matvec(
+                self.as_slice().chunks_exact(rows),
+                input,
+                output,
+            );
+            return;
+        }
         for (i, value) in output.iter_mut().enumerate() {
-            *value = (0..super::MatrixShape::matrix_cols(self))
-                .map(|j| {
-                    super::MatrixIndex::matrix_entry(self, i, j) * input[j]
-                })
-                .sum();
+            *value = (0..cols).map(|j| self[(i, j)] * input[j]).sum();
         }
     }
 }
@@ -1525,14 +1533,24 @@ where
     F: super::Scalar,
 {
     fn mat_transpose_vec_into(&self, input: &[F], output: &mut V) {
-        assert_eq!(input.len(), super::MatrixShape::matrix_rows(self));
-        assert_eq!(output.vec_len(), super::MatrixShape::matrix_cols(self));
-        for j in 0..super::MatrixShape::matrix_cols(self) {
-            output[j] = (0..super::MatrixShape::matrix_rows(self))
-                .map(|i| {
-                    super::MatrixIndex::matrix_entry(self, i, j) * input[i]
-                })
-                .sum();
+        let (rows, cols) = self.shape();
+        assert_eq!(input.len(), rows);
+        assert_eq!(output.vec_len(), cols);
+        if rows >= 16 {
+            if let Some(dot) = super::primitive_dot_kernel::<F>(
+                native_dot::<f32>,
+                native_dot::<f64>,
+            ) {
+                for (j, column) in
+                    self.as_slice().chunks_exact(rows).enumerate()
+                {
+                    output[j] = dot(column, input);
+                }
+                return;
+            }
+        }
+        for j in 0..cols {
+            output[j] = (0..rows).map(|i| self[(i, j)] * input[i]).sum();
         }
     }
 }

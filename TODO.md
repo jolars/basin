@@ -246,11 +246,14 @@ numerical work against analytic cases and reference implementations.
   strided nalgebra views, and other scalars use the existing reductions.
   At the same objective target on 100-variable Rosenbrock, L-BFGS took
   0.65 ms with nalgebra and 0.59 ms with faer, down from 1.12 and 1.15 ms.
-- [ ] **Profile in-place products for dense linear constraints.** The
-  `MatVecInto` and `MatTransposeVecInto` implementations in ndarray,
-  nalgebra, and faer use indexed scalar loops. Benchmark large linear blocks
-  before adding native fast paths with mixed-type fallbacks or changing
-  SLSQP's row-packed storage.
+- [x] **Profile in-place products for dense linear constraints.** Traverse
+  contiguous coefficients for products and finiteness checks in ndarray,
+  nalgebra, and faer. Median log-barrier solve times on a 1,024-by-256
+  linear block fell from 12.7 to 7.2 ms for ndarray, 39.3 to 4.7 ms for
+  nalgebra, and 71.7 to 4.5 ms for faer, with the same iteration and
+  evaluation counts. Keep SLSQP's row-packed storage. In its 256-by-64
+  case, the QP solve accounted for about 97% of CPU samples and constraint
+  value evaluation for under 1%.
 - [ ] **Profile TNC's preconditioner.** Measure its two-loop recursion with
   analytic and finite-difference Hessian-vector products before changing its
   history storage.

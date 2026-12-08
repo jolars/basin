@@ -761,3 +761,39 @@ pub trait MatTransposeVecInto<V, F: super::Scalar = f64>: MatrixShape {
     /// Overwrite `output` with `self.transpose() * input`.
     fn mat_transpose_vec_into(&self, input: &[F], output: &mut V);
 }
+
+#[cfg(any(
+    feature = "nalgebra_all",
+    feature = "ndarray_all",
+    feature = "faer_all"
+))]
+pub(super) fn primitive_float<F: super::Scalar>() -> bool {
+    use std::any::TypeId;
+    // Keep the scalar implementations' own Sum behavior for other types.
+    let scalar = TypeId::of::<F>();
+    scalar == TypeId::of::<f32>() || scalar == TypeId::of::<f64>()
+}
+
+#[cfg(any(
+    feature = "nalgebra_all",
+    feature = "ndarray_all",
+    feature = "faer_all"
+))]
+pub(super) fn column_major_matvec<'a, V, F>(
+    columns: impl IntoIterator<Item = &'a [F]>,
+    input: &V,
+    output: &mut [F],
+) where
+    V: std::ops::Index<usize, Output = F>,
+    F: super::Scalar,
+{
+    // Visit each contiguous column once. Start with the same signed zero as
+    // the scalar floating-point sum.
+    output.fill(-F::zero());
+    for (j, column) in columns.into_iter().enumerate() {
+        let weight = input[j];
+        for (sum, &entry) in output.iter_mut().zip(column) {
+            *sum = *sum + entry * weight;
+        }
+    }
+}

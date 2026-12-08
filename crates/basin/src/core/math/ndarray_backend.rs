@@ -1,5 +1,6 @@
 use ndarray::{
-    Array1, Array2, ArrayBase, ArrayView1, Data, DataMut, Dimension, Zip,
+    Array1, Array2, ArrayBase, ArrayView1, ArrayViewMut1, Axis, Data, DataMut,
+    Dimension, Zip,
 };
 use rand::{Rng, RngExt};
 use rand_distr::{Distribution, StandardNormal, uniform::SampleUniform};
@@ -810,11 +811,10 @@ impl<F: Scalar> super::MatrixShape for Array2<F> {
 }
 impl<F: Scalar> super::MatrixFinite for Array2<F> {
     fn matrix_is_finite(&self) -> bool {
-        (0..super::MatrixShape::matrix_rows(self)).all(|i| {
-            (0..super::MatrixShape::matrix_cols(self)).all(|j| {
-                super::MatrixIndex::matrix_entry(self, i, j).is_finite()
-            })
-        })
+        match self.as_slice_memory_order() {
+            Some(values) => values.iter().all(|x| x.is_finite()),
+            None => self.iter().all(|x| x.is_finite()),
+        }
     }
 }
 impl<F: Scalar> super::MatrixIndex<F> for Array2<F> {
@@ -904,20 +904,89 @@ impl<F: Scalar> super::DenseBackend<F> for ndarray::Array1<F> {
     type Matrix = ndarray::Array2<F>;
 }
 
+// Pack at most this many generic vector entries at a time to keep the products
+// allocation-free.
+const PRODUCT_BLOCK: usize = 128;
+
+fn matvec_with_packed_input<V, F>(matrix: &Array2<F>, input: &V, out: &mut [F])
+where
+    V: std::ops::Index<usize, Output = F>,
+    F: Scalar,
+{
+    let mut buffer = [F::zero(); PRODUCT_BLOCK];
+    let mut out = ArrayViewMut1::from(out);
+    for (i, block) in
+        matrix.axis_chunks_iter(Axis(1), PRODUCT_BLOCK).enumerate()
+    {
+        let packed = &mut buffer[..block.ncols()];
+        for (j, value) in packed.iter_mut().enumerate() {
+            *value = input[i * PRODUCT_BLOCK + j];
+        }
+        let beta = if i == 0 { F::zero() } else { F::one() };
+        ndarray::linalg::general_mat_vec_mul(
+            F::one(),
+            &block,
+            &ArrayView1::from(&*packed),
+            beta,
+            &mut out,
+        );
+    }
+}
+
+fn mat_transpose_vec_from_rows<V, F>(
+    matrix: &[F],
+    cols: usize,
+    input: &[F],
+    output: &mut V,
+) where
+    V: std::ops::IndexMut<usize, Output = F>,
+    F: Scalar,
+{
+    let mut buffer = [F::zero(); PRODUCT_BLOCK];
+    // Accumulate across contiguous rows and copy each block into the vector
+    // through its generic indexing interface.
+    for start in (0..cols).step_by(PRODUCT_BLOCK) {
+        let end = (start + PRODUCT_BLOCK).min(cols);
+        let sums = &mut buffer[..end - start];
+        sums.fill(-F::zero());
+        for (row, &weight) in matrix.chunks_exact(cols).zip(input) {
+            for (sum, &entry) in sums.iter_mut().zip(&row[start..end]) {
+                *sum = *sum + entry * weight;
+            }
+        }
+        for (j, &value) in (start..end).zip(sums.iter()) {
+            output[j] = value;
+        }
+    }
+}
+
 impl<V, F> super::MatVecInto<V, F> for Array2<F>
 where
     V: super::VectorLen + std::ops::Index<usize, Output = F>,
     F: super::Scalar,
 {
     fn matvec_into(&self, input: &V, output: &mut [F]) {
-        assert_eq!(input.vec_len(), super::MatrixShape::matrix_cols(self));
-        assert_eq!(output.len(), super::MatrixShape::matrix_rows(self));
+        let (rows, cols) = self.dim();
+        assert_eq!(input.vec_len(), cols);
+        assert_eq!(output.len(), rows);
+        if super::linalg::primitive_float::<F>() {
+            if cols >= 16 && self.len() >= 2048 && self.is_standard_layout() {
+                matvec_with_packed_input(self, input, output);
+                return;
+            }
+            if rows >= 16 && cols >= 8 {
+                if let Some(columns) = self.t().as_slice() {
+                    super::linalg::column_major_matvec(
+                        columns.chunks_exact(rows),
+                        input,
+                        output,
+                    );
+                    return;
+                }
+            }
+        }
         for (i, value) in output.iter_mut().enumerate() {
-            *value = (0..super::MatrixShape::matrix_cols(self))
-                .map(|j| {
-                    super::MatrixIndex::matrix_entry(self, i, j) * input[j]
-                })
-                .sum();
+            *value = (0..cols).map(|j| self[(i, j)] * input[j]).sum();
         }
     }
 }
@@ -927,14 +996,31 @@ where
     F: super::Scalar,
 {
     fn mat_transpose_vec_into(&self, input: &[F], output: &mut V) {
-        assert_eq!(input.len(), super::MatrixShape::matrix_rows(self));
-        assert_eq!(output.vec_len(), super::MatrixShape::matrix_cols(self));
-        for j in 0..super::MatrixShape::matrix_cols(self) {
-            output[j] = (0..super::MatrixShape::matrix_rows(self))
-                .map(|i| {
-                    super::MatrixIndex::matrix_entry(self, i, j) * input[i]
-                })
-                .sum();
+        let (rows, cols) = self.dim();
+        assert_eq!(input.len(), rows);
+        assert_eq!(output.vec_len(), cols);
+        if super::linalg::primitive_float::<F>() {
+            if rows >= 16 && self.len() >= 1024 {
+                if let Some(matrix) = self.as_slice() {
+                    mat_transpose_vec_from_rows(matrix, cols, input, output);
+                    return;
+                }
+            }
+            if rows >= 32 {
+                if let Some(columns) = self.t().as_slice() {
+                    let input = ArrayView1::from(input);
+                    for (j, column) in columns.chunks_exact(rows).enumerate() {
+                        output[j] = ndarray::linalg::Dot::dot(
+                            &ArrayView1::from(column),
+                            &input,
+                        );
+                    }
+                    return;
+                }
+            }
+        }
+        for j in 0..cols {
+            output[j] = (0..rows).map(|i| self[(i, j)] * input[i]).sum();
         }
     }
 }
