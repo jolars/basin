@@ -75,12 +75,12 @@ const violations = computed(() =>
         <figure class="benchmark-figure w-full max-w-lg">
             <label
                 v-if="backends.length > 1"
-                class="mb-3 inline-flex items-center gap-2 text-sm font-medium"
+                class="mx-auto mb-3 flex w-fit items-center gap-2 text-sm font-medium"
             >
                 Backend
                 <select
                     v-model="selectedBackend"
-                    class="rounded-md border border-stone-300 bg-white px-2.5 py-1.5 dark:border-stone-700 dark:bg-stone-900"
+                    class="benchmark-backend-select"
                 >
                     <option
                         v-for="option in backends"
@@ -212,3 +212,31 @@ const violations = computed(() =>
         </template>
     </div>
 </template>
+
+<style scoped>
+.benchmark-backend-select {
+    appearance: auto;
+    min-width: 7rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--vp-c-text-3);
+    border-radius: 6px;
+    background-color: var(--vp-c-bg);
+    color: var(--vp-c-text-1);
+    cursor: pointer;
+    color-scheme: light;
+}
+
+.dark .benchmark-backend-select {
+    color-scheme: dark;
+}
+
+.benchmark-backend-select:hover {
+    border-color: var(--vp-c-brand-1);
+}
+
+.benchmark-backend-select:focus {
+    outline: 2px solid var(--vp-c-brand-1);
+    outline-offset: 2px;
+}
+</style>
