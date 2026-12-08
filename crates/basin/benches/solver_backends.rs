@@ -391,7 +391,7 @@ fn bench_lsq<P, V, S>(
 
 fn bench_least_squares(c: &mut Criterion) {
     macro_rules! compare {
-        ($name:literal, $solver:path) => {{
+        ($name:literal, $solver:path, $syrk_solver:path) => {{
             for n in DIMS {
                 let mut dense =
                     c.benchmark_group(format!("{}_denselsq_n{n}", $name));
@@ -413,6 +413,33 @@ fn bench_least_squares(c: &mut Criterion) {
                     || dense_lsq(n, Array1::from_vec),
                     $solver,
                 );
+                #[cfg(all(
+                    feature = "nalgebra_v0_35-lapack",
+                    feature = "ndarray_v0_17-blas"
+                ))]
+                {
+                    use syrk::Syrk;
+                    bench_lsq(
+                        &mut dense,
+                        "nalgebra-syrk",
+                        || {
+                            let (DenseLeastSquares { a, b }, start) =
+                                dense_lsq(n, DVector::from_vec);
+                            (DenseLeastSquares { a: Syrk(a), b }, start)
+                        },
+                        $syrk_solver,
+                    );
+                    bench_lsq(
+                        &mut dense,
+                        "ndarray-syrk",
+                        || {
+                            let (DenseLeastSquares { a, b }, start) =
+                                dense_lsq(n, Array1::from_vec);
+                            (DenseLeastSquares { a: Syrk(a), b }, start)
+                        },
+                        $syrk_solver,
+                    );
+                }
                 bench_lsq(
                     &mut dense,
                     "faer",
@@ -438,8 +465,12 @@ fn bench_least_squares(c: &mut Criterion) {
             }
         }};
     }
-    compare!("lm", LevenbergMarquardt::new);
-    compare!("gn", GaussNewton::new);
+    compare!(
+        "lm",
+        LevenbergMarquardt::new,
+        LevenbergMarquardt::new_with_gram
+    );
+    compare!("gn", GaussNewton::new, GaussNewton::new_with_gram);
 }
 
 fn bench_config() -> Criterion {
@@ -458,6 +489,10 @@ criterion_main!(benches);
 
 #[path = "support/backend_aliases.rs"]
 mod backend_aliases;
+
+#[cfg(all(feature = "nalgebra_v0_35-lapack", feature = "ndarray_v0_17-blas"))]
+#[path = "support/syrk.rs"]
+mod syrk;
 
 #[path = "support/unconstrained.rs"]
 mod unconstrained;

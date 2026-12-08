@@ -186,6 +186,59 @@ fn bench_gram(c: &mut Criterion) {
     g.finish();
 }
 
+#[cfg(all(feature = "nalgebra_v0_35-lapack", feature = "ndarray_v0_17-blas"))]
+fn bench_syrk(c: &mut Criterion) {
+    use basin::MatrixIndex;
+    use syrk::Syrk;
+
+    for (m, n) in [
+        (3, 2),
+        (39, 20),
+        (64, 30),
+        (119, 60),
+        (399, 200),
+        (1024, 256),
+        (4096, 8),
+    ] {
+        let data = jac_data(m, n);
+        let nalgebra = DMatrix::from_column_slice(m, n, &data);
+        let ndarray = Array2::from_shape_fn((m, n), |(i, j)| data[j * m + i]);
+        let mut group = c.benchmark_group(format!("syrk_gram_{m}x{n}"));
+        let check = |matrix: &dyn MatrixIndex| {
+            for i in 0..n {
+                for j in 0..n {
+                    let expected: f64 =
+                        (0..m).map(|k| data[i * m + k] * data[j * m + k]).sum();
+                    assert!(
+                        (matrix.matrix_entry(i, j) - expected).abs() <= 1e-10
+                    );
+                }
+            }
+        };
+        macro_rules! bench {
+            ($name:literal, $matrix:expr) => {{
+                let matrix = $matrix;
+                let check_once = Once::new();
+                group.bench_function($name, |b| {
+                    check_once.call_once(|| check(&matrix.gram()));
+                    b.iter(|| black_box(black_box(&matrix).gram()));
+                });
+            }};
+        }
+        bench!("nalgebra", nalgebra.clone());
+        bench!("nalgebra-syrk", Syrk(nalgebra));
+        bench!("ndarray", ndarray.clone());
+        bench!("ndarray-syrk", Syrk(ndarray));
+        group.finish();
+    }
+}
+
+#[cfg(not(all(
+    feature = "nalgebra_v0_35-lapack",
+    feature = "ndarray_v0_17-blas"
+)))]
+fn bench_syrk(_: &mut Criterion) {}
+
 fn bench_mat_transpose_vec(c: &mut Criterion) {
     let mut g = c.benchmark_group("lm_jt_r");
     for (m, n) in SHAPES {
@@ -443,6 +496,7 @@ fn bench_full_solve(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_gram,
+    bench_syrk,
     bench_mat_transpose_vec,
     bench_ndarray_products,
     bench_solve_spd,
@@ -453,3 +507,7 @@ criterion_main!(benches);
 
 #[path = "support/backend_aliases.rs"]
 mod backend_aliases;
+
+#[cfg(all(feature = "nalgebra_v0_35-lapack", feature = "ndarray_v0_17-blas"))]
+#[path = "support/syrk.rs"]
+mod syrk;

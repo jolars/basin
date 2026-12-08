@@ -142,6 +142,57 @@ model evaluation accounted for about 1% in each TRF profile. Bound-aware
 step selection registered less than 0.1% on these fits with an interior
 optimum.
 
+## SYRK for Gram matrices
+
+This follow-up uses the solver and math code at `567ad04` and the same
+single-threaded `f64` build and CPU settings as above. The benchmark adapter
+calls LP64 OpenBLAS `cblas_dsyrk` for one triangle of the Gram matrix and
+mirrors it into the other. Kernel timings include allocation, mirroring,
+and destruction. nalgebra uses column-major inputs and ndarray uses
+row-major inputs. Both pass their contiguous data directly to BLAS.
+
+The full-solve benchmark swaps the Gram calculation on the same dense
+least-squares fixture. The residual and Jacobian callbacks, matrix-vector
+products, and Cholesky solves use the same backend in each pair. The kernel
+preflights check both triangles against independent sums within `1e-10`.
+All solve pairs converge within `1e-7` of the known parameters, with
+identical iteration, residual, and Jacobian counts.
+
+These Gram times are medians of 30 samples from the first sweep. Each
+pair gives the existing backend kernel followed by SYRK.
+
+| Jacobian | nalgebra (µs) | ndarray (µs) |
+| --- | ---: | ---: |
+| 3 × 2 | 0.017 → 0.059 | 0.024 → 0.061 |
+| 39 × 20 | 1.36 → 0.88 | 0.75 → 0.69 |
+| 64 × 30 | 3.36 → 2.30 | 2.73 → 2.08 |
+| 119 × 60 | 30.5 → 10.3 | 14.9 → 15.3 |
+| 399 × 200 | 1,021 → 269 | 445 → 260 |
+| 1,024 × 256 | 3,675 → 1,217 | 1,892 → 1,119 |
+| 4,096 × 8 | 15.6 → 17.6 | 13.6 → 14.1 |
+
+Across both sweeps of the 399 × 200 case, SYRK plus mirroring was
+3.8× faster than nalgebra's column dot products and 1.7× faster than
+ndarray's GEMM. The interquartile ranges in the second sweep were
+1,015–1,029 µs and 270–271 µs for nalgebra, and 448.0–449.2 µs and
+260.7–261.3 µs for ndarray. The ndarray 119 × 60 case was noisy in the
+first sweep and improved from 14.8 to 9.74 µs in the focused repeat.
+The 4,096 × 8 case shows why the crossover also depends on the number
+of columns.
+
+| Complete 200-parameter solve | Existing → SYRK (ms), focused repeat | Speedup across sweeps |
+| --- | ---: | ---: |
+| Gauss–Newton, nalgebra | 1.15 → 0.437 | 1.96–2.81× |
+| Levenberg–Marquardt, nalgebra | 7.37 → 2.93 | 2.52–3.54× |
+| Gauss–Newton, ndarray | 1.20 → 1.01 | 1.06–1.19× |
+| Levenberg–Marquardt, ndarray | 12.23 → 11.09 | 1.09–1.10× |
+
+These are medians of 30 samples per case. The largest nalgebra LM
+ratio came from a sweep where the baseline took 10.24 ms. The two
+repeat medians for that baseline were 7.31 and 7.37 ms. At 20
+parameters nalgebra improved with both solvers and ndarray was nearly
+flat. The two-parameter solves slowed on both backends.
+
 ## Reproduce
 
 Run these Bash commands from the repository root in the development shell.
@@ -173,10 +224,10 @@ for bench in lm_backends solver_backends trf_backends; do
 done
 
 run() {
-  local mode=$1 bench=$2 filter=$3
+  local mode=$1 bench=$2 filter=$3 warmup=${4:-0.35} measurement=${5:-0.8}
   taskset -c 10 "$out/$mode-$bench" "$filter" --test
   CRITERION_HOME="$out/criterion-$mode" taskset -c 10 "$out/$mode-$bench" \
-    "$filter" --bench --noplot --warm-up-time 0.35 --measurement-time 0.8 \
+    "$filter" --bench --noplot --warm-up-time "$warmup" --measurement-time "$measurement" \
     --sample-size 30 --nresamples 5000
 }
 run pure lm_backends '^ndarray_products/|^lm_solve_spd/nalgebra/'
@@ -185,6 +236,13 @@ run native solver_backends '^((lm|gn)_denselsq_n(2|20|200)/(ndarray|nalgebra-lap
 run pure solver_backends '^((lm|gn)_denselsq_n(2|20|200)/(ndarray|nalgebra)|cmaes_sphere_n[0-9]+/nalgebra)$'
 run pure trf_backends '^trf_(denselsq|boxlsq)_n[0-9]+/(nalgebra|ndarray)$'
 run native trf_backends '^trf_(denselsq|boxlsq)_n[0-9]+/(nalgebra-lapack|ndarray-blas)$'
+```
+
+For the SYRK comparison, use the same native binaries and environment.
+
+```bash
+run native lm_backends '^syrk_gram_' 0.25 0.6
+run native solver_backends '^(gn|lm)_denselsq_n(2|20|60|200)/(nalgebra-lapack|nalgebra-syrk|ndarray|ndarray-syrk)$' 0.25 0.6
 ```
 
 To observe a dispatch, break at the corresponding OpenBLAS symbol during
