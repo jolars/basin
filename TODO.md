@@ -221,23 +221,32 @@ numerical work against analytic cases and reference implementations.
   masked loops where a generic operation would change their semantics or
   require extra passes.
 - [ ] **Use ndarray's native multiplication for Gram matrices.** Profiled
-  200-variable Gauss–Newton and Levenberg–Marquardt fits spent 89–93% of sampled
-  cycles forming `JᵀJ`. Compare native multiplication in complete solves and
-  measure the crossover for small matrices. Check rank-deficient fits, strided
-  layouts, both ndarray versions, and both precisions.
-- [ ] **Benchmark ndarray matrix-vector products and BFGS rank-one updates.**
-  On 100-variable Rosenbrock, the ndarray BFGS profile attributed 34% of sampled
-  cycles to matrix-vector products and 62% to rank-one updates. Compare native
-  products and allocation-free updates separately and verify convergence and
-  evaluation counts.
-- [ ] **Reuse the initial line-search slope in unbounded L-BFGS.** The
-  curvature check and Moré–Thuente currently compute the same directional
-  derivative separately. Measure a shared backend dot product at the same
-  accuracy target.
+  200-variable Gauss–Newton and Levenberg–Marquardt fits spent 89–93% of
+  sampled cycles forming `JᵀJ`. Compare native multiplication in complete
+  solves and measure the crossover for small matrices. Check rank-deficient
+  fits, strided layouts, both ndarray versions, and both precisions.
+- [ ] **Benchmark ndarray matrix-vector products and BFGS rank-one updates.** On
+  100-variable Rosenbrock, the ndarray BFGS profile attributed 34% of
+  sampled cycles to matrix-vector products and 62% to rank-one updates.
+  Compare native products and allocation-free updates separately and verify
+  convergence and evaluation counts.
+- [ ] **Benchmark the opt-in BLAS and LAPACK builds.** With `ndarray-blas`,
+  Basin's current Gram and matrix-vector adapters still use scalar loops.
+  Compare native dispatch in both pure-Rust and BLAS-enabled builds and
+  check when ndarray selects BLAS. With `nalgebra-lapack`, compare complete
+  solves that use LAPACK Cholesky, eigendecomposition, or TRF SVD to see how
+  much time remains in Basin's vector and constraint kernels. Use matched
+  workloads, accuracy targets, and thread settings from the [benchmark
+  protocol](crates/basin/benches/benchmarking.md#solver-and-levenbergmarquardt-backends).
+- [ ] **Reuse the initial line-search slope in unbounded L-BFGS.** The curvature
+  check and Moré–Thuente currently compute the same directional derivative
+  separately. Measure a shared backend dot product at the same accuracy
+  target.
 - [ ] **Benchmark nalgebra and faer dot products.** Basin's `Dot`
   implementations use scalar reductions for both backends. Compare their
-  native kernels over representative vector lengths and check solver accuracy
-  and evaluation counts. Preserve the existing generic scalar support.
+  native kernels over representative vector lengths and check solver
+  accuracy and evaluation counts. Preserve the existing generic scalar
+  support.
 - [ ] **Profile in-place products for dense linear constraints.** The
   `MatVecInto` and `MatTransposeVecInto` implementations in ndarray,
   nalgebra, and faer use indexed scalar loops. Benchmark large linear blocks
@@ -288,29 +297,31 @@ tests already cover fixed parameter and residual lengths.
 - [x] **Add matrix entry access for native arrays.** Implement `MatrixIndex` for
   nested arrays so trust-region reflective can accept array Jacobians and
   BFGS can accept array-backed initial inverse Hessians.
-- [x] **Profile the remaining small dense solver workspaces.** The
-  [profiling report](crates/basin/benches/small_dense/README.md) measures fixed-size
-  pivoted QR and reflective trust-region phases, compares CMA-ES eigen kernels
-  on identical covariances, and separates the effect of parameter storage from
-  internal work in SLSQP and the Powell solvers.
-- [x] **Try the small interior step before SVD in two-column nalgebra TRF.**
-  The [wide- and tight-radius comparison](crates/basin/benches/small_dense/README.md#two-column-trf-follow-up)
+- [x] **Profile the remaining small dense solver workspaces.** The [profiling
+  report](crates/basin/benches/small_dense/README.md) measures fixed-size
+  pivoted QR and reflective trust-region phases, compares CMA-ES eigen
+  kernels on identical covariances, and separates the effect of parameter
+  storage from internal work in SLSQP and the Powell solvers.
+- [x] **Try the small interior step before SVD in two-column nalgebra TRF.** The
+  [wide- and tight-radius
+  comparison](crates/basin/benches/small_dense/README.md#two-column-trf-follow-up)
   measures the shortcut and SVD fallback at the same solution quality and
   evaluation counts.
 - [x] **Evaluate nalgebra's native fixed eigensolver for CMA-ES.** Adopt it for
-  `8 × 8` and `16 × 16` matrices in both precisions. The
-  [paired-seed comparisons](crates/basin/benches/small_dense/README.md#fixed-size-nalgebra-cma-es-follow-up)
+  `8 × 8` and `16 × 16` matrices in both precisions. The [paired-seed
+  comparisons](crates/basin/benches/small_dense/README.md#fixed-size-nalgebra-cma-es-follow-up)
   measure solve time and evaluation counts at the same objective target.
 - [x] **Reduce allocation in fixed-size pivoted QR.** Pre-size nalgebra's
   row-packing buffer and reuse scratch across damping retries. The
   [benchmark](crates/basin/benches/small_dense/README.md#fixed-size-pivoted-qr-follow-up)
   measures factorization and damping separately.
-- [x] **Reuse least-squares scratch in SLSQP's QP solve.** The
-  [paired benchmark](crates/basin/benches/small_dense/README.md#slsqp-least-squares-scratch-follow-up)
+- [x] **Reuse least-squares scratch in SLSQP's QP solve.** The [paired
+  benchmark](crates/basin/benches/small_dense/README.md#slsqp-least-squares-scratch-follow-up)
   measures allocation and timing changes across box and linear inequality
   constraints and unconstrained problems.
 - [x] **Reuse geometry and model-update buffers in the Powell solvers.** The
-  [paired benchmark](crates/basin/benches/small_dense/README.md#powell-buffer-reuse-follow-up)
+  [paired
+  benchmark](crates/basin/benches/small_dense/README.md#powell-buffer-reuse-follow-up)
   compares allocations and time at fixed interpolation sizes with matching
   objective evaluation and BOBYQA rescue counts.
 
