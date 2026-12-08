@@ -90,9 +90,9 @@ impl Case<'_> {
     }
 }
 
-#[derive(Default)]
 struct Trace {
-    rss: RefCell<Vec<Option<f64>>>,
+    started: Instant,
+    rss: RefCell<Vec<(u128, Option<f64>)>>,
     jacobians: Cell<u64>,
 }
 
@@ -109,13 +109,13 @@ impl Residual for Problem<'_> {
     fn residual(&self, x: &Vector) -> Result<Vector, String> {
         let residual = self.model.residual(x);
         if let Some(trace) = self.trace {
-            trace.rss.borrow_mut().push(
-                residual
-                    .as_ref()
-                    .ok()
-                    .map(Vector::norm_squared)
-                    .filter(|rss| rss.is_finite()),
-            );
+            let elapsed_ns = trace.started.elapsed().as_nanos();
+            let rss = residual
+                .as_ref()
+                .ok()
+                .map(Vector::norm_squared)
+                .filter(|rss| rss.is_finite());
+            trace.rss.borrow_mut().push((elapsed_ns, rss));
         }
         residual
     }
@@ -236,7 +236,7 @@ struct Measurement {
     residual_calls: usize,
     jacobian_calls: u64,
     // Preserve the evaluation index of any non-finite callback.
-    rss_trace: Vec<Option<f64>>,
+    rss_trace: Vec<(u128, Option<f64>)>,
     quality: Option<Quality>,
     first_target_call: Option<usize>,
     meets_target: bool,
@@ -244,7 +244,11 @@ struct Measurement {
 }
 
 fn verify(case: &Case<'_>, library: Library, max_iter: u64) -> Measurement {
-    let trace = Trace::default();
+    let trace = Trace {
+        started: Instant::now(),
+        rss: RefCell::default(),
+        jacobians: Cell::default(),
+    };
     let result = match library {
         Library::Basin => {
             basin_solve(case, Some(&trace), max_iter).map(|run| Outcome {
@@ -288,7 +292,7 @@ fn verify(case: &Case<'_>, library: Library, max_iter: u64) -> Measurement {
     let jacobian_calls = trace.jacobians.into_inner();
     let first_target_call = rss_trace
         .iter()
-        .position(|rss| rss.is_some_and(|rss| rss <= case.rss_target()))
+        .position(|&(_, rss)| rss.is_some_and(|rss| rss <= case.rss_target()))
         .map(|index| index + 1);
     let quality = result.as_ref().ok().and_then(|run| {
         assert_eq!(run.residual_calls, residual_calls as u64);
@@ -311,7 +315,7 @@ fn verify(case: &Case<'_>, library: Library, max_iter: u64) -> Measurement {
             return None;
         }
         assert!((rss - run.rss).abs() <= 64.0 * f64::EPSILON * rss.max(1.0));
-        assert_eq!(rss_trace.last(), Some(&Some(rss)));
+        assert_eq!(rss_trace.last().unwrap().1, Some(rss));
         let parameter_relative_error = run
             .point
             .iter()
@@ -537,7 +541,8 @@ mod tests {
             assert_eq!(run.iterations, Some(1));
             assert_eq!(run.residual_calls, 2);
             assert_eq!(run.jacobian_calls, 1);
-            assert!(run.rss_trace[1].unwrap() > run.rss_trace[0].unwrap());
+            assert!(run.rss_trace[1].0 >= run.rss_trace[0].0);
+            assert!(run.rss_trace[1].1.unwrap() > run.rss_trace[0].1.unwrap());
         }
     }
 

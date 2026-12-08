@@ -80,13 +80,13 @@ Rosenbrock from `[-1.2, 1.0]` and on the 250-observation, eight-parameter
 analytic Jacobians and nalgebra 0.34.2 with `f64`. Basin solves the normal
 equations by Cholesky. Argmin forms and applies the inverse of `JᵀJ`.
 
-The plots show the RSS gap at each iterate, divided by the larger of one
-and the reference RSS. The first point counts the initial residual
-evaluation. Both solvers aim for a scaled gap of $10^{-10}$ within 100
-iterations. The logarithmic display floors gaps at $10^{-14}$. Runtime
-captions show the median and middle 50% of 25 paired batches. The curves
-nearly overlap. Both solvers reach the target after two full steps on Rosenbrock
-and four from each Gauss1 start.
+The plots show the RSS gap at each iterate against elapsed time, starting
+with the initial residual evaluation. Each gap is divided by the larger of
+one and the reference RSS. Both solvers aim for a scaled gap of $10^{-10}$
+within 100 iterations. The logarithmic display floors gaps at $10^{-14}$.
+The captions report the median and middle 50% of 25 paired batches with
+tracing disabled. Both solvers reach the target after two full steps on
+Rosenbrock and four from each Gauss1 start.
 
 <GaussNewtonFigure />
 

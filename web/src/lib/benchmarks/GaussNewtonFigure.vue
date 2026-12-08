@@ -11,12 +11,12 @@ const charts = data.comparisons.map((comparison) => ({
             label: result.library,
             color: argmin ? LIBRARY_COLORS.argmin : LIBRARY_COLORS.basin,
             dashed: argmin,
-            points: result.rss_trace.flatMap((rss, index) =>
+            points: result.rss_trace.flatMap(([tNs, rss]) =>
                 rss === null
                     ? []
                     : [
                           {
-                              evaluation: index + 1,
+                              tNs,
                               subopt: Math.max(
                                   (rss - comparison.reference_rss) /
                                       Math.max(1, comparison.reference_rss),
@@ -36,10 +36,10 @@ const charts = data.comparisons.map((comparison) => ({
             <p class="text-center text-sm font-medium">{{ chart.name }}</p>
             <ConvergenceChart
                 directLabels
-                xUnit="evaluations"
+                stepped
                 yLabel="scaled RSS gap"
                 :series="chart.series"
-                :ariaLabel="`${chart.name}, scaled RSS gap by residual evaluation for Basin and argmin Gauss–Newton`"
+                :ariaLabel="`${chart.name}, scaled RSS gap over time for Basin and argmin Gauss–Newton`"
             />
             <figcaption class="text-sm text-stone-600 dark:text-stone-400">
                 <p

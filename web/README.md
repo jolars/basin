@@ -6,8 +6,8 @@ How much progress does each implementation make, and how long does it take?
 These comparisons follow individual solvers on shared problems. The curves show
 the objective gap $f(\mathbf{x}) - f^\star$ against elapsed time. Compare the
 time needed to reach a given accuracy as well as the accuracy ultimately
-reached. The NIST dogleg plot uses residual evaluations. The DIRECT and
-BOBYQA plots use objective evaluations.
+reached. The DIRECT, BOBYQA, Gauss–Newton, and Powell dogleg traces use
+timestamps from one instrumented run per solver and case.
 
 Sizes differ by solver: a useful workload for L-BFGS can be excessive for a
 simplex method. We choose larger problems instead of repeating tiny solves or
@@ -78,11 +78,14 @@ disabled:
 cargo bench --locked -p competitor-bench --bench nonlinear_cg
 ```
 
-The Powell dogleg figure shows the best objective gap against residual
-evaluations. Regenerate it separately from the repository root:
+The Powell dogleg figure shows the best relative RSS gap against elapsed
+time. From the repository root in the development shell, build a release
+binary and choose an available CPU in place of 7:
 
 ```sh
-cargo run --release -p competitor-bench --bin verify_dogleg -- --trace > web/src/lib/data/dogleg-convergence.json
+cargo build --locked --release -p competitor-bench --bin verify_dogleg
+taskset -c 7 target/release/verify_dogleg --trace > target/dogleg-convergence.json &&
+  mv target/dogleg-convergence.json web/src/lib/data/dogleg-convergence.json
 ```
 
 The [trace harness](../crates/competitor-bench/src/bin/trace.rs) and its shared
@@ -102,14 +105,14 @@ The harness checks the initial midpoint, feasibility and finiteness of every
 trial, and the objective at the returned point. It also checks that Basin's
 objective count agrees with the trace. Basin can finish a subdivision sweep
 past the budget. The curves and calls to target use the common budget, and the
-results retain the actual stop reason and total evaluation count. The comparison
-measures progress per objective evaluation.
+results retain the actual stop reason and total evaluation count.
 
-From the repository root in the development shell:
+From the repository root in the development shell, choose an available CPU
+in place of 7:
 
 ```sh
 cargo build --locked --release -p competitor-bench --bin verify_direct
-target/release/verify_direct > target/direct-benchmarks.json &&
+taskset -c 7 target/release/verify_direct > target/direct-benchmarks.json &&
   mv target/direct-benchmarks.json web/src/lib/data/direct-benchmarks.json
 ```
 
@@ -272,10 +275,10 @@ taskset -c 7 target/release/verify_gauss_newton --out web/src/lib/data/gauss-new
 ```
 
 The [committed results](src/lib/data/gauss-newton-benchmarks.json) include
-each iterate's RSS, callback counts, independently checked solution accuracy,
-stop reasons, and timing for verified pairs. Timing includes executor setup,
-solver initialization, callbacks, and teardown. Trace recording and fit
-verification run separately.
+each iterate's timestamp and RSS, callback counts, independently checked
+solution accuracy, stop reasons, and batch timings for verified pairs. The
+batch timings include executor setup, solver initialization, callbacks, and
+teardown. Trace recording and fit verification run separately from the batches.
 
 ### Trust-region reflective
 

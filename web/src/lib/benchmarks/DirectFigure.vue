@@ -14,8 +14,8 @@ const charts = data
                 result.library === "Basin"
                     ? LIBRARY_COLORS.basin
                     : LIBRARY_COLORS.nlopt,
-            points: result.points.map(([evaluation, gap]) => ({
-                evaluation,
+            points: result.points.map(([tNs, gap]) => ({
+                tNs,
                 subopt: Math.max(gap, 1e-16),
             })),
         })),
@@ -32,11 +32,10 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
             </figcaption>
             <ConvergenceChart
                 directLabels
-                xUnit="evaluations"
-                xLabel="objective evaluations"
+                stepped
                 yLabel="best objective gap"
                 :series="chart.series"
-                :ariaLabel="`${chart.name}, best objective gap by evaluation for Basin and NLopt DIRECT`"
+                :ariaLabel="`${chart.name}, best objective gap over time for Basin and NLopt DIRECT`"
             />
             <p class="text-center text-sm text-stone-500 dark:text-stone-400">
                 Target gap {{ chart.target_gap.toExponential() }}

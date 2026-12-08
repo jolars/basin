@@ -76,9 +76,9 @@ impl Case {
     }
 }
 
-#[derive(Default)]
 struct Trace {
-    best_gaps: Vec<f64>,
+    started: Instant,
+    best_gaps: Vec<(u128, f64)>,
     max_violation: f64,
     started_at_requested_point: bool,
 }
@@ -95,6 +95,7 @@ impl Objective<'_> {
         self.calls.set(self.calls.get() + 1);
         if let Some(trace) = self.trace {
             let mut trace = trace.borrow_mut();
+            let elapsed_ns = trace.started.elapsed().as_nanos();
             if trace.best_gaps.is_empty() {
                 trace.started_at_requested_point = x == self.case.start;
             }
@@ -105,13 +106,16 @@ impl Objective<'_> {
                     f64::INFINITY
                 };
             trace.max_violation = trace.max_violation.max(violation);
-            let best = trace.best_gaps.last().copied().unwrap_or(f64::INFINITY);
+            let best = trace
+                .best_gaps
+                .last()
+                .map_or(f64::INFINITY, |&(_, gap)| gap);
             let next = if violation <= BOUND_TOLERANCE {
                 best.min(cost - self.case.optimum)
             } else {
                 best
             };
-            trace.best_gaps.push(next);
+            trace.best_gaps.push((elapsed_ns, next));
         }
         cost
     }
@@ -252,14 +256,19 @@ struct Measurement {
     stop: String,
     bound_violation: f64,
     max_trial_violation: f64,
-    points: Vec<(usize, f64)>,
+    points: Vec<(u128, f64)>,
     timing: Option<Timing>,
 }
 
 fn verify(case: &Case, library: Library) -> Measurement {
-    let trace = RefCell::new(Trace::default());
-    let outcome = library.solve(case, Some(&trace));
     let untraced = library.solve(case, None);
+    let trace = RefCell::new(Trace {
+        started: Instant::now(),
+        best_gaps: Vec::new(),
+        max_violation: 0.0,
+        started_at_requested_point: false,
+    });
+    let outcome = library.solve(case, Some(&trace));
     let stop = outcome.stop.name();
     assert_eq!(stop, untraced.stop.name());
     assert_eq!(outcome.point, untraced.point);
@@ -284,14 +293,14 @@ fn verify(case: &Case, library: Library) -> Measurement {
         trace.max_violation <= BOUND_TOLERANCE && violation <= BOUND_TOLERANCE
     );
     let last = trace.best_gaps.len() - 1;
-    assert_eq!(trace.best_gaps[last], outcome.cost - case.optimum);
+    assert_eq!(trace.best_gaps[last].1, outcome.cost - case.optimum);
     let stride = trace.best_gaps.len().div_ceil(PLOT_SAMPLES);
     let points = trace
         .best_gaps
         .into_iter()
         .enumerate()
         .filter(|(i, _)| i % stride == 0 || *i == last)
-        .map(|(i, gap)| (i + 1, gap))
+        .map(|(_, sample)| sample)
         .collect();
     Measurement {
         library: library.name(),

@@ -3,7 +3,8 @@ import { computed } from "vue";
 import { formatDuration } from "./data/benchmarks";
 import { placeLineLabels } from "./lineLabels";
 
-type Point = ({ tNs: number } | { evaluation: number }) & {
+type Point = {
+    tNs: number;
     subopt: number;
 };
 type Series = {
@@ -17,11 +18,10 @@ let {
     series,
     ariaLabel = "convergence chart",
     yLabel = "suboptimality f(x) − f*",
-    xLabel,
     xScale = "log",
-    xUnit = "time",
+    stepped = false,
     /** Drop the per-chart axis titles ("suboptimality f(x) − f*",
-     * "time"). For multi-panel grids where the caller provides
+     * "elapsed time"). For multi-panel grids where the caller provides
      * shared labels around the grid edges. Tightens the left + bottom
      * padding too so the plot area gets the freed-up space. */
     compact = false,
@@ -32,9 +32,8 @@ let {
     series: Series[];
     ariaLabel?: string;
     yLabel?: string;
-    xLabel?: string;
     xScale?: "log" | "linear";
-    xUnit?: "time" | "evaluations";
+    stepped?: boolean;
     compact?: boolean;
     directLabels?: boolean;
 }>();
@@ -53,13 +52,10 @@ const innerW = computed(() => W - padL.value - padR);
 const innerH = computed(() => H - padT - padB.value);
 const axisY = computed(() => padT + innerH.value);
 
-const xValue = (point: Point) =>
-    "evaluation" in point ? point.evaluation : point.tNs;
-
 // Logarithmic time clamps the initial sample at t = 0 to the left edge.
 const g = computed(() => {
     const allT = series
-        .flatMap((s) => s.points.map(xValue))
+        .flatMap((s) => s.points.map((p) => p.tNs))
         .filter((v) => v > 0);
     const xLo = Math.floor(Math.log10(allT.length ? Math.min(...allT) : 1));
     const xHi = Math.max(
@@ -69,8 +65,16 @@ const g = computed(() => {
     const xSpan = xHi - xLo;
     const tFloor = 10 ** xLo;
     const maxTime = Math.max(1, ...allT);
-    const timeUnit = 10 ** Math.floor(Math.log10(maxTime));
-    const timeLimit = Math.ceil(maxTime / timeUnit) * timeUnit;
+    const timeDecade = 10 ** Math.floor(Math.log10(maxTime));
+    const timeLimit = Math.ceil(maxTime / timeDecade) * timeDecade;
+    const [unit, nsPerUnit] =
+        timeLimit >= 1e9
+            ? (["s", 1e9] as const)
+            : timeLimit >= 1e6
+              ? (["ms", 1e6] as const)
+              : timeLimit >= 1e3
+                ? (["µs", 1e3] as const)
+                : (["ns", 1] as const);
 
     const allY = series
         .flatMap((s) => s.points.map((p) => p.subopt))
@@ -102,11 +106,7 @@ const g = computed(() => {
             const time = (i / 4) * timeLimit;
             xTicks.push({
                 x: xPx(time),
-                label: String(
-                    Number(
-                        (time / (xUnit === "time" ? 1e6 : 1)).toPrecision(6),
-                    ),
-                ),
+                label: String(Number((time / nsPerUnit).toPrecision(6))),
                 anchor: i === 0 ? "start" : i === 4 ? "end" : "middle",
             });
         }
@@ -115,10 +115,7 @@ const g = computed(() => {
             const anchor = k === xLo ? "start" : k === xHi ? "end" : "middle";
             xTicks.push({
                 x: xPx(10 ** k),
-                label:
-                    xUnit === "time"
-                        ? formatDuration(10 ** k).replace(/\.0+ /, " ")
-                        : String(10 ** k),
+                label: formatDuration(10 ** k).replace(/\.0+ /, " "),
                 anchor,
             });
         }
@@ -133,14 +130,17 @@ const g = computed(() => {
     }
 
     const lines = series.map((s) => {
-        const pts = [...s.points]
-            .sort((a, b) => xValue(a) - xValue(b))
-            .map((p) => ({ x: xPx(xValue(p)), y: yPx(p.subopt) }));
-        const d = pts
-            .map((p, i) =>
-                i && xUnit === "evaluations"
-                    ? `H${p.x.toFixed(1)}V${p.y.toFixed(1)}`
-                    : `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`,
+        const samples = [...s.points]
+            .sort((a, b) => a.tNs - b.tNs)
+            .map((p) => ({ x: xPx(p.tNs), y: yPx(p.subopt) }));
+        const points = stepped
+            ? samples.flatMap((p, i) =>
+                  i ? [{ x: p.x, y: samples[i - 1].y }, p] : [p],
+              )
+            : samples;
+        const d = points
+            .map(
+                (p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`,
             )
             .join(" ");
         return {
@@ -148,7 +148,7 @@ const g = computed(() => {
             color: s.color,
             dashed: s.dashed,
             d,
-            points: pts,
+            points,
         };
     });
 
@@ -161,7 +161,9 @@ const g = computed(() => {
           })
         : [];
 
-    return { xTicks, yTicks, lines, labels };
+    const timeLabel =
+        xScale === "linear" ? `elapsed time (${unit})` : "elapsed time";
+    return { xTicks, yTicks, lines, labels, timeLabel };
 });
 </script>
 
@@ -251,14 +253,7 @@ const g = computed(() => {
                 :y="H - 4"
                 text-anchor="middle"
             >
-                {{
-                    xLabel ??
-                    (xUnit === "evaluations"
-                        ? "residual evaluations"
-                        : xScale === "linear"
-                          ? "time (ms)"
-                          : "time")
-                }}
+                {{ g.timeLabel }}
             </text>
         </template>
 

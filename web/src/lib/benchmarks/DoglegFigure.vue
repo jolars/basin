@@ -11,8 +11,8 @@ const configurations = [
 const series = configurations.map(({ id, label, color }) => ({
     label,
     color,
-    points: traces[id].map(([evaluation, subopt]) => ({
-        evaluation,
+    points: traces[id].map(([tNs, subopt]) => ({
+        tNs,
         subopt,
     })),
 }));
@@ -22,14 +22,17 @@ const series = configurations.map(({ id, label, color }) => ({
     <figure class="not-prose mx-auto my-8 w-full max-w-lg">
         <ConvergenceChart
             :series="series"
-            xUnit="evaluations"
+            stepped
             yLabel="relative RSS gap"
-            ariaLabel="BoxBOD start 1 convergence, relative residual sum of squares gap by residual evaluation for three dogleg configurations"
+            ariaLabel="BoxBOD start 1 convergence, relative residual sum of squares gap over time for three dogleg configurations"
         ></ConvergenceChart>
         <ul class="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
             <template v-for="{ id, label, color } in configurations" :key="id">
                 <li class="flex items-center gap-2">
-                    <span class="h-0.5 w-4" :background-color="color"></span>
+                    <span
+                        class="h-0.5 w-4"
+                        :style="{ backgroundColor: color }"
+                    ></span>
                     {{ label }}
                 </li>
             </template>
@@ -38,8 +41,8 @@ const series = configurations.map(({ id, label, color }) => ({
             BoxBOD, start 1. Each line tracks the best residual sum of squares
             seen across all trials, including rejected steps. The gap is
             relative to the NIST reference RSS and is floored at 1e-12. Both
-            axes are logarithmic, and each line ends at its last residual
-            evaluation.
+            axes are logarithmic. Each line ends at the elapsed time of its last
+            residual evaluation.
         </figcaption>
     </figure>
 </template>

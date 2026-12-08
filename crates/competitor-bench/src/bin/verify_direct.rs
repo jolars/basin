@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::convert::Infallible;
 use std::error::Error;
 use std::io;
+use std::time::Instant;
 
 use basin::problems::{ackley, styblinski_tang};
 use basin::{
@@ -59,7 +60,7 @@ fn cases() -> [Case; 3] {
 
 #[derive(Default)]
 struct Trace {
-    costs: Vec<f64>,
+    samples: Vec<(u128, f64)>,
     started_at_midpoint: bool,
     invalid_trial: bool,
 }
@@ -69,6 +70,7 @@ struct Objective<'a> {
     lower: Vec<f64>,
     upper: Vec<f64>,
     trace: RefCell<Trace>,
+    started: Instant,
 }
 
 impl Objective<'_> {
@@ -79,12 +81,13 @@ impl Objective<'_> {
 
     fn evaluate(&self, x: &[f64]) -> f64 {
         let cost = (self.case.cost)(x);
+        let elapsed_ns = self.started.elapsed().as_nanos();
         let mut trace = self.trace.borrow_mut();
-        if trace.costs.is_empty() {
+        if trace.samples.is_empty() {
             trace.started_at_midpoint = x.iter().all(|&v| v == 0.0);
         }
         trace.invalid_trial |= !self.in_box(x) || !cost.is_finite();
-        trace.costs.push(cost);
+        trace.samples.push((elapsed_ns, cost));
         cost
     }
 }
@@ -130,20 +133,20 @@ struct Measurement {
 struct Progress {
     first_target_call: Option<usize>,
     // Strict improvements, plus the endpoint, for an exact step chart.
-    points: Vec<(usize, f64)>,
+    points: Vec<(u128, f64)>,
 }
 
 fn progress(
-    costs: &[f64],
+    samples: &[(u128, f64)],
     budget: usize,
     optimum: f64,
     target_gap: f64,
 ) -> Progress {
-    let end = budget.min(costs.len());
+    let end = budget.min(samples.len());
     let mut best_gap = f64::INFINITY;
     let mut first_target_call = None;
     let mut points = Vec::new();
-    for (index, &cost) in costs[..end].iter().enumerate() {
+    for (index, &(elapsed_ns, cost)) in samples[..end].iter().enumerate() {
         let call = index + 1;
         let gap = cost - optimum;
         if gap < best_gap {
@@ -151,9 +154,9 @@ fn progress(
             if gap <= target_gap {
                 first_target_call.get_or_insert(call);
             }
-            points.push((call, gap));
+            points.push((elapsed_ns, gap));
         } else if call == end {
-            points.push((call, best_gap));
+            points.push((elapsed_ns, best_gap));
         }
     }
     Progress {
@@ -168,6 +171,7 @@ fn measure(case: &Case, library: Library) -> Measurement {
         lower: vec![LOWER; case.dimension],
         upper: vec![UPPER; case.dimension],
         trace: RefCell::default(),
+        started: Instant::now(),
     };
     let mut start = vec![0.0; case.dimension];
     let (library, point, cost, stop) = match library {
@@ -185,7 +189,7 @@ fn measure(case: &Case, library: Library) -> Measurement {
             .unwrap();
             assert_eq!(
                 result.cost_evals(),
-                objective.trace.borrow().costs.len() as u64
+                objective.trace.borrow().samples.len() as u64
             );
             let best =
                 result.selected_record().expect("Basin DIRECT incumbent");
@@ -231,8 +235,11 @@ fn measure(case: &Case, library: Library) -> Measurement {
         case.name
     );
     let tolerance = 1e-12 * (1.0 + verified_cost.abs());
-    let sampled_best =
-        trace.costs.iter().copied().fold(f64::INFINITY, f64::min);
+    let sampled_best = trace
+        .samples
+        .iter()
+        .map(|&(_, cost)| cost)
+        .fold(f64::INFINITY, f64::min);
     assert!(
         (cost - verified_cost).abs() <= tolerance,
         "{} | {library}: inconsistent incumbent",
@@ -245,11 +252,11 @@ fn measure(case: &Case, library: Library) -> Measurement {
     );
     Measurement {
         library,
-        objective_calls: trace.costs.len(),
+        objective_calls: trace.samples.len(),
         stop,
         returned_gap: verified_cost - case.optimum,
         progress: progress(
-            &trace.costs,
+            &trace.samples,
             case.budget as usize,
             case.optimum,
             case.target_gap,
@@ -284,12 +291,12 @@ mod tests {
 
     #[test]
     fn progress_uses_only_calls_within_the_budget() {
-        let costs = [5.0, 3.0, 4.0, 1.0];
-        let clipped = progress(&costs, 3, 0.0, 1.0);
-        assert_eq!(clipped.points, [(1, 5.0), (2, 3.0), (3, 3.0)]);
+        let samples = [(100, 5.0), (150, 3.0), (250, 4.0), (400, 1.0)];
+        let clipped = progress(&samples, 3, 0.0, 1.0);
+        assert_eq!(clipped.points, [(100, 5.0), (150, 3.0), (250, 3.0)]);
         assert_eq!(clipped.first_target_call, None);
 
-        let full = progress(&costs, 4, 0.0, 3.0);
+        let full = progress(&samples, 4, 0.0, 3.0);
         assert_eq!(full.first_target_call, Some(2));
     }
 }

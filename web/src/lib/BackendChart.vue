@@ -22,37 +22,37 @@ const innerH = H - padT - padB;
 const axisY = padT + innerH;
 const labelWidth = (text: string) => text.length * 6.7 + 6;
 
-// Log–log layout: x = log10(n), y = log10(time). Derived once from the
+// Log–log layout: x = log10(time), y = log10(n). Derived once from the
 // static data (re-derives if props ever change).
 const g = computed(() => {
     // Include room for the label offset and background at the last point.
     const padR = Math.max(78, ...series.map((s) => labelWidth(s.label) + 10));
     const innerW = W - padL - padR;
-    const xs = [...dims].sort((a, b) => a - b);
-    const xMin = Math.log10(xs[0]);
-    const xMax = Math.log10(xs[xs.length - 1]);
-    const xSpan = xMax - xMin || 1;
+    const sizes = [...dims].sort((a, b) => a - b);
+    const yMin = Math.log10(sizes[0]);
+    const yMax = Math.log10(sizes[sizes.length - 1]);
+    const ySpan = yMax - yMin || 1;
 
     const allNs = series
         .flatMap((s) => s.points.map((p) => p.ns))
         .filter((v) => v > 0);
-    const yLo = Math.floor(Math.log10(Math.min(...allNs)));
-    const yHi = Math.max(Math.ceil(Math.log10(Math.max(...allNs))), yLo + 1);
-    const ySpan = yHi - yLo;
+    const xLo = Math.floor(Math.log10(Math.min(...allNs)));
+    const xHi = Math.max(Math.ceil(Math.log10(Math.max(...allNs))), xLo + 1);
+    const xSpan = xHi - xLo;
 
-    const xPx = (n: number) => padL + ((Math.log10(n) - xMin) / xSpan) * innerW;
-    const yPx = (ns: number) =>
-        axisY - ((Math.log10(ns) - yLo) / ySpan) * innerH;
+    const xPx = (ns: number) =>
+        padL + ((Math.log10(ns) - xLo) / xSpan) * innerW;
+    const yPx = (n: number) =>
+        axisY - ((Math.log10(n) - yMin) / ySpan) * innerH;
 
-    // x ticks at each problem size.
-    const xTicks = xs.map((n) => ({ x: xPx(n), label: `${n}` }));
+    const yTicks = sizes.map((n) => ({ y: yPx(n), label: String(n) }));
 
-    // y ticks at each decade of time within range. Decades are exact, so
+    // x ticks at each decade of time within range. Decades are exact, so
     // drop formatDuration's trailing zeros ("10.0 µs" → "10 µs").
-    const yTicks: { y: number; label: string }[] = [];
-    for (let k = Math.ceil(yLo); k <= Math.floor(yHi); k++) {
-        yTicks.push({
-            y: yPx(10 ** k),
+    const xTicks: { x: number; label: string }[] = [];
+    for (let k = xLo; k <= xHi; k++) {
+        xTicks.push({
+            x: xPx(10 ** k),
             label: formatDuration(10 ** k).replace(/\.0+ /, " "),
         });
     }
@@ -60,7 +60,7 @@ const g = computed(() => {
     const lines = series.map((s) => {
         const pts = [...s.points]
             .sort((a, b) => a.n - b.n)
-            .map((p) => ({ cx: xPx(p.n), cy: yPx(p.ns) }));
+            .map((p) => ({ cx: xPx(p.ns), cy: yPx(p.n) }));
         const d = pts
             .map(
                 (p, i) =>
@@ -148,7 +148,7 @@ const g = computed(() => {
         :aria-label="ariaLabel"
         font-size="12"
     >
-        <!-- y decade gridlines + labels -->
+        <!-- y gridlines + labels (one per problem size) -->
         <template v-for="t in g.yTicks">
             <line
                 class="stroke-stone-200 dark:stroke-stone-700"
@@ -169,7 +169,7 @@ const g = computed(() => {
             </text>
         </template>
 
-        <!-- x gridlines + labels (one per problem size) -->
+        <!-- x decade gridlines + labels -->
         <template v-for="t in g.xTicks">
             <line
                 class="stroke-stone-100 dark:stroke-stone-800"
@@ -215,7 +215,7 @@ const g = computed(() => {
             :y="padT - 5"
             text-anchor="start"
         >
-            time/solve
+            n (parameters)
         </text>
         <text
             class="fill-stone-500 dark:fill-stone-400"
@@ -223,7 +223,7 @@ const g = computed(() => {
             :y="H - 4"
             text-anchor="middle"
         >
-            n (parameters)
+            time per solve
         </text>
 
         <!-- series: one polyline + markers per backend -->

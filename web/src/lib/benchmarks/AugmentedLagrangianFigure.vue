@@ -23,8 +23,6 @@ const formatCalls = new Intl.NumberFormat("en-US").format;
         <ConvergenceChart
             :series="series"
             directLabels
-            xUnit="time"
-            xLabel="elapsed time"
             yLabel="best error relative to target"
             ariaLabel="Best error relative to target over time for Basin and NLopt augmented Lagrangian methods"
         />

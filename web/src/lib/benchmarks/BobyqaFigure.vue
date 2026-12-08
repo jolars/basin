@@ -12,8 +12,8 @@ const comparisons = data.comparisons.map((comparison) => ({
             result.library === "Basin"
                 ? LIBRARY_COLORS.basin
                 : LIBRARY_COLORS.nlopt,
-        points: result.points.map(([evaluation, gap]) => ({
-            evaluation,
+        points: result.points.map(([tNs, gap]) => ({
+            tNs,
             subopt: Math.max(gap, 1e-16),
         })),
     })),
@@ -29,10 +29,9 @@ const comparisons = data.comparisons.map((comparison) => ({
         <ConvergenceChart
             directLabels
             xScale="linear"
-            xUnit="evaluations"
-            xLabel="objective evaluations"
+            stepped
             :series="comparison.series"
-            :ariaLabel="`${comparison.name}, best feasible objective gap by objective evaluation for Basin and NLopt BOBYQA`"
+            :ariaLabel="`${comparison.name}, best feasible objective gap over time for Basin and NLopt BOBYQA`"
         />
         <figcaption class="mt-3 text-sm text-stone-500 dark:text-stone-400">
             {{ comparison.name }}. Objective gap target

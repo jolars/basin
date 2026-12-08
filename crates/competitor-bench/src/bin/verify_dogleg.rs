@@ -16,6 +16,7 @@
 use std::{
     cell::{Cell, RefCell},
     io::{self, Write},
+    time::Instant,
 };
 
 use basin::{
@@ -41,31 +42,45 @@ use nalgebra::DMatrix as BasinMatrix;
 #[cfg(feature = "basin-latest")]
 use nalgebra_latest::DMatrix as BasinMatrix;
 
-#[derive(Default)]
-struct Trace(RefCell<Vec<f64>>);
+struct Trace {
+    started: Cell<Instant>,
+    samples: RefCell<Vec<(u128, f64)>>,
+}
 
 impl Trace {
-    fn record(&self, residual: &[f64]) {
-        self.0
-            .borrow_mut()
-            .push(residual.iter().map(|r| r * r).sum());
+    fn new() -> Self {
+        Self {
+            started: Cell::new(Instant::now()),
+            samples: RefCell::default(),
+        }
     }
 
-    fn points(&self, reference_rss: f64) -> Vec<[f64; 2]> {
+    fn start(&self) {
+        self.started.set(Instant::now());
+    }
+
+    fn record(&self, residual: &[f64]) {
+        let elapsed_ns = self.started.get().elapsed().as_nanos();
+        self.samples
+            .borrow_mut()
+            .push((elapsed_ns, residual.iter().map(|r| r * r).sum()));
+    }
+
+    fn points(&self, reference_rss: f64) -> Vec<(u128, f64)> {
+        let samples = self.samples.borrow();
         let mut best = f64::INFINITY;
         let mut points = Vec::new();
-        for (i, &rss) in self.0.borrow().iter().enumerate() {
+        for &(elapsed_ns, rss) in samples.iter() {
             let gap = ((rss - reference_rss) / reference_rss).max(1e-12);
             if rss.is_finite() && gap < best {
                 best = gap;
-                points.push([(i + 1) as f64, best]);
+                points.push((elapsed_ns, best));
             }
         }
-        let end = self.0.borrow().len() as f64;
-        if let Some(last) = points.last()
-            && last[0] < end
+        if let Some(&(end, _)) = samples.last()
+            && points.last().is_some_and(|&(time, _)| time < end)
         {
-            points.push([end, best]);
+            points.push((end, best));
         }
         points
     }
@@ -175,6 +190,9 @@ fn reference(
     scaled: bool,
     trace: Option<&Trace>,
 ) -> Outcome {
+    if let Some(trace) = trace {
+        trace.start();
+    }
     let problem = Reference {
         model,
         trace,
@@ -223,7 +241,7 @@ fn write_trace() -> Result<(), Box<dyn std::error::Error>> {
         .find(|dataset| dataset.id == "BoxBOD")
         .ok_or("BoxBOD fixture missing")?;
     let model = Nist::new(dataset);
-    let traces = std::array::from_fn(|_| Trace::default());
+    let traces = std::array::from_fn(|_| Trace::new());
     let [basin, unscaled, scaled] = traces.each_ref().map(Some);
     let [_, basin_run, unscaled_run, scaled_run] =
         run_case(&model, 0, [None, basin, unscaled, scaled]);
@@ -232,12 +250,13 @@ fn write_trace() -> Result<(), Box<dyn std::error::Error>> {
     let mut out = io::BufWriter::new(io::stdout().lock());
     writeln!(out, "{{")?;
     for (i, ((name, run), trace)) in runs.into_iter().zip(&traces).enumerate() {
-        let count = trace.0.borrow().len() as u64;
+        let count = trace.samples.borrow().len() as u64;
         if count == 0 || run.residual_calls != Some(count) {
             return Err(format!("{name}: trace and solve counts differ").into());
         }
         let comma = if i == traces.len() - 1 { "" } else { "," };
-        writeln!(out, "    {name:?}: {:?}{comma}", trace.points(rss))?;
+        let points = serde_json::to_string(&trace.points(rss))?;
+        writeln!(out, "    {name:?}: {points}{comma}")?;
     }
     writeln!(out, "}}")?;
     out.flush()?;
@@ -258,6 +277,9 @@ fn run_case(
     let start = model.dataset.start::<f64>(index);
     let (patience, budget) = residual_limits(start.len());
     let problem = |trace| TracedNist { model, trace };
+    if let Some(trace) = lm_trace {
+        trace.start();
+    }
     let lm = basin_outcome(
         Executor::from_start(
             problem(lm_trace),
@@ -267,6 +289,9 @@ fn run_case(
         .max_evaluations(EvaluationKind::Residual, budget)
         .run(),
     );
+    if let Some(trace) = dogleg_trace {
+        trace.start();
+    }
     let dogleg = basin_outcome(
         Executor::from_start(
             problem(dogleg_trace),
