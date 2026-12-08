@@ -1453,59 +1453,46 @@ where
             .direction_buffer
             .take()
             .unwrap_or_else(|| state.param().clone());
-        {
-            let d_slice = d_v.as_float_slice_mut();
-            let g_slice = g_v.as_float_slice();
-            // q ← g.
-            d_slice.copy_from_slice(g_slice);
+        // q ← g.
+        d_v.as_float_slice_mut()
+            .copy_from_slice(g_v.as_float_slice());
 
-            if col > 0 {
-                history.alpha.resize(col, F::zero());
-                let alpha = &mut history.alpha;
+        if col > 0 {
+            history.alpha.resize(col, F::zero());
+            let alpha = &mut history.alpha;
 
-                // Backward pass: q ← q − αᵢ yᵢ for i = col-1 .. 0.
-                for i in (0..col).rev() {
-                    let rho_i = F::one() / history.sy[i * m + i];
-                    let s_i = history.ws[i].as_float_slice();
-                    let y_i = history.wy[i].as_float_slice();
-                    let mut s_dot_q = F::zero();
-                    for k in 0..n {
-                        s_dot_q = s_dot_q + s_i[k] * d_slice[k];
-                    }
-                    let a = rho_i * s_dot_q;
-                    alpha[i] = a;
-                    for k in 0..n {
-                        d_slice[k] = d_slice[k] - a * y_i[k];
-                    }
-                }
-
-                // r ← H₀ · q with H₀ = (1/θ)·I.
-                let inv_theta = F::one() / theta;
-                for k in 0..n {
-                    d_slice[k] = d_slice[k] * inv_theta;
-                }
-
-                // Forward pass: r ← r + (αᵢ − β) sᵢ for i = 0 .. col-1.
-                for i in 0..col {
-                    let rho_i = F::one() / history.sy[i * m + i];
-                    let s_i = history.ws[i].as_float_slice();
-                    let y_i = history.wy[i].as_float_slice();
-                    let mut y_dot_r = F::zero();
-                    for k in 0..n {
-                        y_dot_r = y_dot_r + y_i[k] * d_slice[k];
-                    }
-                    let beta = rho_i * y_dot_r;
-                    let coef = alpha[i] - beta;
-                    for k in 0..n {
-                        d_slice[k] = d_slice[k] + coef * s_i[k];
-                    }
+            // Backward pass: q ← q − αᵢ yᵢ for i = col-1 .. 0.
+            for i in (0..col).rev() {
+                let rho_i = F::one() / history.sy[i * m + i];
+                let a = rho_i * history.ws[i].dot(&d_v);
+                alpha[i] = a;
+                let y = &history.wy[i].as_float_slice()[..n];
+                for (q, &y) in d_v.as_float_slice_mut().iter_mut().zip(y) {
+                    *q = *q - a * y;
                 }
             }
 
-            // d = −H · g.
-            for k in 0..n {
-                d_slice[k] = -d_slice[k];
+            // r ← H₀ · q with H₀ = (1/θ)·I.
+            let inv_theta = F::one() / theta;
+            for r in d_v.as_float_slice_mut() {
+                *r = *r * inv_theta;
             }
+
+            // Forward pass: r ← r + (αᵢ − β) sᵢ for i = 0 .. col-1.
+            for i in 0..col {
+                let rho_i = F::one() / history.sy[i * m + i];
+                let beta = rho_i * history.wy[i].dot(&d_v);
+                let coef = alpha[i] - beta;
+                let s = &history.ws[i].as_float_slice()[..n];
+                for (r, &s) in d_v.as_float_slice_mut().iter_mut().zip(s) {
+                    *r = *r + coef * s;
+                }
+            }
+        }
+
+        // d = −H · g.
+        for d in d_v.as_float_slice_mut() {
+            *d = -*d;
         }
 
         // gᵀd for the curvature-skip threshold (Fortran `gdold`).

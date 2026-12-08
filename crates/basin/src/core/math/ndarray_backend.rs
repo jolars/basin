@@ -1,4 +1,6 @@
-use ndarray::{Array1, Array2, ArrayBase, Data, DataMut, Dimension, Zip};
+use ndarray::{
+    Array1, Array2, ArrayBase, ArrayView1, Data, DataMut, Dimension, Zip,
+};
 use rand::{Rng, RngExt};
 use rand_distr::{Distribution, StandardNormal, uniform::SampleUniform};
 
@@ -133,7 +135,14 @@ where
     fn dot(&self, other: &Self) -> F {
         assert_eq!(self.shape(), other.shape(), "dot: shape mismatch");
         if let (Some(lhs), Some(rhs)) = (self.as_slice(), other.as_slice()) {
-            lhs.iter().zip(rhs).map(|(a, b)| *a * *b).sum()
+            if self.ndim() == 1 {
+                ndarray::linalg::Dot::dot(
+                    &ArrayView1::from(lhs),
+                    &ArrayView1::from(rhs),
+                )
+            } else {
+                lhs.iter().zip(rhs).map(|(a, b)| *a * *b).sum()
+            }
         } else {
             self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
         }
@@ -900,7 +909,17 @@ where
 #[cfg(test)]
 mod tests {
     use super::ndarray::{array, s};
-    use super::{Array2, Dot, NormInfinity, ScaledAdd};
+    use super::{Array1, Array2, Dot, NormInfinity, ScaledAdd};
+
+    #[test]
+    fn dot_uses_native_reduction_for_contiguous_vectors() {
+        // Cancellation distinguishes the native reduction from a serial sum.
+        let lhs = array![1e16, 1.0, -1e16, 0.0, -1e16, 0.0, 1e16, 0.0];
+        let rhs = Array1::ones(lhs.len());
+        let expected = super::ndarray::linalg::Dot::dot(&lhs, &rhs);
+        assert_eq!(Dot::dot(&lhs, &rhs), expected);
+        assert_eq!(Dot::dot(&lhs.into_dyn(), &rhs.into_dyn()), expected,);
+    }
 
     #[test]
     fn vector_kernels_respect_strided_layouts() {

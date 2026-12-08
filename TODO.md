@@ -211,6 +211,14 @@ numerical work against analytic cases and reference implementations.
 
 ## General design
 
+### Backend kernels
+
+- [ ] **Audit solver hot paths for bypassed backend kernels.** Look for dot
+  products, matrix-vector products, and other operations that solvers implement
+  on slices despite having a matching backend trait. Check whether each backend
+  delegates that trait to its native kernel. Profile before replacing a loop
+  and verify accuracy and evaluation counts when reduction order changes.
+
 ### Fixed-size backends
 
 Follow up on `1072fb0` and `20f7d9a`. Small native `f64` probes with nalgebra
