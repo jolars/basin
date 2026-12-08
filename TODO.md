@@ -215,8 +215,11 @@ numerical work against analytic cases and reference implementations.
 
 - [x] **Audit solver hot paths for bypassed backend kernels.** The largest
   measured costs were scalar loops inside ndarray's existing Gram, rank-one
-  update, and matrix-vector traits. Keep fused or masked loops where a generic
-  operation would change their semantics or require extra passes.
+  update, and matrix-vector traits. Nalgebra already uses native dense
+  matrix-vector and Gram column products. Faer also uses native rank-one
+  updates, and its BFGS profile reached vectorized kernels. Keep fused or
+  masked loops where a generic operation would change their semantics or
+  require extra passes.
 - [ ] **Use ndarray's native multiplication for Gram matrices.** Profiled
   200-variable Gauss–Newton and Levenberg–Marquardt fits spent 89–93% of sampled
   cycles forming `JᵀJ`. Compare native multiplication in complete solves and
@@ -231,11 +234,18 @@ numerical work against analytic cases and reference implementations.
   curvature check and Moré–Thuente currently compute the same directional
   derivative separately. Measure a shared backend dot product at the same
   accuracy target.
-- [ ] **Profile backend dispatch for linear constraints and TNC.** Benchmark
-  large dense linear blocks before specializing the mixed-type in-place
-  product traits or changing SLSQP's row-packed storage. Measure the TNC
-  preconditioner's two-loop recursion with analytic and finite-difference
-  Hessian-vector products before changing its history storage.
+- [ ] **Benchmark nalgebra and faer dot products.** Basin's `Dot`
+  implementations use scalar reductions for both backends. Compare their
+  native kernels over representative vector lengths and check solver accuracy
+  and evaluation counts. Preserve the existing generic scalar support.
+- [ ] **Profile in-place products for dense linear constraints.** The
+  `MatVecInto` and `MatTransposeVecInto` implementations in ndarray,
+  nalgebra, and faer use indexed scalar loops. Benchmark large linear blocks
+  before adding native fast paths with mixed-type fallbacks or changing
+  SLSQP's row-packed storage.
+- [ ] **Profile TNC's preconditioner.** Measure its two-loop recursion with
+  analytic and finite-difference Hessian-vector products before changing its
+  history storage.
 
 ### Fixed-size backends
 
