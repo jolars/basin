@@ -289,6 +289,79 @@ Levenberg–Marquardt fit took 0.57–0.58 µs on the baseline and 0.59 µs with
 dispatch. The ungated LAPACK build slowed both solvers at two and six
 parameters and was roughly even at 20.
 
+## GEMV and GER for nalgebra
+
+The baseline uses Basin at `44813442` with the benchmark harness added.
+Both builds enable `nalgebra_v0_35-lapack` and use nalgebra 0.35.0, Rust
+1.89.0, and the workspace bench profile. Timings use single-threaded LP64
+OpenBLAS 0.3.33 (Zen kernel) on logical CPU 6 of an AMD Ryzen 7 8700G
+under Linux. Existing LAPACK factorizations and SYRK dispatch are active
+in both builds.
+
+The kernel sweep compares nalgebra with direct Fortran BLAS calls on
+the same packed column-major matrices. The forward product includes
+output allocation. The transpose product reuses its output, and GER
+updates the same matrix in place, alternating the sign of the update
+to bound its magnitude. Preflight checks compare both implementations
+against scalar sums or outer products with exactly representable inputs.
+The table gives medians of 30 samples in nanoseconds.
+
+| Precision and shape | Forward, Rust → GEMV | Transpose, Rust → GEMV | Rank one, Rust → GER |
+| --- | ---: | ---: | ---: |
+| `f32`, 16 × 16 | 48 → 43 | 43 → 46 | 24 → 63 |
+| `f64`, 16 × 16 | 52 → 51 | 43 → 50 | 38 → 70 |
+| `f32`, 32 × 32 | 91 → 66 | 136 → 73 | 70 → 132 |
+| `f64`, 32 × 32 | 133 → 96 | 137 → 97 | 125 → 175 |
+| `f32`, 128 × 128 | 962 → 549 | 1,761 → 629 | 964 → 863 |
+| `f64`, 128 × 128 | 1,912 → 1,042 | 1,789 → 979 | 1,940 → 1,412 |
+| `f32`, 200 × 200 | 2,355 → 1,216 | 4,186 → 1,360 | 2,357 → 2,384 |
+| `f64`, 200 × 200 | 4,663 → 2,595 | 4,297 → 2,330 | 4,702 → 4,360 |
+| `f64`, 384 × 384 | 18,335 → 11,240 | 16,005 → 9,510 | 18,024 → 11,151 |
+| `f64`, 399 × 200 | 9,973 → 4,872 | 9,563 → 4,491 | — |
+
+Basin uses GEMV for products with owned dynamic matrices in both
+precisions, including products that reuse the transpose output. A matrix
+must have at least 16 rows, 16 columns, and 1,024 entries. Basin uses GER
+for symmetric and general `f64` rank-one updates at order 128 and above.
+The Rust update handles zero update scales and nonfinite vector entries
+to preserve nalgebra's arithmetic when a BLAS provider skips zero
+contributions.
+The `f32` GER sweep showed mixed results above its crossover. Tracing
+calls at the BLAS entry points confirmed GEMV in both orientations for
+the 119 × 60 least-squares design and GEMV plus GER for 200-variable BFGS.
+
+The full-solve timings include executor and solver construction and all
+evaluations. The table gives baseline → dispatch medians of 30 samples.
+
+| Complete `f64` solve | Baseline → dispatch | Iterations |
+| --- | ---: | ---: |
+| BFGS on 8-variable Rosenbrock | 11.9 → 12.1 µs | 62 |
+| BFGS on 48-variable Rosenbrock | 386 → 332 µs | 238 → 236 |
+| BFGS on 96-variable Rosenbrock | 2.51 → 2.21 ms | 448 |
+| BFGS on 200-variable Rosenbrock | 20.8 → 17.9 ms | 895 → 901 |
+| BFGS on 384-variable Rosenbrock | 166 → 124 ms | 1,710 → 1,714 |
+| Gauss–Newton, 60 parameters | 22.7 → 21.2 µs | 1 |
+| Gauss–Newton, 200 parameters | 400 → 383 µs | 1 |
+| Levenberg–Marquardt, 60 parameters | 106 → 103 µs | 3 |
+| Levenberg–Marquardt, 200 parameters | 2.87 → 2.81 ms | 5 |
+
+Both BFGS builds reached the independently checked objective target of
+`1e-10`. At 384 variables, the baseline and dispatch interquartile
+ranges were 161–166 ms and 124.4–124.6 ms. Objective and gradient call
+counts changed from 2,021 and 1,820 to 2,033 and 1,830. At 200 variables
+they changed from 1,048 and 940 to 1,082 and 960. In the GER isolation
+run, adding GER to a GEMV-only build reduced median BFGS time from
+18.3 to 17.2 ms at 200 variables and from 137 to 101 ms at 384. The
+384-variable timings varied across sweeps.
+
+The least-squares solves converged within `1e-7` of the known parameters
+with identical iteration and evaluation counts. Gauss–Newton used two
+residual and two Jacobian calls, and Levenberg–Marquardt used four of each
+at 60 parameters and six at 200. At two parameters both solvers used
+the Rust products. Gauss–Newton moved from 325 to 352 ns and
+Levenberg–Marquardt from 621 to 632 ns. At 20 parameters both timings
+changed by less than 1%.
+
 ## Reproduce
 
 Run these Bash commands from the repository root in the development shell.
@@ -364,6 +437,33 @@ done
 
 For the crossover sweep, lower the dispatch threshold from 32 to 1 in a
 separate checkout of the LAPACK build.
+
+For the nalgebra GEMV and GER comparison, use CPU 6 in `run` on the
+benchmark machine and enable nalgebra LAPACK in both builds.
+
+```bash
+level2_base="$out/nalgebra-level2-baseline"
+git worktree add --detach "$level2_base" 44813442
+cp crates/basin/benches/nalgebra_blas.rs "$level2_base/crates/basin/benches/"
+git diff 44813442 -- crates/basin/Cargo.toml | git -C "$level2_base" apply -
+for bench in nalgebra_blas solver_backends; do
+  level2_features=nalgebra_v0_35-lapack,problems
+  if [[ $bench == solver_backends ]]; then
+    level2_features+=,ndarray_v0_17,faer_v0_24
+  fi
+  (cd "$level2_base" && CARGO_TARGET_DIR="$out/level2-base-target" \
+    build level2-rust bench "$bench" "$level2_features" -L "$OPENBLAS_LP64_LIB" -l openblas)
+  build level2-blas bench "$bench" "$level2_features" -L "$OPENBLAS_LP64_LIB" -l openblas
+done
+run level2-rust nalgebra_blas '^(gemv|gemvt|ger)_' 0.06 0.14
+for mode in level2-rust level2-blas; do
+  run "$mode" nalgebra_blas '^bfgs_rosenbrock_' 0.18 0.5
+  run "$mode" solver_backends '^(gn|lm)_denselsq_n(2|20|60|200)/nalgebra-lapack$' 0.18 0.5
+done
+```
+
+For GER isolation, make a third build with the same features and
+raise `BLAS_GER_MIN_ORDER` above the largest benchmark dimension.
 
 To observe a dispatch, break at the corresponding OpenBLAS symbol during
 a single `--test` run. For example, `8x7-row` hits this breakpoint and

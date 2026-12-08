@@ -203,6 +203,11 @@ harness = false
 required-features = ["nalgebra_all", "ndarray_all", "faer_all", "problems"]
 
 [[bench]]
+name = "nalgebra_blas"
+harness = false
+required-features = ["nalgebra_v0_35-lapack", "problems"]
+
+[[bench]]
 name = "trf_backends"
 harness = false
 required-features = ["nalgebra_v0_35", "ndarray_v0_17", "faer_v0_24"]

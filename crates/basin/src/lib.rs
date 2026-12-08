@@ -197,6 +197,8 @@
 //! aliases are `nalgebra-lapack` and `ndarray-blas`; the
 //! `nalgebra_latest-lapack` and `ndarray_latest-blas` features remain available
 //! as deprecated synonyms.
+//! The nalgebra LAPACK features use BLAS for large dynamic matrix-vector
+//! products and `f64` rank-one updates.
 //!
 //! BLAS/LAPACK acceleration is off by default, is not wasm-compatible, and
 //! expects the application to supply BLAS/LAPACK symbols at link time. The

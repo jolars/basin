@@ -932,6 +932,68 @@ where
 // f64 and f32 satisfy both sets of bounds. Factorizations additionally
 // require `nalgebra::ComplexField` or `RealField`.
 
+if_nalgebra_lapack! {
+fn blas_gemv_size<F: Scalar>(a: &DMatrix<F>) -> bool {
+    // Both product directions had a clear crossover by 32 × 32.
+    (1024..=i32::MAX as usize).contains(&a.len())
+        && a.nrows() >= 16
+        && a.ncols() >= 16
+}
+}
+
+if_nalgebra_lapack! {
+fn try_blas_gemv<F: Scalar>(
+    a: &DMatrix<F>,
+    x: &DVector<F>,
+    out: &mut DVector<F>,
+    transpose: bool,
+) -> bool {
+    let (rows, cols) = a.shape();
+    let (input_len, output_len) =
+        if transpose { (rows, cols) } else { (cols, rows) };
+    if x.len() != input_len || out.len() != output_len || !blas_gemv_size(a) {
+        return false;
+    }
+
+    let (m, n) = (rows as i32, cols as i32);
+    let trans = if transpose { b'T' } else { b'N' };
+    macro_rules! product {
+        ($float:ty, $gemv:path) => {
+            if let (Some(a), Some(x), Some(out)) = (
+                (a as &dyn Any).downcast_ref::<DMatrix<$float>>(),
+                (x as &dyn Any).downcast_ref::<DVector<$float>>(),
+                (out as &mut dyn Any).downcast_mut::<DVector<$float>>(),
+            ) {
+                // SAFETY: The shape checks establish all buffer lengths and
+                // LP64 dimensions. Owned nalgebra matrices are column-major.
+                unsafe {
+                    $gemv(trans, m, n, 1.0, a.as_slice(), m, x.as_slice(), 1, 0.0, out.as_mut_slice(), 1);
+                }
+                return true;
+            }
+        };
+    }
+    product!(f64, blas::dgemv);
+    product!(f32, blas::sgemv);
+    false
+}
+}
+
+if_nalgebra_lapack! {
+#[inline]
+fn blas_product<F: Scalar>(
+    a: &DMatrix<F>,
+    x: &DVector<F>,
+    transpose: bool,
+) -> Option<DVector<F>> {
+    if !blas_gemv_size(a) || !super::primitive_float::<F>() {
+        return None;
+    }
+    let mut out = DVector::zeros(if transpose { a.ncols() } else { a.nrows() });
+    try_blas_gemv(a, x, &mut out, transpose).then_some(out)
+}
+}
+
 impl<F> MatVec<DVector<F>> for DMatrix<F>
 where
     F: Scalar + ClosedAddAssign + ClosedMulAssign,
@@ -944,6 +1006,11 @@ where
             self.ncols(),
             x.len()
         );
+        if_nalgebra_lapack! {{
+            if let Some(out) = blas_product(self, x, false) {
+                return out;
+            }
+        }}
         self * x
     }
 }
@@ -960,11 +1027,21 @@ where
             self.nrows(),
             x.len()
         );
+        if_nalgebra_lapack! {{
+            if let Some(out) = blas_product(self, x, true) {
+                return out;
+            }
+        }}
         self.tr_mul(x)
     }
 
     fn mat_transpose_vec_to(&self, x: &DVector<F>, out: &mut DVector<F>) {
         if out.len() == self.ncols() {
+            if_nalgebra_lapack! {{
+                if blas_gemv_size(self) && try_blas_gemv(self, x, out, true) {
+                    return;
+                }
+            }}
             self.tr_mul_to(x, out);
         } else {
             *out = self.mat_transpose_vec(x);
@@ -1193,6 +1270,52 @@ if_nalgebra_lapack! {
 lapack_symmetric_eigen_impl!(f32);
 }
 
+if_nalgebra_lapack! {
+const BLAS_GER_MIN_ORDER: usize = 128;
+}
+
+if_nalgebra_lapack! {
+fn try_blas_ger<F: Scalar>(
+    a: &mut DMatrix<F>,
+    alpha: F,
+    u: &DVector<F>,
+    v: &DVector<F>,
+) -> bool {
+    let n = a.nrows();
+    if n < BLAS_GER_MIN_ORDER
+        || a.len() > i32::MAX as usize
+        || a.ncols() != n
+        || u.len() != n
+        || v.len() != n
+    {
+        return false;
+    }
+    let (Some(a), Some(&alpha), Some(u), Some(v)) = (
+        (a as &mut dyn Any).downcast_mut::<DMatrix<f64>>(),
+        (&alpha as &dyn Any).downcast_ref::<f64>(),
+        (u as &dyn Any).downcast_ref::<DVector<f64>>(),
+        (v as &dyn Any).downcast_ref::<DVector<f64>>(),
+    ) else {
+        return false;
+    };
+    // GER can skip zero updates. Keep nalgebra's arithmetic for nonfinite
+    // operands so, for example, a zero column factor still propagates NaN.
+    if alpha == 0.0
+        || !alpha.is_finite()
+        || !u.iter().zip(v.iter()).all(|(u, v)| u.is_finite() && v.is_finite())
+    {
+        return false;
+    }
+    let n = n as i32;
+    // SAFETY: The matrix is packed with n² entries, each vector has n
+    // entries, and all dimensions fit LP64.
+    unsafe {
+        blas::dger(n, n, alpha, u.as_slice(), 1, v.as_slice(), 1, a.as_mut_slice(), n);
+    }
+    true
+}
+}
+
 impl<F> RankOneUpdate<DVector<F>, F> for DMatrix<F>
 where
     F: Scalar + ClosedAddAssign + ClosedMulAssign,
@@ -1213,6 +1336,11 @@ where
             self.ncols(),
             v.len()
         );
+        if_nalgebra_lapack! {{
+            if self.nrows() >= BLAS_GER_MIN_ORDER && try_blas_ger(self, alpha, v, v) {
+                return;
+            }
+        }}
         // self ← self + α · v · vᵀ via ger (nalgebra's BLAS-2 rank-1 update).
         // ger(α, v, w, β) computes self ← α v wᵀ + β self.
         self.ger(alpha, v, v, F::one());
@@ -1252,6 +1380,11 @@ where
             self.ncols(),
             v.len()
         );
+        if_nalgebra_lapack! {{
+            if self.nrows() >= BLAS_GER_MIN_ORDER && try_blas_ger(self, alpha, u, v) {
+                return;
+            }
+        }}
         // self ← self + α · u · vᵀ via ger: ger(α, u, v, β) ⇒ α u vᵀ + β self.
         self.ger(alpha, u, v, F::one());
     }
@@ -1734,6 +1867,77 @@ mod tests {
         // Aᵀ x = [1·5 + 3·6, 2·5 + 4·6] = [23, 34]
         assert!(approx_eq(y[0], 23.0, 1e-12));
         assert!(approx_eq(y[1], 34.0, 1e-12));
+    }
+
+    fn check_rectangular_products<
+        F: Scalar + ClosedAddAssign + ClosedMulAssign,
+    >() {
+        let value = |i| F::from_usize(i).unwrap();
+        let a = DMatrix::from_fn(48, 32, |i, j| value((i + 2 * j) % 17));
+        let x = DVector::from_fn(a.ncols(), |j, _| value(j % 7));
+        let y = DVector::from_fn(a.nrows(), |i, _| value(i % 11));
+        let expected = DVector::from_fn(a.nrows(), |i, _| {
+            (0..a.ncols()).map(|j| a[(i, j)] * x[j]).sum::<F>()
+        });
+        let expected_transpose = DVector::from_fn(a.ncols(), |j, _| {
+            (0..a.nrows()).map(|i| a[(i, j)] * y[i]).sum::<F>()
+        });
+        assert_eq!(a.matvec(&x), expected);
+        assert_eq!(a.mat_transpose_vec(&y), expected_transpose);
+
+        let mut out = DVector::zeros(1);
+        a.mat_transpose_vec_to(&y, &mut out);
+        assert_eq!(out, expected_transpose);
+        out.fill(F::nan());
+        let allocation = out.as_slice().as_ptr();
+        a.mat_transpose_vec_to(&y, &mut out);
+        assert_eq!(out, expected_transpose);
+        assert_eq!(out.as_slice().as_ptr(), allocation);
+
+        let empty = DVector::<F>::zeros(0);
+        assert_eq!(DMatrix::zeros(48, 0).matvec(&empty), DVector::zeros(48));
+        assert_eq!(
+            DMatrix::zeros(0, 32).mat_transpose_vec(&empty),
+            DVector::zeros(32)
+        );
+
+        // A zero input coefficient still participates in the product.
+        let mut a = a;
+        a[(0, 0)] = F::infinity();
+        assert!(a.matvec(&x)[0].is_nan());
+        assert!(a.mat_transpose_vec(&y)[0].is_nan());
+    }
+
+    #[test]
+    fn rectangular_products_preserve_shapes_and_overwrite_outputs() {
+        check_rectangular_products::<f32>();
+        check_rectangular_products::<f64>();
+    }
+
+    #[test]
+    fn large_rank_one_updates_preserve_order_and_nonfinite_terms() {
+        let n = 128;
+        let a = DMatrix::from_fn(n, n, |i, j| ((i + j) % 13) as f64);
+        let u = DVector::from_fn(n, |i, _| (i % 7) as f64);
+        let v = DVector::from_fn(n, |i, _| (i % 11) as f64);
+        let mut symmetric = a.clone();
+        symmetric.rank_one_update(0.5, &u);
+        let mut asymmetric = a.clone();
+        asymmetric.general_rank_one_update(-0.5, &u, &v);
+        for j in 0..n {
+            for i in 0..n {
+                assert_eq!(symmetric[(i, j)], a[(i, j)] + 0.5 * u[i] * u[j]);
+                assert_eq!(asymmetric[(i, j)], a[(i, j)] - 0.5 * u[i] * v[j]);
+            }
+        }
+
+        let mut u = u;
+        u[0] = f64::INFINITY;
+        asymmetric.general_rank_one_update(1.0, &u, &v);
+        assert!(asymmetric[(0, 0)].is_nan());
+        assert_eq!(asymmetric[(0, 1)], f64::INFINITY);
+        symmetric.rank_one_update(0.0, &u);
+        assert!(symmetric[(0, 1)].is_nan());
     }
 
     #[test]

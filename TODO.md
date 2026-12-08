@@ -246,10 +246,11 @@ numerical work against analytic cases and reference implementations.
   At 200 parameters, Gauss–Newton and Levenberg–Marquardt ran 2.4× and 3.4×
   faster with identical evaluation counts. See the
   [layout and solver timings](crates/basin/benches/blas_lapack.md#lapack-cholesky-solves-for-ndarray).
-- [ ] **Benchmark BLAS matrix-vector and rank-one updates for nalgebra.**
-  Compare `GEMV` and `GER` with nalgebra's Rust kernels under the
-  opt-in build. Check complete solves for cases that benefit at the
-  kernel level.
+- [x] **Benchmark BLAS matrix-vector and rank-one updates for nalgebra.**
+  The LAPACK features use `GEMV` for larger dynamic products in both
+  precisions and `GER` for `f64` updates at order 128 and above.
+  At the same objective target, 384-variable BFGS went from 166 to 124 ms.
+  See the [kernel and solver timings](crates/basin/benches/blas_lapack.md#gemv-and-ger-for-nalgebra).
 - [x] **Reuse the initial line-search slope in unbounded L-BFGS.** Share one
   backend dot product between the line search and the curvature check.
   Each dense backend matched its own 100-variable Rosenbrock baseline
