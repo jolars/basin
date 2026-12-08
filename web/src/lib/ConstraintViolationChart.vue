@@ -2,7 +2,6 @@
 import { computed } from "vue";
 import { placeLineLabels } from "./lineLabels";
 import TrajectoryLabels from "./TrajectoryLabels.vue";
-import { powerOfTen } from "./powersOfTen";
 import { linearTimeAxis } from "./timeAxis";
 
 type Series = {
@@ -83,14 +82,18 @@ const chart = computed(() => {
                 .toExponential(threshold ? 2 : 0)
                 .split("e")
                 .map(Number);
-            const power = powerOfTen(exponent);
             const label =
                 value === 0
                     ? "0"
                     : coefficient === 1
-                      ? power
-                      : `${coefficient} × ${power}`;
-            return { y: y(value), label, threshold };
+                      ? "10"
+                      : `${coefficient} × 10`;
+            return {
+                y: y(value),
+                label,
+                exponent: value === 0 ? "" : String(exponent).replace("-", "−"),
+                threshold,
+            };
         }),
     };
 });
@@ -148,7 +151,14 @@ const chart = computed(() => {
                 dominant-baseline="middle"
                 class="fill-stone-500 dark:fill-stone-400"
             >
-                {{ tick.label }}
+                <tspan>{{ tick.label }}</tspan>
+                <tspan
+                    v-if="tick.exponent"
+                    baseline-shift="super"
+                    font-size="8"
+                >
+                    {{ tick.exponent }}
+                </tspan>
             </text>
         </template>
         <polyline

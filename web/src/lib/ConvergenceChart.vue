@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { placeLineLabels } from "./lineLabels";
-import { powerOfTen } from "./powersOfTen";
 import { linearTimeAxis } from "./timeAxis";
 import TrajectoryLabels from "./TrajectoryLabels.vue";
 
@@ -74,9 +73,9 @@ const g = computed(() => {
     // y ticks at decades of suboptimality, thinned to ≤ ~7 labels so a wide
     // range (e.g. 1e1 → 1e-16) doesn't crowd the axis.
     const step = Math.max(1, Math.ceil(ySpan / 6));
-    const yTicks: { y: number; label: string }[] = [];
+    const yTicks: { y: number; exponent: string }[] = [];
     for (let k = yHi; k >= yLo; k -= step) {
-        yTicks.push({ y: yPx(10 ** k), label: powerOfTen(k) });
+        yTicks.push({ y: yPx(10 ** k), exponent: String(k).replace("-", "−") });
     }
 
     const lines = series.map((s) => {
@@ -135,7 +134,10 @@ const g = computed(() => {
                 text-anchor="end"
                 dominant-baseline="middle"
             >
-                {{ t.label }}
+                <tspan>10</tspan>
+                <tspan baseline-shift="super" font-size="8">
+                    {{ t.exponent }}
+                </tspan>
             </text>
         </template>
 
