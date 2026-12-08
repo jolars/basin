@@ -17,6 +17,7 @@ Compare solver implementations on shared problems, or compare [linear-algebra ba
 - [L-BFGS-B](../solvers/quasi-newton/l-bfgs-b/#benchmarks)
 - [BOBYQA](../solvers/derivative-free/bobyqa/#benchmarks)
 - [SLSQP](../solvers/general-constrained/slsqp/#benchmarks)
+- [Barrier method](../solvers/general-constrained/barrier-method/#benchmarks)
 - [Augmented Lagrangian](../solvers/general-constrained/augmented-lagrangian-method/#benchmarks)
 - [COBYLA](../solvers/derivative-free/cobyla/#benchmarks)
 

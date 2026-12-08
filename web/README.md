@@ -275,6 +275,41 @@ results and evaluation counts. Timing includes solver construction,
 callbacks, and teardown. Trace recording and accuracy checks are outside the
 timed batches.
 
+### Barrier method
+
+The harness compares Basin's log-barrier method with BFGS and Armijo
+backtracking against the primal-dual interior-point solver in POUNCE 0.20.0.
+Both solve the same 64-variable weighted quadratic with 16 linear
+inequalities, eight of them active at the known solution. Both receive
+analytic gradients and the same strictly feasible and infeasible starts.
+Basin uses an inner gradient threshold of `1e-6` and an outer duality-gap
+threshold of `1e-7`. POUNCE uses the constant constraint Jacobian, its
+limited-memory Hessian approximation, `tol = 1e-7`, and zero bound
+relaxation so the solvers use the same inequalities.
+
+A run passes if it converges with maximum constraint violation at most
+`1e-8`, projected-gradient infinity norm at most `1e-6`, and absolute
+objective gap at most `1e-7`. The harness checks these values against the
+original problem. The convergence curves start at the supplied point and
+track the best error among points sent to the original objective, including
+trials the solver later rejects. At the end of the run they also include the
+returned point. A point's score is the largest of the three errors after
+dividing each by its corresponding tolerance. The benchmark scores all
+points after the solve and reports median timestamps from 21 traced runs.
+Elapsed time includes setup and Basin's Phase I. The JSON also includes
+objective and gradient counts, final accuracy, and 21 total solve times with
+tracing disabled.
+
+From the repository root in the development shell, choose an available
+CPU in place of 7.
+
+```sh
+cargo build --locked --release -p competitor-bench --features pounce-reference --bin verify_barrier_method
+target/release/verify_barrier_method --verify-only
+FERAL_PARALLEL=off RAYON_NUM_THREADS=1 taskset -c 7 target/release/verify_barrier_method > target/barrier-method-benchmarks.json &&
+  mv target/barrier-method-benchmarks.json web/src/lib/data/barrier-method-benchmarks.json
+```
+
 ### Augmented Lagrangian
 
 The harness compares Basin and NLopt's augmented Lagrangian methods with

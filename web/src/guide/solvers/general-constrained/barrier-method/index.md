@@ -1,4 +1,5 @@
 <script setup lang="ts">
+    import BarrierMethodFigure from "#lib/benchmarks/BarrierMethodFigure.vue";
     import References from "#lib/docs/References.vue";
 </script>
 
@@ -67,6 +68,23 @@ gradient descent or BFGS. An outside trial has infinite barrier
 cost, so the search can shorten it until the trial is inside. With
 gradient descent, leave momentum off so the solver takes the point
 the line search actually accepted.
+
+## Benchmarks
+
+Basin with BFGS and Armijo backtracking and POUNCE's primal-dual
+interior-point solver minimize a 64-variable weighted quadratic under
+16 coupled linear inequalities. Eight inequalities are active at the
+solution. Both solvers receive the same analytic gradient and start once
+strictly inside the feasible region and once outside it.
+
+<BarrierMethodFigure />
+
+Both solvers met the accuracy targets from both starts. The curves use median
+timestamps from 21 single-threaded release runs on an AMD Ryzen 7 8700G with
+Rust 1.89.0.
+
+Accuracy targets and reproduction commands are in the
+[benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#barrier-method).
 
 ## Implementation
 
