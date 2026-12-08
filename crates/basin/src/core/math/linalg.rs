@@ -96,11 +96,14 @@ pub trait MatTransposeVec<V, R = V> {
 /// counterparts, the default `Vec<f64>` backend over
 /// [`DenseMatrix`](super::DenseMatrix), and `ndarray::Array2<f64>`. The
 /// ndarray implementation uses its matrix multiplication kernel for larger
-/// inputs and can use BLAS when enabled. Nalgebra matrices with `N` fixed
+/// inputs. The opt-in features `nalgebra-lapack` and `ndarray-blas` use the
+/// BLAS symmetric rank-k update for sufficiently wide, contiguous dynamic
+/// `f64` matrices. The ndarray path requires row-major storage.
+/// Nalgebra matrices with `N` fixed
 /// columns produce an `SMatrix<F, N, N>` Gram matrix, including when the row
 /// count is dynamic.
 pub trait GramMatrix<G = Self> {
-    /// Compute `Aᵀ A` and return the freshly allocated SPD matrix.
+    /// Compute `Aᵀ A` and return the freshly allocated symmetric matrix.
     fn gram(&self) -> G;
 }
 

@@ -403,6 +403,29 @@ impl<F: Scalar> GramMatrix for Array2<F> {
     fn gram(&self) -> Self {
         let n = self.ncols();
         let mut g = Array2::zeros((n, n));
+        if_ndarray_blas! {{
+            use std::any::Any;
+            // The crossover was measured on packed row-major Jacobians.
+            if n >= 30 && self.len().saturating_mul(n) >= 50_000 {
+                let input = (self as &dyn Any)
+                    .downcast_ref::<Array2<f64>>()
+                    .and_then(|input| input.as_slice());
+                if let (Some(input), Some(output)) = (
+                    input,
+                    (&mut g as &mut dyn Any).downcast_mut::<Array2<f64>>(),
+                ) {
+                    if super::blas_gram::gram(
+                        self.nrows(),
+                        n,
+                        input,
+                        output.as_slice_mut().expect("new Gram matrix is row-major"),
+                        true,
+                    ) {
+                        return g;
+                    }
+                }
+            }
+        }}
         // For narrow or small matrices, the row loop avoids the overhead of
         // dispatching and packing a matrix product.
         if n >= 5 && self.len().saturating_mul(n) >= 256 {
@@ -1102,7 +1125,7 @@ mod tests {
     }
 
     fn check_gram<F: Scalar>() {
-        for (rows, cols) in [(0, 8), (3, 0), (3, 2), (11, 8)] {
+        for (rows, cols) in [(0, 8), (3, 0), (3, 2), (11, 8), (64, 30)] {
             let source =
                 Array2::from_shape_fn((2 * rows, 2 * cols), |(i, j)| {
                     if i % 2 == 0 || j % 2 != 0 {
@@ -1114,29 +1137,36 @@ mod tests {
                     }
                 });
             let source = source.slice_move(s![..;-2, ..;2]);
-            let gram = source.gram();
-            assert_eq!(gram.dim(), (cols, cols));
-            for ((i, j), &actual) in gram.indexed_iter() {
-                let expected: F = source
-                    .column(i)
-                    .iter()
-                    .zip(source.column(j).iter())
-                    .map(|(&a, &b)| a * b)
-                    .sum();
-                let tolerance = F::from_usize(rows).unwrap()
-                    * F::epsilon()
-                    * F::one().max(expected.abs());
-                assert!((actual - expected).abs() <= tolerance);
+            for matrix in [&source, &source.as_standard_layout().into_owned()] {
+                let gram = matrix.gram();
+                assert_eq!(gram.dim(), (cols, cols));
+                for ((i, j), &actual) in gram.indexed_iter() {
+                    let expected: F = source
+                        .column(i)
+                        .iter()
+                        .zip(source.column(j).iter())
+                        .map(|(&a, &b)| a * b)
+                        .sum();
+                    let tolerance = F::from_usize(rows).unwrap()
+                        * F::epsilon()
+                        * F::one().max(expected.abs());
+                    assert!((actual - expected).abs() <= tolerance);
+                }
             }
         }
 
-        // A zero column makes the normal equations singular on the native path.
-        let mut source = Array2::<F>::eye(8);
-        source.column_mut(7).fill(F::zero());
-        assert_eq!(
-            source.gram().solve_spd_owned(Array1::ones(8)),
-            Err(LinearSolveError::NotPositiveDefinite),
-        );
+        // A zero column makes the normal equations singular.
+        for (rows, cols) in [(8, 8), (64, 30)] {
+            let mut source =
+                Array2::<F>::from_shape_fn((rows, cols), |(i, j)| {
+                    if i == j { F::one() } else { F::zero() }
+                });
+            source.column_mut(cols - 1).fill(F::zero());
+            assert_eq!(
+                source.gram().solve_spd_owned(Array1::ones(cols)),
+                Err(LinearSolveError::NotPositiveDefinite),
+            );
+        }
     }
 
     #[test]

@@ -979,6 +979,25 @@ where
     fn gram(&self) -> Self {
         let n = self.ncols();
         let mut gram = Self::zeros(n, n);
+        if_nalgebra_lapack! {{
+            // Dispatch only where BLAS can amortize the call and mirroring.
+            if n >= 20 && self.len().saturating_mul(n) >= 15_000 {
+                if let (Some(input), Some(output)) = (
+                    (self as &dyn Any).downcast_ref::<DMatrix<f64>>(),
+                    (&mut gram as &mut dyn Any).downcast_mut::<DMatrix<f64>>(),
+                ) {
+                    if super::blas_gram::gram(
+                        self.nrows(),
+                        n,
+                        input.as_slice(),
+                        output.as_mut_slice(),
+                        false,
+                    ) {
+                        return gram;
+                    }
+                }
+            }
+        }}
         // Each off-diagonal dot product serves both triangles.
         for col in 0..n {
             let column = self.column(col);
@@ -1722,6 +1741,28 @@ mod tests {
         let a = DMatrix::from_row_slice(3, 2, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
         let expected = DMatrix::from_row_slice(2, 2, &[35.0, 44.0, 44.0, 56.0]);
         assert_eq!(a.gram(), expected);
+    }
+
+    #[test]
+    fn gram_preserves_both_triangles_and_nonfinite_columns() {
+        let mut a = DMatrix::from_fn(39, 20, |i, j| {
+            ((3 * i + 7 * j) % 17) as f64 - 8.0
+        });
+        let gram = a.gram();
+        for i in 0..a.ncols() {
+            for j in 0..a.ncols() {
+                let expected: f64 =
+                    (0..a.nrows()).map(|k| a[(k, i)] * a[(k, j)]).sum();
+                assert_eq!(gram[(i, j)], expected);
+            }
+        }
+
+        let unaffected = gram[(1, 1)];
+        a[(0, 0)] = f64::NAN;
+        let gram = a.gram();
+        assert!(gram.row(0).iter().all(|entry| entry.is_nan()));
+        assert!(gram.column(0).iter().all(|entry| entry.is_nan()));
+        assert_eq!(gram[(1, 1)], unaffected);
     }
 
     #[test]

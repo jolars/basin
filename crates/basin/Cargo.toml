@@ -58,17 +58,20 @@ nalgebra_v0_32-lapack = [
   "nalgebra_v0_32",
   "dep:nalgebra_lapack_0_24",
   "dep:lapack",
+  "dep:blas",
 ]
 nalgebra_v0_33-lapack = [
   "nalgebra_v0_33",
   "dep:nalgebra_lapack_0_25",
   "dep:lapack",
+  "dep:blas",
 ]
 nalgebra_v0_34-lapack = [
   "nalgebra_v0_34",
   "dep:nalgebra_lapack_0_27",
   "nalgebra_lapack_0_27/lapack-custom",
   "dep:lapack",
+  "dep:blas",
 ]
 nalgebra_v0_35-lapack = [
   "nalgebra_v0_35",
@@ -76,6 +79,7 @@ nalgebra_v0_35-lapack = [
   # Avoid activating the unversioned `nalgebra-lapack` feature alias.
   "nalgebra-lapack?/lapack-custom",
   "dep:lapack",
+  "dep:blas",
 ]
 ndarray = ["ndarray_v0_17"]
 # Deprecated compatibility spelling; use `ndarray`.
@@ -87,9 +91,9 @@ ndarray_v0_17 = ["ndarray_all", "dep:ndarray"]
 ndarray-blas = ["ndarray_v0_17-blas"]
 # Deprecated compatibility spelling; use `ndarray-blas`.
 ndarray_latest-blas = ["ndarray-blas"]
-ndarray_v0_15-blas = ["ndarray_v0_15", "ndarray_0_15/blas", "dep:lapack"]
-ndarray_v0_16-blas = ["ndarray_v0_16", "ndarray_0_16/blas", "dep:lapack"]
-ndarray_v0_17-blas = ["ndarray_v0_17", "ndarray/blas", "dep:lapack"]
+ndarray_v0_15-blas = ["ndarray_v0_15", "ndarray_0_15/blas", "dep:lapack", "dep:blas"]
+ndarray_v0_16-blas = ["ndarray_v0_16", "ndarray_0_16/blas", "dep:lapack", "dep:blas"]
+ndarray_v0_17-blas = ["ndarray_v0_17", "ndarray/blas", "dep:lapack", "dep:blas"]
 faer = ["faer_v0_24"]
 # Deprecated compatibility spelling; use `faer`.
 faer_latest = ["faer"]
@@ -139,6 +143,7 @@ nalgebra_lapack_0_25 = { package = "nalgebra-lapack", version = "0.25", optional
 nalgebra_lapack_0_27 = { package = "nalgebra-lapack", version = "0.27", optional = true, default-features = false }
 nalgebra-lapack = { version = "0.28", optional = true, default-features = false }
 lapack = { version = "0.20", optional = true }
+blas = { version = "0.23", optional = true }
 ndarray_0_15 = { package = "ndarray", version = "0.15", optional = true, default-features = false }
 ndarray_0_16 = { package = "ndarray", version = "0.16", optional = true, default-features = false }
 ndarray = { version = "0.17", optional = true, default-features = false }

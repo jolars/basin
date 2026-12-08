@@ -400,6 +400,16 @@ pub trait VectorIndex<F = f64> {
 
 mod array;
 mod array_matrix;
+#[cfg(any(
+    feature = "nalgebra_v0_32-lapack",
+    feature = "nalgebra_v0_33-lapack",
+    feature = "nalgebra_v0_34-lapack",
+    feature = "nalgebra_v0_35-lapack",
+    feature = "ndarray_v0_15-blas",
+    feature = "ndarray_v0_16-blas",
+    feature = "ndarray_v0_17-blas",
+))]
+mod blas_gram;
 mod cl_scaling;
 mod clamp;
 mod dense;

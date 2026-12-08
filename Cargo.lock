@@ -221,6 +221,7 @@ dependencies = [
 name = "basin"
 version = "4.0.0"
 dependencies = [
+ "blas",
  "criterion",
  "faer 0.22.6",
  "faer 0.23.2",

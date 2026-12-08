@@ -29,6 +29,10 @@ macro_rules! nalgebra_version {
             // independently enable or disable acceleration.
             #[allow(unused_macros)]
             macro_rules! if_nalgebra_lapack {
+                ($block:block) => {
+                    #[cfg(feature = $feature)]
+                    $block
+                };
                 ($item:item) => {
                     #[cfg(feature = $feature)]
                     $item
@@ -132,6 +136,10 @@ macro_rules! ndarray_version {
             use $backend as $ndarray;
             #[allow(unused_macros)]
             macro_rules! if_ndarray_blas {
+                ($block:block) => {
+                    #[cfg(feature = $blas_feature)]
+                    $block
+                };
                 ($item:item) => {
                     #[cfg(feature = $blas_feature)]
                     $item

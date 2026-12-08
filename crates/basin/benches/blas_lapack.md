@@ -193,6 +193,30 @@ repeat medians for that baseline were 7.31 and 7.37 ms. At 20
 parameters nalgebra improved with both solvers and ndarray was nearly
 flat. The two-parameter solves slowed on both backends.
 
+### Backend dispatch
+
+The opt-in backends now use Fortran BLAS `DSYRK` for packed `f64`
+Jacobians that meet both cutoffs.
+
+| Backend | Minimum columns | Minimum `rows × cols²` |
+| --- | ---: | ---: |
+| Dynamic nalgebra with LAPACK | 20 | 15,000 |
+| Row-major ndarray with BLAS | 30 | 50,000 |
+
+The existing kernels handle smaller, narrower, and strided inputs, other
+scalar types, and requests outside the LP64 range. The runtime adapter
+mirrors the computed triangle to return a full Gram matrix.
+
+With this dispatch, the 399 × 200 Gram product went from 1,063 to
+275 µs for nalgebra and from 456 to 263 µs for ndarray on the same
+single-threaded OpenBLAS setup. Those are medians of 30 samples. The
+200-parameter full solves matched termination and evaluation counts.
+Two interleaved timing pairs of 20 samples each gave nalgebra speedups
+of 2.44–2.50× for Gauss–Newton and 1.68–2.38× for
+Levenberg–Marquardt. The ndarray solve timings varied more.
+Gauss–Newton speedups ranged from 1.03 to 1.36×, and
+Levenberg–Marquardt ratios ranged from 0.94 to 1.16×.
+
 ## Reproduce
 
 Run these Bash commands from the repository root in the development shell.
@@ -238,7 +262,9 @@ run pure trf_backends '^trf_(denselsq|boxlsq)_n[0-9]+/(nalgebra|ndarray)$'
 run native trf_backends '^trf_(denselsq|boxlsq)_n[0-9]+/(nalgebra-lapack|ndarray-blas)$'
 ```
 
-For the SYRK comparison, use the same native binaries and environment.
+For the original SYRK prototype comparison, build the native binaries at
+`cbd57d1` from a separate checkout with the same environment. On current
+builds, the standard backend cases include size-gated SYRK dispatch.
 
 ```bash
 run native lm_backends '^syrk_gram_' 0.25 0.6
