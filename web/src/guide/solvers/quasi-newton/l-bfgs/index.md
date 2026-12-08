@@ -12,13 +12,13 @@ the objective, leaving little progress along the valley itself.
 [API
 reference](https://docs.rs/basin/latest/basin/solver/lbfgs/struct.LimitedMemoryBfgs.html)
 
-| Property | Requirement |
-| --- | --- |
-| Objective | A smooth scalar function |
-| Evaluations | `CostFunction` and `Gradient` |
-| Search | Local, from one starting point |
-| Constraints | Unconstrained. See [L-BFGS-B](../l-bfgs-b/) for boxes |
-| Parameters | Contiguous vectors on all four dense backends, with `f32` or `f64` |
+  | Property    | Requirement                                                        |
+  | ----------- | ------------------------------------------------------------------ |
+  | Objective   | A smooth scalar function                                           |
+  | Evaluations | `CostFunction` and `Gradient`                                      |
+  | Search      | Local, from one starting point                                     |
+  | Constraints | Unconstrained. See [L-BFGS-B](../l-bfgs-b/) for boxes              |
+  | Parameters  | Contiguous vectors on all four dense backends, with `f32` or `f64` |
 
 ## When to use it
 
@@ -35,8 +35,7 @@ Suppose the solver has just moved from $x_k$ to $x_{k+1}$. It records
 the step $s_k$ and the change in gradient $y_k$.
 
 $$
-s_k=x_{k+1}-x_k,\qquad
-y_k=\nabla f(x_{k+1})-\nabla f(x_k).
+  s_k = x_{k+1} - x_k,\qquad y_k = \nabla f(x_{k+1}) - \nabla f(x_k).
 $$
 
 Together, these two vectors tell the solver how much the gradient changed
@@ -47,8 +46,8 @@ directly to the gradient without constructing the matrix.
 [Nocedal and Wright (2006), Algorithm 7.4](#ref-nocedal-wright-2006)
 
 Basin uses a Moré–Thuente line search to choose the step along this direction.
-The search combines sufficient decrease with a strong Wolfe curvature
-condition. [Moré and Thuente (1994)](#ref-more-thuente-1994)
+The search combines sufficient decrease with a strong Wolfe curvature condition.
+[Moré and Thuente (1994)](#ref-more-thuente-1994)
 
 ## Example
 
@@ -57,7 +56,8 @@ minimum is at $(1,-2)$.
 
 <<< ../../../../../../crates/basin/examples/solver_guides/lbfgs.rs
 
-[View `lbfgs.rs` on GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/lbfgs.rs)
+[View `lbfgs.rs` on
+GitHub](https://github.com/jolars/basin/blob/main/crates/basin/examples/solver_guides/lbfgs.rs)
 
 ## Practical considerations
 
@@ -81,8 +81,9 @@ to store ten curvature pairs.
 
 <CompetitorFigure solver="lbfgs" problem="rosenbrock" />
 
-See the [benchmark README](https://github.com/jolars/basin/blob/main/web/README.md#competitors)
-for details on the comparison.
+See the [benchmark
+README](https://github.com/jolars/basin/blob/main/web/README.md#competitors) for
+details on the comparison.
 
 ## Implementation
 
