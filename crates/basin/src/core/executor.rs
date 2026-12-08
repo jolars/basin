@@ -1605,6 +1605,15 @@ where
         })
     }
 
+    fn can_run_directly(&self) -> bool {
+        // A fresh run can reuse the borrowed loop when no stepper callbacks
+        // or saved progress need to be retained.
+        self.observers.is_empty()
+            && self.checkpoints.is_empty()
+            && self.cancellation_token.is_none()
+            && self.resume_counts.is_none()
+    }
+
     /// Drive the iteration loop to completion and return the
     /// [`OptimizationResult`].
     /// Use [`run_with_solver`](Self::run_with_solver) to retain the final
@@ -1615,13 +1624,7 @@ where
     /// `P::Error`-flavored hard-abort path; see the
     /// [`problem`](crate::core::problem) module docs).
     pub fn run(mut self) -> Result<OptimizationResult<S>, So::Error> {
-        // A fresh run can reuse the borrowed loop when no stepper callbacks
-        // or saved progress need to be retained.
-        if self.observers.is_empty()
-            && self.checkpoints.is_empty()
-            && self.cancellation_token.is_none()
-            && self.resume_counts.is_none()
-        {
+        if self.can_run_directly() {
             return run_segment(
                 &mut Problem::new(self.problem),
                 self.state,
@@ -1753,8 +1756,29 @@ where
     /// # }
     /// ```
     pub fn run_with_solver(
-        self,
+        mut self,
     ) -> Result<OptimizationResultWithSolver<S, So>, So::Error> {
+        if self.can_run_directly() {
+            let result = run_segment(
+                &mut Problem::new(self.problem),
+                self.state,
+                &mut self.solver,
+                &mut self.control,
+                RunStart::FreshExecutor,
+                |state, solver| {
+                    self.solver_stops
+                        .iter_mut()
+                        .find_map(|check| check(state, solver))
+                },
+                |_| (),
+            )?;
+            return Ok(OptimizationResultWithSolver::new(
+                result.state,
+                self.solver,
+                result.counts,
+                result.report,
+            ));
+        }
         self.into_stepper()?.run_to_end_with_solver()
     }
 }

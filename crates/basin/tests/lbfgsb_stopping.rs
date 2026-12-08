@@ -6,7 +6,7 @@ use basin::{
     Termination, TerminationCode, TerminationStage,
     solver::lbfgs::AsFloatSlice,
 };
-use std::convert::Infallible;
+use std::{cell::Cell, convert::Infallible};
 
 macro_rules! stopping_backend {
     ($name:ident, $float:ty, $vector:ty, $make:expr, $tolerance:literal) => {
@@ -249,6 +249,10 @@ macro_rules! stopping_backend {
                 };
                 assert_eq!(c.criteria().len(), 1);
                 assert_eq!(c.criteria()[0].test, ConvergenceTest::BoundClippedGradient);
+                assert_eq!(
+                    stationary.report.stage,
+                    TerminationStage::Step { completed: false },
+                );
             }
         }
     };
@@ -398,6 +402,7 @@ struct RoundedLinear<F> {
     slope: F,
     lower: Vec<F>,
     upper: Vec<F>,
+    bound_queries: Cell<usize>,
 }
 
 impl<F: basin::Scalar> RoundedLinear<F> {
@@ -407,6 +412,7 @@ impl<F: basin::Scalar> RoundedLinear<F> {
             slope,
             lower: vec![F::neg_infinity()],
             upper: vec![F::infinity()],
+            bound_queries: Cell::new(0),
         }
     }
 }
@@ -416,6 +422,7 @@ impl<F: basin::Scalar> basin::Constraints for RoundedLinear<F> {
     fn constraints(
         &self,
     ) -> <Self::Set as basin::ConstraintDescription>::Borrowed<'_> {
+        self.bound_queries.set(self.bound_queries.get() + 1);
         basin::ConstraintSet::new().with_bounds(basin::BoxBounds::new(
             Some(&self.lower),
             Some(&self.upper),
@@ -434,6 +441,31 @@ impl<F: basin::Scalar> Gradient for RoundedLinear<F> {
     type Gradient = Vec<F>;
     fn gradient(&self, _: &Vec<F>) -> Result<Vec<F>, Infallible> {
         Ok(vec![self.slope])
+    }
+}
+
+#[test]
+fn projected_gradient_scan_requires_a_passing_cost_check() {
+    let problem = RoundedLinear::new(1.0, 1.0);
+    for cap in [0, 1] {
+        let mut result = Executor::new(
+            &problem,
+            Lbfgsb::with_line_search(Constant::new(0.1))
+                .with_relative_cost_reduction_tolerance(0.0),
+            FirstOrderState::new(vec![0.5]),
+        )
+        .max_iter(cap)
+        .run_with_solver()
+        .unwrap();
+        assert_eq!(result.report.code(), TerminationCode::MaxIter);
+        let queries = problem.bound_queries.get();
+        let stop = basin::Solver::check_convergence(
+            &mut result.solver,
+            &basin::Problem::new(&problem),
+            &result.state,
+        );
+        assert!(stop.is_none());
+        assert_eq!(problem.bound_queries.get(), queries);
     }
 }
 

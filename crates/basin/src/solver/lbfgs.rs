@@ -572,20 +572,24 @@ where
         problem: &Problem<P>,
         state: &FirstOrderState<V, F>,
     ) -> Option<Termination<F>> {
-        let gradient = crate::GradientState::gradient(state)
+        let (param, cost, gradient) = state
+            .current()
             .expect("L-BFGS-B requires initialized progress");
-        if !finite_evaluation(
-            state.param(),
-            state.current_record().unwrap().cost.unwrap(),
-            gradient,
-        ) {
+        if !finite_evaluation(param, cost, gradient) {
             return Some(Termination::numerical_failure(
                 "L-BFGS-B requires a finite point, cost, and gradient.",
             ));
         }
-        // Cost-disabled runs retain the original native gradient stopping path.
         let tolerance = self.tol_cost_reduction?;
-        let x = state.param().as_float_slice();
+        let previous = self.previous_cost?;
+        let reference = previous.abs().max(cost.abs()).max(F::one());
+        let reduction = previous - cost;
+        let bound = tolerance * reference;
+        if !(previous.is_finite() && reduction <= bound) {
+            return None;
+        }
+
+        let x = param.as_float_slice();
         let norm = projected_gradient_norm(
             x,
             gradient.as_float_slice(),
@@ -598,21 +602,13 @@ where
             // preserve both its precedence and its observation stage.
             return None;
         }
-        let previous = self.previous_cost?;
-        let current = state.current_record().unwrap().cost.unwrap();
-        let reference = previous.abs().max(current.abs()).max(F::one());
-        let reduction = previous - current;
-        (previous.is_finite() && reduction <= tolerance * reference).then(
-            || {
-                Termination::upper_bound(
-                    crate::ConvergenceTest::RelativeCostReduction,
-                    reduction,
-                    tolerance * reference,
-                    tolerance,
-                    Some(reference),
-                )
-            },
-        )
+        Some(Termination::upper_bound(
+            crate::ConvergenceTest::RelativeCostReduction,
+            reduction,
+            bound,
+            tolerance,
+            Some(reference),
+        ))
     }
 
     fn next_iter(

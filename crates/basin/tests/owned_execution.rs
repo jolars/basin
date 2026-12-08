@@ -378,8 +378,12 @@ fn fresh_run_matches_stepper_at_budget_and_solver_stops() {
             })
         };
         let direct_factories = Rc::new(Cell::new(0));
+        let retained_factories = Rc::new(Cell::new(0));
         let stepped_factories = Rc::new(Cell::new(0));
         let direct = make(Rc::clone(&direct_factories)).run().unwrap();
+        let retained = make(Rc::clone(&retained_factories))
+            .run_with_solver()
+            .unwrap();
         let stepped = make(Rc::clone(&stepped_factories))
             .into_stepper()
             .unwrap()
@@ -391,6 +395,14 @@ fn fresh_run_matches_stepper_at_budget_and_solver_stops() {
         assert_eq!(direct.counts, stepped.counts);
         assert_eq!(direct_factories.get(), expected_factories);
         assert_eq!(direct_factories.get(), stepped_factories.get());
+        assert_eq!(retained.report, stepped.report);
+        assert_eq!(retained.state.best, stepped.state.best);
+        assert_eq!(retained.counts, stepped.counts);
+        assert_eq!(retained_factories.get(), expected_factories);
+        assert_eq!(retained.solver.init_calls, 1);
+        assert_eq!(retained.solver.resets, 1);
+        assert_eq!(retained.solver.steps, expected_steps);
+        assert!(retained.can_checkpoint());
     }
 }
 
