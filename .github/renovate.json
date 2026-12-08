@@ -1,14 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended"
-  ],
-  "enabledManagers": [
-    "cargo",
-    "github-actions",
-    "npm",
-    "pep621"
-  ],
+  "extends": ["config:recommended"],
+  "enabledManagers": ["cargo", "github-actions", "npm", "pep621"],
   "includePaths": [
     ".github/**",
     "Cargo.toml",
@@ -26,59 +19,32 @@
   },
   "packageRules": [
     {
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch"],
       "matchIsBreaking": false,
       "groupName": "GitHub Actions dependencies"
     },
     {
-      "matchManagers": [
-        "cargo"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
       "matchIsBreaking": false,
       "groupName": "Cargo dependencies"
     },
     {
-      "matchManagers": [
-        "npm"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
       "matchIsBreaking": false,
       "groupName": "npm dependencies"
     },
     {
-      "matchManagers": [
-        "cargo",
-        "github-actions",
-        "npm"
-      ],
-      "matchUpdateTypes": [
-        "major",
-        "minor",
-        "patch"
-      ],
+      "matchManagers": ["cargo", "github-actions", "npm"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
       "automerge": true,
-      "assignees": [
-        "jolars"
-      ],
+      "assignees": ["jolars"],
       "assignAutomerge": false
     },
     {
-      "matchManagers": [
-        "cargo"
-      ],
+      "matchManagers": ["cargo"],
       "matchPackageNames": [
         "nalgebra",
         "nalgebra-sparse",
@@ -91,30 +57,16 @@
     },
     {
       "description": "Keep the benchmark RNG compatible with Argmin's rand 0.9",
-      "matchManagers": [
-        "cargo"
-      ],
-      "matchFileNames": [
-        "crates/competitor-bench/Cargo.toml"
-      ],
-      "matchPackageNames": [
-        "rand"
-      ],
+      "matchManagers": ["cargo"],
+      "matchFileNames": ["crates/competitor-bench/Cargo.toml"],
+      "matchPackageNames": ["rand"],
       "allowedVersions": "<0.10.0"
     },
     {
-      "matchManagers": [
-        "npm"
-      ],
-      "matchFileNames": [
-        "web/package.json"
-      ],
-      "matchPackageNames": [
-        "remark-math"
-      ],
-      "matchUpdateTypes": [
-        "major"
-      ],
+      "matchManagers": ["npm"],
+      "matchFileNames": ["web/package.json"],
+      "matchPackageNames": ["remark-math"],
+      "matchUpdateTypes": ["major"],
       "enabled": false
     }
   ]
