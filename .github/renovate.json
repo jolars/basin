@@ -54,6 +54,12 @@
       "enabled": false
     },
     {
+      "description": "Keep postcard compatible with Rust 1.87",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["postcard"],
+      "allowedVersions": "<=1.1.3"
+    },
+    {
       "description": "Keep the benchmark RNG compatible with Argmin's rand 0.9",
       "matchManagers": ["cargo"],
       "matchFileNames": ["crates/competitor-bench/Cargo.toml"],
