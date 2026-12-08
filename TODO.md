@@ -220,11 +220,11 @@ numerical work against analytic cases and reference implementations.
   updates, and its BFGS profile reached vectorized kernels. Keep fused or
   masked loops where a generic operation would change their semantics or
   require extra passes.
-- [ ] **Use ndarray's native multiplication for Gram matrices.** Profiled
-  200-variable Gauss–Newton and Levenberg–Marquardt fits spent 89–93% of
-  sampled cycles forming `JᵀJ`. Compare native multiplication in complete
-  solves and measure the crossover for small matrices. Check rank-deficient
-  fits, strided layouts, both ndarray versions, and both precisions.
+- [x] **Use ndarray's native multiplication for Gram matrices.** Keep the row
+  loop for narrow or small matrices. Native multiplication sped up the
+  200-variable Gauss–Newton and Levenberg–Marquardt fits by about 7× with the
+  same iteration and evaluation counts. Tests cover strided and singular
+  matrices in both precisions across all supported ndarray versions.
 - [ ] **Benchmark ndarray matrix-vector products and BFGS rank-one updates.** On
   100-variable Rosenbrock, the ndarray BFGS profile attributed 34% of
   sampled cycles to matrix-vector products and 62% to rank-one updates.

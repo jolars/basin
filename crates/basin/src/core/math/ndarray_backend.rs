@@ -376,12 +376,21 @@ impl<F: Scalar> SymmetricEigen<Array1<F>> for Array2<F> {
 
 impl<F: Scalar> GramMatrix for Array2<F> {
     fn gram(&self) -> Self {
-        // G = AᵀA: an `n × n` matrix with G[i][j] = Σ_k A[k][i] · A[k][j].
-        // Row-outer-product accumulation matches the `DenseMatrix` impl; using
-        // ndarray's `.t().dot(self)` would drag in the recursive `Dot`/`Not`
-        // trait bounds the matvec impls deliberately avoid.
         let n = self.ncols();
         let mut g = Array2::zeros((n, n));
+        // For narrow or small matrices, the row loop avoids the overhead of
+        // dispatching and packing a matrix product.
+        if n >= 5 && self.len().saturating_mul(n) >= 256 {
+            ndarray::linalg::general_mat_mul(
+                F::one(),
+                &self.t(),
+                self,
+                F::zero(),
+                &mut g,
+            );
+            return g;
+        }
+
         for row in self.rows() {
             for (i, &ci) in row.iter().enumerate() {
                 let mut grow = g.row_mut(i);
@@ -909,7 +918,54 @@ where
 #[cfg(test)]
 mod tests {
     use super::ndarray::{array, s};
-    use super::{Array1, Array2, Dot, NormInfinity, ScaledAdd};
+    use super::{
+        Array1, Array2, Dot, GramMatrix, LinearSolveError, LinearSolveSpd,
+        NormInfinity, Scalar, ScaledAdd,
+    };
+
+    fn check_gram<F: Scalar>() {
+        for (rows, cols) in [(0, 8), (3, 0), (3, 2), (11, 8)] {
+            let source =
+                Array2::from_shape_fn((2 * rows, 2 * cols), |(i, j)| {
+                    if i % 2 == 0 || j % 2 != 0 {
+                        // The view below skips these storage locations.
+                        F::nan()
+                    } else {
+                        F::from_usize((i * 3 + j * 7) % 17).unwrap()
+                            / F::from_usize(17).unwrap()
+                    }
+                });
+            let source = source.slice_move(s![..;-2, ..;2]);
+            let gram = source.gram();
+            assert_eq!(gram.dim(), (cols, cols));
+            for ((i, j), &actual) in gram.indexed_iter() {
+                let expected: F = source
+                    .column(i)
+                    .iter()
+                    .zip(source.column(j).iter())
+                    .map(|(&a, &b)| a * b)
+                    .sum();
+                let tolerance = F::from_usize(rows).unwrap()
+                    * F::epsilon()
+                    * F::one().max(expected.abs());
+                assert!((actual - expected).abs() <= tolerance);
+            }
+        }
+
+        // A zero column makes the normal equations singular on the native path.
+        let mut source = Array2::<F>::eye(8);
+        source.column_mut(7).fill(F::zero());
+        assert_eq!(
+            source.gram().solve_spd_owned(Array1::ones(8)),
+            Err(LinearSolveError::NotPositiveDefinite),
+        );
+    }
+
+    #[test]
+    fn gram_preserves_shape_strides_and_rank() {
+        check_gram::<f32>();
+        check_gram::<f64>();
+    }
 
     #[test]
     fn dot_uses_native_reduction_for_contiguous_vectors() {

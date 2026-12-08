@@ -94,10 +94,11 @@ pub trait MatTransposeVec<V, R = V> {
 ///
 /// nalgebra (`DMatrix<f64>`), faer (`Mat<f64>`), their sparse
 /// counterparts, the default `Vec<f64>` backend over
-/// [`DenseMatrix`](super::DenseMatrix), and `ndarray::Array2<f64>`, the
-/// latter via a pure-Rust row-outer-product accumulation, wasm-clean with no
-/// BLAS/LAPACK. Nalgebra matrices with `N` fixed columns produce an
-/// `SMatrix<F, N, N>` Gram matrix, including when the row count is dynamic.
+/// [`DenseMatrix`](super::DenseMatrix), and `ndarray::Array2<f64>`. The
+/// ndarray implementation uses its matrix multiplication kernel for larger
+/// inputs and can use BLAS when enabled. Nalgebra matrices with `N` fixed
+/// columns produce an `SMatrix<F, N, N>` Gram matrix, including when the row
+/// count is dynamic.
 pub trait GramMatrix<G = Self> {
     /// Compute `Aᵀ A` and return the freshly allocated SPD matrix.
     fn gram(&self) -> G;
