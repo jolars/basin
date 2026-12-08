@@ -213,11 +213,29 @@ numerical work against analytic cases and reference implementations.
 
 ### Backend kernels
 
-- [ ] **Audit solver hot paths for bypassed backend kernels.** Look for dot
-  products, matrix-vector products, and other operations that solvers implement
-  on slices despite having a matching backend trait. Check whether each backend
-  delegates that trait to its native kernel. Profile before replacing a loop
-  and verify accuracy and evaluation counts when reduction order changes.
+- [x] **Audit solver hot paths for bypassed backend kernels.** The largest
+  measured costs were scalar loops inside ndarray's existing Gram, rank-one
+  update, and matrix-vector traits. Keep fused or masked loops where a generic
+  operation would change their semantics or require extra passes.
+- [ ] **Use ndarray's native multiplication for Gram matrices.** Profiled
+  200-variable Gauss–Newton and Levenberg–Marquardt fits spent 89–93% of sampled
+  cycles forming `JᵀJ`. Compare native multiplication in complete solves and
+  measure the crossover for small matrices. Check rank-deficient fits, strided
+  layouts, both ndarray versions, and both precisions.
+- [ ] **Benchmark ndarray matrix-vector products and BFGS rank-one updates.**
+  On 100-variable Rosenbrock, the ndarray BFGS profile attributed 34% of sampled
+  cycles to matrix-vector products and 62% to rank-one updates. Compare native
+  products and allocation-free updates separately and verify convergence and
+  evaluation counts.
+- [ ] **Reuse the initial line-search slope in unbounded L-BFGS.** The
+  curvature check and Moré–Thuente currently compute the same directional
+  derivative separately. Measure a shared backend dot product at the same
+  accuracy target.
+- [ ] **Profile backend dispatch for linear constraints and TNC.** Benchmark
+  large dense linear blocks before specializing the mixed-type in-place
+  product traits or changing SLSQP's row-packed storage. Measure the TNC
+  preconditioner's two-loop recursion with analytic and finite-difference
+  Hessian-vector products before changing its history storage.
 
 ### Fixed-size backends
 
