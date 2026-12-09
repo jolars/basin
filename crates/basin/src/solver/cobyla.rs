@@ -42,8 +42,7 @@ use crate::core::state::{SelectedState, State};
 use crate::core::termination::Termination;
 use crate::{ViolationMeasure, ViolationReport, ViolationTransformation};
 
-use driver::{CobylaWork, Transition};
-use filter::default_constraint_tolerance;
+use driver::{CobylaWork, EvalFn, Transition};
 
 /// COBYLA (Powell 1994): derivative-free optimization with general nonlinear
 /// inequality constraints.
@@ -143,8 +142,9 @@ use filter::default_constraint_tolerance;
 /// and merit rules, so a new incumbent may have a higher objective. Unchanged
 /// records keep their original publication metadata. Objective-only executor
 /// targets and stalls are unavailable through [`crate::ObjectiveIncumbentState`].
-/// Use [`best_feasible_trial`](Self::best_feasible_trial) to find the lowest-cost
-/// trial within a configurable constraint tolerance.
+/// Enable [`best_feasible_trial`](Self::best_feasible_trial) with
+/// [`with_feasible_trial_tolerance`](Self::with_feasible_trial_tolerance) to
+/// track the lowest-cost trial within a constraint tolerance.
 /// As in PRIMA, the model and published filter values moderate non-finite or
 /// extreme callback values to the interval `[-2^100, 2^100]`; NaN becomes the
 /// positive endpoint. Radius convergence does not certify feasibility.
@@ -198,11 +198,8 @@ pub struct Cobyla<V, F: Scalar = f64> {
     work: Option<CobylaWork<F>>,
     evaluation_param: Option<V>,
     layout: Option<SetLayout>,
-    #[cfg_attr(
-        feature = "serde",
-        serde(skip, default = "FeasibleTrialTracker::default")
-    )]
-    feasible_trials: FeasibleTrialTracker<V, F>,
+    #[cfg_attr(feature = "serde", serde(skip, default = "Option::default"))]
+    feasible_trials: Option<FeasibleTrialTracker<V, F>>,
 }
 
 impl<V, F: Scalar> Cobyla<V, F> {
@@ -222,27 +219,27 @@ impl<V, F: Scalar> Cobyla<V, F> {
     /// The report gives the unscaled maximum violation before PRIMA moderation.
     /// Equal costs retain the first qualifying trial.
     ///
-    /// Returns `None` until a trial satisfies the
+    /// Returns `None` when tracking is disabled or no trial satisfies the
     /// [configured tolerance](Self::with_feasible_trial_tolerance). Fresh runs
-    /// clear the record. In-memory checkpoints retain it. Serde checkpoints omit
-    /// the record and its tolerance, so deserialization starts with an empty
-    /// record and the default tolerance.
+    /// clear the record. In-memory checkpoints retain the record and tolerance.
+    /// Deserializing a Serde checkpoint disables tracking.
     ///
     /// Read this diagnostic alongside [`rho`](Self::rho) in
     /// [`Executor::stop_when_solver`](crate::Executor::stop_when_solver) or after
     /// [`Executor::run_with_solver`](crate::Executor::run_with_solver).
     pub fn best_feasible_trial(&self) -> Option<(&V, F, &ViolationReport<F>)> {
         self.feasible_trials
+            .as_ref()?
             .best
             .as_ref()
             .map(|trial| (&trial.param, trial.cost, &trial.violation))
     }
 
-    /// Set the maximum violation allowed by [`Self::best_feasible_trial`].
+    /// Enable [`Self::best_feasible_trial`] with a maximum constraint violation.
     ///
-    /// Defaults to the square root of machine epsilon. Zero requires exact
-    /// feasibility. Setting the tolerance clears the record. COBYLA's model,
-    /// filter selection, and convergence use their own criteria.
+    /// Tracking is disabled by default. Zero requires exact feasibility.
+    /// Setting the tolerance clears the record. COBYLA's model, filter
+    /// selection, and convergence use their own criteria.
     ///
     /// # Panics
     ///
@@ -252,10 +249,10 @@ impl<V, F: Scalar> Cobyla<V, F> {
             tolerance.is_finite() && tolerance >= F::zero(),
             "tolerance must be finite and nonnegative"
         );
-        self.feasible_trials = FeasibleTrialTracker {
+        self.feasible_trials = Some(FeasibleTrialTracker {
             tolerance,
             best: None,
-        };
+        });
         self
     }
 
@@ -297,7 +294,7 @@ impl<V, F: Scalar> Cobyla<V, F> {
             work: None,
             evaluation_param: None,
             layout: None,
-            feasible_trials: FeasibleTrialTracker::default(),
+            feasible_trials: None,
         }
     }
 
@@ -331,15 +328,6 @@ struct FeasibleTrial<V, F: Scalar> {
 struct FeasibleTrialTracker<V, F: Scalar> {
     tolerance: F,
     best: Option<FeasibleTrial<V, F>>,
-}
-
-impl<V, F: Scalar> Default for FeasibleTrialTracker<V, F> {
-    fn default() -> Self {
-        Self {
-            tolerance: default_constraint_tolerance(),
-            best: None,
-        }
-    }
 }
 
 impl<V, F> FeasibleTrialTracker<V, F>
@@ -391,28 +379,38 @@ where
     }
 }
 
-fn evaluate_trial<P, V, F>(
+fn with_trial_evaluator<P, V, F, R>(
     problem: &mut Problem<P>,
     param: &mut V,
-    x: &[F],
     layout: &SetLayout,
     count: usize,
-    feasible_trials: &mut FeasibleTrialTracker<V, F>,
-) -> Result<(F, Vec<F>), ConstraintSolveError<P::Error>>
+    tracker: Option<&mut FeasibleTrialTracker<V, F>>,
+    run: impl FnOnce(&mut EvalFn<'_, F, ConstraintSolveError<P::Error>>) -> R,
+) -> R
 where
     F: Scalar,
     P: CostFunction<Param = V, Output = F> + crate::Constraints,
     P::Set: CobylaSet<P, V, F>,
     V: Clone + std::ops::IndexMut<usize, Output = F>,
 {
-    fill_into(param, x);
-    let cost = problem.cost(param)?;
-    let constraints = P::Set::values(problem, param, layout)?;
-    if constraints.len() != count {
-        return Err(invalid(ConstraintError::LayoutChanged));
+    let mut evaluate = |param: &mut V, x: &[F]| {
+        fill_into(param, x);
+        let cost = problem.cost(param)?;
+        let constraints = P::Set::values(problem, param, layout)?;
+        if constraints.len() != count {
+            return Err(invalid(ConstraintError::LayoutChanged));
+        }
+        Ok((cost, constraints))
+    };
+    if let Some(tracker) = tracker {
+        run(&mut |x| {
+            let (cost, constraints) = evaluate(param, x)?;
+            tracker.consider(param, x, cost, &constraints);
+            Ok((cost, constraints))
+        })
+    } else {
+        run(&mut |x| evaluate(param, x))
     }
-    feasible_trials.consider(param, x, cost, &constraints);
-    Ok((cost, constraints))
 }
 
 fn publish<V, F>(
@@ -475,20 +473,16 @@ impl<V, F: Scalar> Cobyla<V, F> {
         assert!(n >= 1, "Cobyla requires a non-empty start point");
         let x0: Vec<F> = (0..n).map(|i| state.param()[i]).collect();
 
-        let (work, _, _) = {
-            let feasible_trials = &mut self.feasible_trials;
-            let mut eval = |x: &[F]| {
-                evaluate_trial(
-                    problem,
-                    &mut param,
-                    x,
-                    layout,
-                    m,
-                    feasible_trials,
-                )
-            };
-            CobylaWork::try_init(x0, m, self.rho_beg, self.rho_end, &mut eval)?
-        };
+        let (work, _, _) = with_trial_evaluator(
+            problem,
+            &mut param,
+            layout,
+            m,
+            self.feasible_trials.as_mut(),
+            |eval| {
+                CobylaWork::try_init(x0, m, self.rho_beg, self.rho_end, eval)
+            },
+        )?;
 
         publish(&work, &mut param, state);
         self.evaluation_param = Some(param);
@@ -520,13 +514,14 @@ impl<V, F: Scalar> Cobyla<V, F> {
             .as_mut()
             .expect("Cobyla::init seeds the evaluation buffer");
 
-        let transition = {
-            let feasible_trials = &mut self.feasible_trials;
-            let mut eval = |x: &[F]| {
-                evaluate_trial(problem, param, x, layout, m, feasible_trials)
-            };
-            work.step(&mut eval)?
-        };
+        let transition = with_trial_evaluator(
+            problem,
+            param,
+            layout,
+            m,
+            self.feasible_trials.as_mut(),
+            |eval| work.step(eval),
+        )?;
         publish(work, param, state);
 
         let reason = match transition {
@@ -576,7 +571,9 @@ where
         state: &mut SelectedState<V, F>,
     ) -> Result<crate::SolverInit<F>, Self::Error> {
         self.layout = None;
-        self.feasible_trials.best = None;
+        if let Some(tracker) = &mut self.feasible_trials {
+            tracker.best = None;
+        }
         let layout = P::Set::layout(
             problem.inner().constraints(),
             state.param().vec_len(),

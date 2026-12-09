@@ -19,8 +19,9 @@ numerical work against analytic cases and reference implementations.
   and where row identities must stay stable.
 - [x] **Track feasible trials for COBYLA integrations.**
   [`Cobyla::best_feasible_trial`](crates/basin/src/solver/cobyla.rs) reports the
-  lowest-cost evaluated trial within a configurable constraint tolerance.
-  Applications can read it alongside `rho()` at a radius stop.
+  lowest-cost evaluated trial within the constraint tolerance set by
+  `with_feasible_trial_tolerance`. Applications can enable tracking and read the
+  record alongside `rho()` at a radius stop.
 - [ ] **Support bounded callback domains for COBYLA integrations.**
   [EGObox](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L124-L193)
   clamps callbacks when the objective is defined only inside the box.
@@ -209,8 +210,8 @@ scalar types.
 ## Basin 5
 
 - [ ] **Persist COBYLA's feasible-trial tracker in serialized checkpoints.**
-  Add the configured tolerance and the optional best trial's point, raw cost,
-  and violation report to the checkpoint payload. Bump the format version and
-  document the upgrade path for Basin 4 files and application-managed Serde
+  Store whether tracking is enabled, the configured tolerance, and the optional
+  best trial's point, raw cost, and violation report. Bump the format version
+  and document the upgrade path for Basin 4 files and application-managed Serde
   payloads. Test that restoring a checkpoint preserves a custom tolerance and
   reports the same best feasible trial at a radius stop as in-memory continuation.

@@ -13,10 +13,6 @@
 
 use crate::core::math::Scalar;
 
-pub(super) fn default_constraint_tolerance<F: Scalar>() -> F {
-    F::epsilon().sqrt()
-}
-
 fn funcmax<F: Scalar>() -> F {
     // PRIMA FUNCMAX = 2^100 (a large sub-overflow sentinel); CONSTRMAX = FUNCMAX.
     F::from_f64(2f64.powi(100)).unwrap()
