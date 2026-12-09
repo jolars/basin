@@ -215,3 +215,8 @@ scalar types.
   and document the upgrade path for Basin 4 files and application-managed Serde
   payloads. Test that restoring a checkpoint preserves a custom tolerance and
   reports the same best feasible trial at a radius stop as in-memory continuation.
+- [ ] **Revisit the default CMA-ES output policy.** Consider publishing the best
+  sampled member as the current point by default, with an opt-in to evaluate and
+  publish the distribution mean as in Basin 4. Verify evaluation counts,
+  incumbent selection, stopping rules, and checkpoint continuation for plain,
+  bounded, and composed CMA-ES. Document how to retain the Basin 4 behavior.
