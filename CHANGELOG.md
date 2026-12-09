@@ -1,5 +1,46 @@
 # Changelog
 
+## [4.1.0](https://github.com/jolars/basin/compare/v4.0.0...v4.1.0) (2026-12-09)
+
+### Features
+
+- track the best feasible `Cobyla` trial ([`eb33cae`](https://github.com/jolars/basin/commit/eb33cae7e922b060579ef7dbed8807e1671643bf))
+
+### Bug Fixes
+
+- accept changing residual rows in reflective TRF ([`49c8a1e`](https://github.com/jolars/basin/commit/49c8a1efd4ab1f2cb70c87822cb07cbc2020ec2f))
+- stop unbounded L-BFGS when a step rounds away ([`09c448a`](https://github.com/jolars/basin/commit/09c448ab7fa908135aef53d0dc846543fb17bc74))
+
+### Performance Improvements
+
+- reduce solver reporting overhead ([`d0b8624`](https://github.com/jolars/basin/commit/d0b86242b87402ba6fc4bcad8c3794569e2d0df0))
+- make feasible trial tracking opt-in for `Cobyla` ([`3cf9077`](https://github.com/jolars/basin/commit/3cf9077d512ae6377d91629ed3653f9f42c2e21e))
+- streamline retained solves and L-BFGS-B stopping ([`c23c035`](https://github.com/jolars/basin/commit/c23c0352655e5c7c441781bb7ad5ad7f1235ea08)), refs [#140](https://github.com/jolars/basin/issues/140)
+- reduce short L-BFGS solve overhead ([`cef4b7e`](https://github.com/jolars/basin/commit/cef4b7e9fd8f132ab5fdf027ec168d9775ce6da1)), fixes [#140](https://github.com/jolars/basin/issues/140)
+- use BLAS for large nalgebra products and rank-one updates ([`157cfbf`](https://github.com/jolars/basin/commit/157cfbfb134a39d62e592706840de836a722e389))
+- use LAPACK for large ndarray Cholesky solves ([`44b7554`](https://github.com/jolars/basin/commit/44b755460e7ad4b84232d60acf47053d001dfb76))
+- dispatch dense Gram products to BLAS SYRK ([`3e98b71`](https://github.com/jolars/basin/commit/3e98b71792d9ef1c2c8dda6e68b20ac87c180f12))
+- vectorize dot products in TNC preconditioning ([`f6d80cf`](https://github.com/jolars/basin/commit/f6d80cf71a6103648bed7d909fd9ed85318b9a5e))
+- accelerate dense linear constraint products ([`8d0b568`](https://github.com/jolars/basin/commit/8d0b568ca2cb0c74f1c17303e2b78d0756011444))
+- use native nalgebra and faer dot kernels ([`0d60032`](https://github.com/jolars/basin/commit/0d60032ebe40316d6a8de285007982083892ac50))
+- reuse the initial line-search slope in L-BFGS ([`755eb86`](https://github.com/jolars/basin/commit/755eb8646076a7b24cb16cf0a900ee846284f429))
+- accelerate ndarray matrix-vector and rank-one kernels ([`4b73f1e`](https://github.com/jolars/basin/commit/4b73f1edb89eb176396db6cddf745d2c8624cc11))
+- use ndarray matrix multiplication for Gram matrices ([`66998c6`](https://github.com/jolars/basin/commit/66998c64a323ea2c51d90ae6c3928d92c2c8d12b))
+- use ndarray dot products in L-BFGS recursion ([`ef70e8a`](https://github.com/jolars/basin/commit/ef70e8ab99e3b18e40e2ee523d55898108dd03a9))
+- speed up nonlinear conjugate gradient ([`810f391`](https://github.com/jolars/basin/commit/810f391f56af5ac1dbd6b834cd17d8c0afb74660))
+- reuse Powell geometry and model update buffers ([`37c88c4`](https://github.com/jolars/basin/commit/37c88c4c943fe3811cd88c59f503b6eebe62a7eb))
+- reuse SLSQP least-squares scratch ([`300686f`](https://github.com/jolars/basin/commit/300686fc705969251be00927484f816d7c236b47))
+- extend fixed nalgebra eigensolves ([`525e0e0`](https://github.com/jolars/basin/commit/525e0e0f72345fd9d9965dad94f9371887b58bfa))
+- reuse scratch for fixed-size pivoted QR solves ([`55b47e4`](https://github.com/jolars/basin/commit/55b47e42c4ecb1ef4fe0f5faa5d07ab1db470da4))
+- use nalgebra eigensolver for fixed 8x8 matrices ([`8b42dda`](https://github.com/jolars/basin/commit/8b42dda4e71d75f27a97b35ea3da850da3de00fa))
+- try the interior step in two-column TRF models ([`4fedc5e`](https://github.com/jolars/basin/commit/4fedc5e846853ee408c8134eceed69bb6cd31606))
+- reuse the `Steihaug` residual for model reduction ([`fc79c60`](https://github.com/jolars/basin/commit/fc79c60ef9ac87b489cee1a7f2fb7582c3f07f6e))
+- reduce per-generation differential evolution work ([`10c6e7f`](https://github.com/jolars/basin/commit/10c6e7f0f66717857c66acf61e8ecb33bf895fbd))
+- speed up symmetric Jacobi eigendecomposition ([`81aeb48`](https://github.com/jolars/basin/commit/81aeb481bfabbd77fd0729e92ddd47f4cbe6da61))
+- exploit symmetry in `DenseMatrix::gram` ([`1c54d78`](https://github.com/jolars/basin/commit/1c54d7880711513ae4d8fb02d7eeae4c9923af8f))
+- reduce Gauss-Newton normal equation overhead ([`a6dd1b9`](https://github.com/jolars/basin/commit/a6dd1b9dc75bf07fb2b40ab401de166b6c14225b))
+- speed up small `TrustRegionReflective` solves ([`f6630cc`](https://github.com/jolars/basin/commit/f6630cc4722f241cffb0f98663cd143b2c2b6258))
+
 ## [4.0.0](https://github.com/jolars/basin/compare/v3.6.0...v4.0.0) (2026-12-04)
 
 ### Highlights
