@@ -205,3 +205,12 @@ scalar types.
   fused callbacks, and composed adapters without double counting. Preserve
   the existing meanings of `EvalCounts`, `total_work`, and evaluation
   budgets.
+
+## Basin 5
+
+- [ ] **Persist COBYLA's feasible-trial tracker in serialized checkpoints.**
+  Add the configured tolerance and the optional best trial's point, raw cost,
+  and violation report to the checkpoint payload. Bump the format version and
+  document the upgrade path for Basin 4 files and application-managed Serde
+  payloads. Test that restoring a checkpoint preserves a custom tolerance and
+  reports the same best feasible trial at a radius stop as in-memory continuation.
