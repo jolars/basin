@@ -6,8 +6,8 @@ use basin::{
     ConvergenceCriterion, ConvergenceTest, CostFunction, EvaluationKind,
     Executor, Problem, RunControl, SelectedState, Solver, SolverInit,
     SolverStep, State, StepOutcome, Termination, TerminationCode,
-    TerminationStage, WithConvergenceCheck, run_loop_with_control,
-    run_loop_with_solver_stop,
+    TerminationStage, ViolationMeasure, ViolationTransformation,
+    WithConvergenceCheck, run_loop_with_control, run_loop_with_solver_stop,
 };
 use std::cell::RefCell;
 use std::convert::Infallible;
@@ -90,6 +90,7 @@ fn selection_preserves_feasibility_and_stamps_only_changes() {
     .max_iter(100)
     .into_stepper()
     .unwrap();
+    assert!(stepper.solver().best_feasible_trial().is_none());
     let initial_cost = stepper.state().current_record().unwrap().cost.unwrap();
     let mut unchanged = 0;
     while stepper.finished().is_none() {
@@ -123,6 +124,97 @@ fn selection_preserves_feasibility_and_stamps_only_changes() {
         stepper.state().current_record().unwrap().cost.unwrap() > initial_cost
     );
     assert!(stepper.state().current().unwrap().2.value < 1e-8);
+    let (param, cost, violation) =
+        stepper.solver().best_feasible_trial().unwrap();
+    assert_eq!(cost, param.iter().map(|x| x * x).sum::<f64>());
+    assert_eq!(violation.value, (1.0 - param[0]).max(0.0));
+    assert!(violation.value <= f64::EPSILON.sqrt());
+}
+
+#[test]
+fn feasible_trial_can_differ_from_filter_selection_at_a_radius_stop() {
+    let radius = f64::EPSILON.sqrt() / 4.0;
+    let start = 1.0 - radius;
+    let solver = || {
+        Cobyla::new()
+            .with_initial_radius(radius)
+            .with_final_radius(radius / 10.0)
+            .with_absolute_radius_tolerance(radius)
+    };
+    let run = |solver| {
+        Executor::from_start(LowerBound, solver, vec![start])
+            .run_with_solver()
+            .unwrap()
+    };
+
+    let default = run(solver());
+    let strict = run(solver().with_feasible_trial_tolerance(0.0));
+    let Termination::Converged(evidence) = &strict.report.termination else {
+        panic!("expected a radius stop, got {:?}", strict.report);
+    };
+    assert_eq!(evidence.criteria()[0].test, ConvergenceTest::Radius);
+    assert_eq!(strict.iter(), 0);
+    assert_eq!(strict.state, default.state);
+    assert_eq!(strict.counts, default.counts);
+    assert_eq!(strict.report, default.report);
+    assert_eq!(strict.counts.cost_evals, 2);
+    assert_eq!(strict.counts.constraint_value_evals, 2);
+
+    let (selected, _, violation) = strict.state.best().unwrap();
+    assert_eq!(selected.as_slice(), &[start]);
+    assert_eq!(violation.value, radius);
+    let (default_trial, _, violation) =
+        default.solver.best_feasible_trial().unwrap();
+    assert_eq!(default_trial, selected);
+    assert_eq!(violation.value, radius);
+
+    let (feasible, cost, violation) =
+        strict.solver.best_feasible_trial().unwrap();
+    assert_eq!(feasible.as_slice(), &[1.0]);
+    assert_eq!(cost, 1.0);
+    assert_eq!(violation.value, 0.0);
+    assert_eq!(*violation.measure(), ViolationMeasure::LInf);
+    assert_eq!(
+        *violation.transformation(),
+        ViolationTransformation::Identity
+    );
+
+    #[cfg(feature = "serde")]
+    {
+        let strict_bytes = postcard::to_allocvec(&strict.solver).unwrap();
+        assert_eq!(
+            strict_bytes,
+            postcard::to_allocvec(&default.solver).unwrap()
+        );
+        let restored: Cobyla<Vec<f64>> =
+            postcard::from_bytes(&strict_bytes).unwrap();
+        assert!(restored.best_feasible_trial().is_none());
+        assert_eq!(
+            run(restored).solver.best_feasible_trial(),
+            default.solver.best_feasible_trial()
+        );
+    }
+
+    let resumed = Executor::resume_from_checkpoint(
+        LowerBound,
+        strict.into_checkpoint().unwrap(),
+    )
+    .run_with_solver()
+    .unwrap();
+    assert_eq!(resumed.counts, default.counts);
+    assert_eq!(
+        resumed.solver.best_feasible_trial().unwrap().0.as_slice(),
+        &[1.0]
+    );
+
+    let fresh = Executor::from_start(
+        LowerBound,
+        resumed.solver,
+        vec![1.0 - 2.0 * radius],
+    )
+    .run_with_solver()
+    .unwrap();
+    assert!(fresh.solver.best_feasible_trial().is_none());
 }
 
 #[test]
@@ -564,8 +656,10 @@ fn serialized_checkpoints_preserve_every_model_buffer() {
         .unwrap()
         .into_checkpoint()
         .unwrap();
+    assert!(checkpoint.solver().best_feasible_trial().is_some());
     let bytes = postcard::to_allocvec(&checkpoint).unwrap();
     let restored: Checkpoint = postcard::from_bytes(&bytes).unwrap();
+    assert!(restored.solver().best_feasible_trial().is_none());
     let resumed = Executor::resume_from_checkpoint(LowerBound, restored)
         .max_iter(30)
         .run_with_solver()
@@ -718,6 +812,7 @@ fn folded_callbacks_count_each_block_including_failure_attempts() {
                 assert_eq!(problem.counts().constraint_value_evals, 6);
             }
             Some(error) => {
+                assert!(solver.best_feasible_trial().is_none());
                 assert_eq!(
                     output.unwrap_err(),
                     basin::ConstraintSolveError::Evaluation(error)
@@ -738,9 +833,12 @@ fn folded_callbacks_count_each_block_including_failure_attempts() {
 
 #[test]
 fn published_records_keep_the_drivers_nonfinite_moderation() {
-    struct Nonfinite(f64);
+    struct CallbackValues {
+        cost: f64,
+        constraint: f64,
+    }
 
-    impl basin::Constraints for Nonfinite {
+    impl basin::Constraints for CallbackValues {
         type Set = basin::ConstraintSet<
             basin::NoBounds,
             basin::NoLinearConstraints,
@@ -755,15 +853,15 @@ fn published_records_keep_the_drivers_nonfinite_moderation() {
             basin::ConstraintSet::new().with_nonlinear_inequalities(1)
         }
     }
-    impl CostFunction for Nonfinite {
+    impl CostFunction for CallbackValues {
         type Param = Vec<f64>;
         type Output = f64;
         type Error = Infallible;
         fn cost(&self, _: &Vec<f64>) -> Result<f64, Infallible> {
-            Ok(self.0)
+            Ok(self.cost)
         }
     }
-    impl basin::NonlinearInequalityValues for Nonfinite {
+    impl basin::NonlinearInequalityValues for CallbackValues {
         type Param = Vec<f64>;
         type Values = Vec<f64>;
         type Error = Infallible;
@@ -772,29 +870,41 @@ fn published_records_keep_the_drivers_nonfinite_moderation() {
             _: &Self::Param,
         ) -> Result<Self::Values, basin::ConstraintSolveError<Self::Error>>
         {
-            { Ok(vec![self.0]) }
+            { Ok(vec![self.constraint]) }
                 .map_err(basin::ConstraintSolveError::Evaluation)
         }
     }
 
     let limit = 2_f64.powi(100);
-    for (input, cost, violation) in [
-        (f64::NAN, limit, limit),
-        (f64::INFINITY, limit, limit),
-        (f64::NEG_INFINITY, -limit, 0.0),
+    for ((raw_cost, raw_constraint), (cost, violation), feasible_cost) in [
+        ((f64::NAN, f64::NAN), (limit, limit), None),
+        ((f64::INFINITY, f64::INFINITY), (limit, limit), None),
+        ((f64::NEG_INFINITY, f64::NEG_INFINITY), (-limit, 0.0), None),
+        ((0.0, f64::NEG_INFINITY), (0.0, 0.0), None),
+        ((-2.0 * limit, 0.0), (-limit, 0.0), Some(-2.0 * limit)),
     ] {
-        let result =
-            Executor::from_start(Nonfinite(input), Cobyla::new(), vec![0.0; 2])
-                .require_evaluated_state()
-                .max_iter(0)
-                .run_with_solver()
-                .unwrap();
+        let result = Executor::from_start(
+            CallbackValues {
+                cost: raw_cost,
+                constraint: raw_constraint,
+            },
+            Cobyla::new(),
+            vec![0.0; 2],
+        )
+        .require_evaluated_state()
+        .max_iter(0)
+        .run_with_solver()
+        .unwrap();
         let (_, actual_cost, actual_violation) =
             result.state.current().unwrap();
         assert_eq!(actual_cost, cost);
         assert_eq!(actual_violation.value, violation);
         assert_eq!(result.state.current(), result.state.best());
         assert_eq!(result.state.best_counts(), Some(&result.counts));
+        assert_eq!(
+            result.solver.best_feasible_trial().map(|(_, cost, _)| cost),
+            feasible_cost
+        );
     }
 }
 

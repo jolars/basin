@@ -17,18 +17,18 @@ numerical work against analytic cases and reference implementations.
   accepts changing row counts with matching analytic Jacobians. The
   [residual contract](crates/basin/src/core/problem.rs) lists solver support
   and where row identities must stay stable.
-- [ ] **Support bounded callback domains and feasible-trial observation for
-  COBYLA integrations.**
+- [x] **Track feasible trials for COBYLA integrations.**
+  [`Cobyla::best_feasible_trial`](crates/basin/src/solver/cobyla.rs) reports the
+  lowest-cost evaluated trial within a configurable constraint tolerance.
+  Applications can read it alongside `rho()` at a radius stop.
+- [ ] **Support bounded callback domains for COBYLA integrations.**
   [EGObox](https://github.com/relf/EGObox/blob/ea7f1b2d738dc8e45e8e78b40273184cf3941301/crates/gp/src/basin_optimizer.rs#L124-L193)
-  clamps callbacks when the objective is defined only inside the box and
-  records feasible trials separately from Basin's filter-selected record.
+  clamps callbacks when the objective is defined only inside the box.
   [GlobalSearch](https://github.com/GermanHeim/globalsearch-rs/blob/af327caa807f334a9e0bead8b0c2d0dc8c429cde/src/local_solver/runner.rs#L125-L159)
-  also clamps callbacks. Evaluate an explicit domain adapter or a
-  feasible-trial observation API, preserving COBYLA's folded-constraint
-  behavior by default. Test a boxed problem that rejects out-of-domain
-  evaluations and a radius stop where the filter selection differs from the
-  best feasible trial. The scoped line-search cap and owned radius hook
-  already cover the separate workarounds listed under 4.0.
+  also clamps callbacks. Prototype an opt-in mode that generates in-box trials
+  from the declared bounds and keeps folded constraints as the default. Test
+  objective and nonlinear constraint callbacks that reject out-of-box inputs
+  when the run starts at a box corner with a radius wider than the box.
 - [ ] **Allow a validated pre-evaluated restart seed.**
   [lme-rs](https://github.com/x4g4p3x/lme-rs/blob/8b8502d2c9fc84b10562f2c679278dfe66419be5/src/optimizer/basin_backend.rs#L197-L261)
   uses a one-shot cached objective for an already evaluated Nelder–Mead

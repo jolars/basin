@@ -524,6 +524,7 @@ impl<CG, CX, CC, CT, V, F: Scalar>
     ConfiguredSolver<Cobyla<V, F>, CG, CX, CC, CT>
 {
     forward_setting!(Cobyla, with_absolute_radius_tolerance, value: impl Into<Option<F>>);
+    forward_setting!(Cobyla, with_feasible_trial_tolerance, tolerance: F);
     forward_setting!(Cobyla, with_initial_radius, rho_beg: F);
     forward_setting!(Cobyla, with_final_radius, rho_end: F);
 }

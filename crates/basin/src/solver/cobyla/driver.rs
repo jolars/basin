@@ -13,7 +13,9 @@
 
 use crate::core::math::Scalar;
 
-use super::filter::{moderatef, savefilt, selectx};
+use super::filter::{
+    default_constraint_tolerance, moderatef, savefilt, selectx,
+};
 use super::geometry::{
     GeometryWork, assess_geo, geostep, setdrop_geo, setdrop_tr,
 };
@@ -159,7 +161,7 @@ impl<F: Scalar> CobylaWork<F> {
             (F::from_f64(0.75).unwrap() * gamma2)
                 .min(F::from_f64(1.5).unwrap()),
         );
-        let ctol = F::epsilon().sqrt();
+        let ctol = default_constraint_tolerance();
         let cweight = F::from_f64(1.0e8).unwrap();
         let cpenmin = F::epsilon();
 
