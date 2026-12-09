@@ -220,3 +220,7 @@ scalar types.
   publish the distribution mean as in Basin 4. Verify evaluation counts,
   incumbent selection, stopping rules, and checkpoint continuation for plain,
   bounded, and composed CMA-ES. Document how to retain the Basin 4 behavior.
+- [ ] **Review the SLSQP diagnostic API.** If the getters need to change, consider
+  accepting a published point for stationarity or making diagnostic snapshots
+  opt-in. Document the replacement for Basin 4's always-available diagnostics
+  after a QP supplies multipliers.

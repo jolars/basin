@@ -839,16 +839,14 @@ pub(crate) fn publish<V: VectorLen + Clone + ClampInPlace, M, F: Scalar>(
         })
         .collect();
     state
-        .replace(candidates, work.objective_costs.clone())
-        .expect("CMA generation has matching shapes");
-    let mut mean = work.m.clone();
-    mean.clamp_in_place(lo, hi);
-    state
-        .publish_representative(
-            mean,
+        .replace_with_representative_from(
+            candidates,
+            work.objective_costs.clone(),
+            &work.m,
             work.m_cost.expect("CMA mean is evaluated"),
+            |mean| mean.clamp_in_place(lo, hi),
         )
-        .expect("CMA mean matches the population");
+        .expect("CMA generation and mean have matching shapes");
 }
 
 impl<V: VectorLen + Clone, M, F: Scalar> crate::core::inner::InitialState<V>

@@ -496,6 +496,8 @@ fn checkpoint_rebuilds_scratch_for_exact_continuation() {
         for _ in 0..split {
             stepper.step().unwrap();
         }
+        let stationarity = stepper.solver().stationarity();
+        let complementarity = stepper.solver().complementarity();
         let checkpoint = stepper.into_checkpoint().unwrap();
         let bytes = postcard::to_allocvec(&checkpoint).unwrap();
         let (checkpoint, remaining): (
@@ -503,6 +505,8 @@ fn checkpoint_rebuilds_scratch_for_exact_continuation() {
             &[u8],
         ) = postcard::take_from_bytes(&bytes).unwrap();
         assert!(remaining.is_empty());
+        assert_eq!(checkpoint.solver().stationarity(), stationarity);
+        assert_eq!(checkpoint.solver().complementarity(), complementarity);
         let resumed =
             Executor::resume_from_checkpoint(problem.clone(), checkpoint)
                 .max_iter(100)
@@ -517,6 +521,14 @@ fn checkpoint_rebuilds_scratch_for_exact_continuation() {
         assert_eq!(resumed.state.gradient(), expected.state.gradient());
         assert_eq!(resumed.counts, expected.counts);
         assert_eq!(resumed.state.iter(), expected.state.iter());
+        assert_eq!(
+            resumed.solver.stationarity(),
+            expected.solver.stationarity()
+        );
+        assert_eq!(
+            resumed.solver.complementarity(),
+            expected.solver.complementarity()
+        );
         assert_eq!(
             resumed.solver.equality_multipliers(),
             expected.solver.equality_multipliers()

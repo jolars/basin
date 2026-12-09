@@ -226,12 +226,12 @@ impl<F: Scalar, V> Slsqp<F, V> {
     }
     /// Infinity norm of the projected Lagrangian gradient, using QP multipliers.
     pub fn stationarity(&self) -> Option<F> {
-        self.work.as_ref()?.stationarity
+        self.work.as_ref()?.stationarity()
     }
     /// Maximum absolute inequality multiplier times its constraint residual.
     /// Bound multipliers are excluded; stationarity accounts for box bounds.
     pub fn complementarity(&self) -> Option<F> {
-        self.work.as_ref()?.complementarity
+        self.work.as_ref()?.complementarity()
     }
     /// Numerical failure detail when the solver reports `SolverFailed`.
     pub fn failure(&self) -> Option<SlsqpFailure> {
@@ -332,6 +332,7 @@ impl<'de, F: Scalar + serde::Deserialize<'de>> serde::Deserialize<'de>
 
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(remote = "Work"))]
 struct Work<F: Scalar> {
     free: Vec<usize>,
     lower: Vec<F>,
@@ -359,15 +360,46 @@ struct Work<F: Scalar> {
     converged: bool,
     convergence: Option<StopEvidence<F>>,
     failure: Option<SlsqpFailure>,
+    #[cfg_attr(feature = "serde", serde(getter = "Work::stationarity"))]
     stationarity: Option<F>,
+    #[cfg_attr(feature = "serde", serde(getter = "Work::complementarity"))]
     complementarity: Option<F>,
     // Scratch is overwritten before use, so checkpoints need only the model.
     #[cfg_attr(feature = "serde", serde(skip))]
     scratch: Scratch<F>,
 }
 
+// Store the resolved diagnostics in the existing checkpoint fields.
+#[cfg(feature = "serde")]
+impl<F: Scalar + serde::Serialize> serde::Serialize for Work<F> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        Work::serialize(self, serializer)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, F: Scalar + serde::Deserialize<'de>> serde::Deserialize<'de>
+    for Work<F>
+{
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        Work::deserialize(deserializer)
+    }
+}
+
+#[derive(Clone, Debug)]
+enum DiagnosticPoint<F> {
+    Unbounded,
+    Bounded(Vec<F>),
+}
+
 #[derive(Clone, Debug, Default)]
 struct Scratch<F> {
+    diagnostic_point: Option<DiagnosticPoint<F>>,
     y: Vec<F>,
     bs: Vec<F>,
     rank_one: Vec<F>,
@@ -836,29 +868,58 @@ impl<F: Scalar> Work<F> {
             F::infinity()
         }
     }
-    fn diagnostics<V: VectorIndex<F>>(&mut self, param: &V) {
-        if self.have_multipliers {
-            let mut stationarity = F::zero();
-            for (j, &i) in self.free.iter().enumerate() {
-                let lag = self.lagrangian_component(self.g[j], &self.a, j);
-                if !lag.is_finite() {
-                    stationarity = F::infinity();
-                    break;
-                }
-                let x = param.get_scalar(i);
-                // Clip the displacement directly so x - (x - g) cannot
-                // cancel a small gradient at a large-magnitude parameter.
-                let projected =
-                    lag.max(x - self.upper[i]).min(x - self.lower[i]);
-                stationarity = stationarity.max(projected.abs());
-            }
-            self.stationarity = Some(stationarity);
-            self.complementarity = Some(
-                (self.meq()..self.c.len())
-                    .map(|i| (self.c[i] * self.multipliers[i]).abs())
-                    .fold(F::zero(), F::max),
-            );
+    fn record_diagnostic_point<V: VectorIndex<F>>(&mut self, param: &V) {
+        if !self.have_multipliers {
+            return;
         }
+        let point = self.scratch.diagnostic_point.get_or_insert_with(|| {
+            if self.free.iter().any(|&i| {
+                self.lower[i].is_finite() || self.upper[i].is_finite()
+            }) {
+                DiagnosticPoint::Bounded(Vec::with_capacity(self.free.len()))
+            } else {
+                DiagnosticPoint::Unbounded
+            }
+        });
+        if let DiagnosticPoint::Bounded(coordinates) = point {
+            coordinates.clear();
+            coordinates.extend(self.free.iter().map(|&i| param.get_scalar(i)));
+        }
+    }
+
+    fn stationarity(&self) -> Option<F> {
+        let Some(point) = &self.scratch.diagnostic_point else {
+            return self.stationarity;
+        };
+        let mut stationarity = F::zero();
+        for (j, &i) in self.free.iter().enumerate() {
+            let lag = self.lagrangian_component(self.g[j], &self.a, j);
+            if !lag.is_finite() {
+                return Some(F::infinity());
+            }
+            let projected = match point {
+                DiagnosticPoint::Unbounded => lag,
+                DiagnosticPoint::Bounded(coordinates) => {
+                    // Clip the displacement directly to retain small gradients
+                    // at large-magnitude parameters.
+                    let x = coordinates[j];
+                    lag.max(x - self.upper[i]).min(x - self.lower[i])
+                }
+            };
+            stationarity = stationarity.max(projected.abs());
+        }
+        Some(stationarity)
+    }
+
+    fn complementarity(&self) -> Option<F> {
+        if self.scratch.diagnostic_point.is_none() {
+            return self.complementarity;
+        }
+        Some(
+            (self.meq()..self.c.len())
+                .map(|i| (self.c[i] * self.multipliers[i]).abs())
+                .fold(F::zero(), F::max),
+        )
     }
 }
 
@@ -965,7 +1026,7 @@ where
         } else {
             work.prepare(&param, self.accuracy, self.max_subproblem_iterations);
         }
-        work.diagnostics(&param);
+        work.record_diagnostic_point(&param);
         state
             .replace(
                 param,
@@ -987,7 +1048,7 @@ where
     ) -> Result<crate::SolverStep<F>, ConstraintSolveError<P::Error>> {
         let work = self.work.as_mut().expect("SLSQP must be initialized");
         if work.failure.is_some() {
-            work.diagnostics(state.param());
+            work.record_diagnostic_point(state.param());
             return Ok(crate::SolverStep::stopped(
                 Termination::numerical_failure(format!(
                     "SLSQP numerical failure: {:?}.",
@@ -1004,7 +1065,7 @@ where
         let merit = old_cost + work.weighted_violation();
         if !merit.is_finite() {
             work.failure = Some(SlsqpFailure::NonFiniteEvaluation);
-            work.diagnostics(state.param());
+            work.record_diagnostic_point(state.param());
             return Ok(crate::SolverStep::stopped(
                 Termination::numerical_failure(format!(
                     "SLSQP numerical failure: {:?}.",
@@ -1061,7 +1122,7 @@ where
         }
         let Some((param, cost, c)) = accepted else {
             work.failure = Some(SlsqpFailure::LineSearchFailed);
-            work.diagnostics(state.param());
+            work.record_diagnostic_point(state.param());
             return Ok(crate::SolverStep::stopped(
                 Termination::numerical_failure(format!(
                     "SLSQP numerical failure: {:?}.",
@@ -1084,7 +1145,7 @@ where
             || a.data.iter().any(|v| !v.is_finite())
         {
             work.failure = Some(SlsqpFailure::NonFiniteEvaluation);
-            work.diagnostics(state.param());
+            work.record_diagnostic_point(state.param());
             return Ok(crate::SolverStep::stopped(
                 Termination::numerical_failure(format!(
                     "SLSQP numerical failure: {:?}.",
@@ -1124,7 +1185,7 @@ where
         {
             work.prepare(&param, self.accuracy, self.max_subproblem_iterations);
         }
-        work.diagnostics(&param);
+        work.record_diagnostic_point(&param);
         let previous = state
             .replace_reusing(
                 param,

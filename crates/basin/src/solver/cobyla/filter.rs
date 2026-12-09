@@ -38,8 +38,8 @@ pub(crate) fn isbetter<F: Scalar>(f1: F, c1: F, f2: F, c2: F, ctol: F) -> bool {
 }
 
 /// Insert `(x, f, cstrv)` into the filter unless dominated; evict points
-/// it dominates, or the merit-worst point if the filter is full. PRIMA
-/// `savefilt`.
+/// it dominates, or the merit-worst point if the filter is full. Return
+/// whether the filter changed. PRIMA `savefilt`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn savefilt<F: Scalar>(
     x: &[F],
@@ -53,13 +53,13 @@ pub(crate) fn savefilt<F: Scalar>(
     xfilt: &mut Vec<F>,
     ffilt: &mut Vec<F>,
     cfilt: &mut Vec<F>,
-) {
+) -> bool {
     let zero = F::zero();
     let realmax = F::max_value();
     // Return immediately if any filter column is better than X.
     for k in 0..*nfilt {
         if isbetter(ffilt[k], cfilt[k], f, cstrv, ctol) {
-            return;
+            return false;
         }
     }
     let count_keep = (0..*nfilt)
@@ -130,6 +130,7 @@ pub(crate) fn savefilt<F: Scalar>(
     ffilt.push(f);
     cfilt.push(cstrv);
     *nfilt = new_n + 1;
+    true
 }
 
 /// Select the index of the point to return from the filter, by the merit

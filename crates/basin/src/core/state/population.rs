@@ -197,16 +197,24 @@ impl<V: VectorLen, F: Scalar> PopulationProgress<V, F> {
         candidates: Vec<V>,
         costs: Vec<F>,
     ) -> Result<(), PopulationShapeError> {
-        Self::validate(&candidates)?;
+        Self::validate_evaluated(&candidates, &costs)?;
+        self.candidates = candidates;
+        self.costs = costs;
+        self.select_best_member();
+        Ok(())
+    }
+
+    fn validate_evaluated(
+        candidates: &[V],
+        costs: &[F],
+    ) -> Result<(), PopulationShapeError> {
+        Self::validate(candidates)?;
         if candidates.len() != costs.len() {
             return Err(PopulationShapeError::CostCountMismatch {
                 members: candidates.len(),
                 costs: costs.len(),
             });
         }
-        self.candidates = candidates;
-        self.costs = costs;
-        self.select_best_member();
         Ok(())
     }
 
@@ -230,6 +238,13 @@ impl<V: VectorLen, F: Scalar> PopulationProgress<V, F> {
         let (members, _) = self
             .evaluated_members()
             .ok_or(PopulationShapeError::UnevaluatedPopulation)?;
+        Self::validate_representative_dimension(members, point)
+    }
+
+    fn validate_representative_dimension(
+        members: &[V],
+        point: &V,
+    ) -> Result<(), PopulationShapeError> {
         let expected = members[0].vec_len();
         if point.vec_len() != expected {
             return Err(PopulationShapeError::DimensionMismatch {
@@ -250,16 +265,50 @@ impl<V: VectorLen, F: Scalar> PopulationProgress<V, F> {
         V: Clone,
     {
         self.validate_representative(point)?;
-        // Reuse the observable record when the solver retains the underlying model point.
+        self.store_representative_from(point, cost, |_| ());
+        Ok(())
+    }
+
+    /// Publish members and their representative together. `prepare` can repair
+    /// the representative in place before it becomes observable.
+    pub(crate) fn replace_with_representative_from(
+        &mut self,
+        candidates: Vec<V>,
+        costs: Vec<F>,
+        point: &V,
+        cost: F,
+        prepare: impl FnOnce(&mut V),
+    ) -> Result<(), PopulationShapeError>
+    where
+        V: Clone,
+    {
+        Self::validate_evaluated(&candidates, &costs)?;
+        Self::validate_representative_dimension(&candidates, point)?;
+        self.candidates = candidates;
+        self.costs = costs;
+        self.store_representative_from(point, cost, prepare);
+        Ok(())
+    }
+
+    fn store_representative_from(
+        &mut self,
+        point: &V,
+        cost: F,
+        prepare: impl FnOnce(&mut V),
+    ) where
+        V: Clone,
+    {
         if let Some(Current::Representative(current, current_cost)) =
             &mut self.current
         {
             current.clone_from(point);
+            prepare(current);
             *current_cost = cost;
         } else {
-            self.current = Some(Current::Representative(point.clone(), cost));
+            let mut current = point.clone();
+            prepare(&mut current);
+            self.current = Some(Current::Representative(current, cost));
         }
-        Ok(())
     }
 }
 

@@ -874,17 +874,14 @@ pub(crate) fn publish<V: VectorLen + Clone, M, F: Scalar>(
     state: &mut PopulationProgress<V, F>,
 ) {
     state
-        .replace(
+        .replace_with_representative_from(
             std::mem::take(&mut work.candidates),
             std::mem::take(&mut work.costs),
-        )
-        .expect("CMA generation has matching shapes");
-    state
-        .publish_representative_from(
             &work.m,
             work.m_cost.expect("CMA mean is evaluated"),
+            |_| (),
         )
-        .expect("CMA mean matches the population");
+        .expect("CMA generation and mean have matching shapes");
 }
 
 impl<V: VectorLen + Clone, M, F: Scalar, Evaluation>

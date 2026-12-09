@@ -12,6 +12,7 @@
 //! termination.
 
 use crate::core::math::Scalar;
+use std::sync::OnceLock;
 
 use super::filter::{moderatef, savefilt, selectx};
 use super::geometry::{
@@ -120,6 +121,8 @@ pub(crate) struct CobylaWork<F = f64> {
     xfilt: Vec<F>,
     ffilt: Vec<F>,
     cfilt: Vec<F>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    selected_index: OnceLock<usize>,
     trial_x: Vec<F>,
     trial_d: Vec<F>,
     geometry_d: Vec<F>,
@@ -202,6 +205,7 @@ impl<F: Scalar> CobylaWork<F> {
             xfilt: Vec::new(),
             ffilt: Vec::new(),
             cfilt: Vec::new(),
+            selected_index: OnceLock::new(),
             trial_x: vec![zero; n],
             trial_d: vec![zero; n],
             geometry_d: vec![zero; n],
@@ -256,7 +260,7 @@ impl<F: Scalar> CobylaWork<F> {
     }
 
     fn save_to_filter(&mut self, x: &[F], f: F, cstrv: F) {
-        savefilt(
+        if savefilt(
             x,
             f,
             cstrv,
@@ -268,11 +272,13 @@ impl<F: Scalar> CobylaWork<F> {
             &mut self.xfilt,
             &mut self.ffilt,
             &mut self.cfilt,
-        );
+        ) {
+            self.selected_index.take();
+        }
     }
 
     fn save_trial_to_filter(&mut self, f: F, cstrv: F) {
-        savefilt(
+        if savefilt(
             &self.trial_x,
             f,
             cstrv,
@@ -284,7 +290,16 @@ impl<F: Scalar> CobylaWork<F> {
             &mut self.xfilt,
             &mut self.ffilt,
             &mut self.cfilt,
-        );
+        ) {
+            self.selected_index.take();
+        }
+    }
+
+    fn set_penalty(&mut self, penalty: F) {
+        if self.cpen.max(self.cweight) != penalty.max(self.cweight) {
+            self.selected_index.take();
+        }
+        self.cpen = penalty;
     }
 
     /// The filter-selected incumbent `(x, f)` COBYLA would return now.
@@ -300,12 +315,14 @@ impl<F: Scalar> CobylaWork<F> {
     }
 
     pub(crate) fn best_record_ref(&self) -> (&[F], F, F) {
-        let kopt = selectx(
-            &self.ffilt[..self.nfilt],
-            &self.cfilt[..self.nfilt],
-            self.cpen.max(self.cweight),
-            self.ctol,
-        );
+        let kopt = *self.selected_index.get_or_init(|| {
+            selectx(
+                &self.ffilt[..self.nfilt],
+                &self.cfilt[..self.nfilt],
+                self.cpen.max(self.cweight),
+                self.ctol,
+            )
+        });
         let x = &self.xfilt[kopt * self.n..(kopt + 1) * self.n];
         (x, self.ffilt[kopt], self.cfilt[kopt])
     }
@@ -339,7 +356,8 @@ impl<F: Scalar> CobylaWork<F> {
         let one = F::one();
 
         // (1) Increase CPEN if needed so PREREM > 0, then re-pole.
-        self.cpen = self.get_cpen();
+        let penalty = self.get_cpen();
+        self.set_penalty(penalty);
         if !updatepole(
             self.cpen,
             &mut self.conmat,
@@ -543,12 +561,13 @@ impl<F: Scalar> CobylaWork<F> {
             self.delta = (F::from_f64(0.5).unwrap() * self.rho)
                 .max(redrho(self.rho, self.rho_end));
             self.rho = redrho(self.rho, self.rho_end);
-            self.cpen = F::epsilon().max(self.cpen.min(fcratio(
+            let penalty = F::epsilon().max(self.cpen.min(fcratio(
                 &self.conmat,
                 &self.fval,
                 n,
                 m,
             )));
+            self.set_penalty(penalty);
             if !updatepole(
                 self.cpen,
                 &mut self.conmat,
@@ -706,5 +725,32 @@ fn redrho<F: Scalar>(rho_in: F, rhoend: F) -> F {
         rhoend
     } else {
         ratio.sqrt() * rhoend
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::convert::Infallible;
+
+    #[test]
+    fn filter_selection_tracks_penalty_changes_and_insertions() {
+        let mut evaluate = |x: &[f64]| -> Result<_, Infallible> {
+            if x[0] == 0.0 {
+                Ok((6.0e6, vec![0.1]))
+            } else {
+                Ok((0.0, vec![0.15]))
+            }
+        };
+        let (mut work, _, _) =
+            CobylaWork::try_init(vec![0.0], 1, 1.0, 1e-6, &mut evaluate)
+                .unwrap();
+        assert_eq!(work.best_ref().0, &[1.0]);
+
+        work.set_penalty(2.0e8);
+        assert_eq!(work.best_ref().0, &[0.0]);
+
+        work.save_to_filter(&[2.0], -1.0, 0.0);
+        assert_eq!(work.best_ref().0, &[2.0]);
     }
 }
