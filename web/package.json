@@ -6,7 +6,7 @@
     "imports": {
         "#lib/*": "./src/lib/*"
     },
-    "packageManager": "pnpm@12.26.0",
+    "packageManager": "pnpm@12.28.0",
     "scripts": {
         "build:wasm": "wasm-pack build ../crates/basin-wasm --target web --out-name basin_wasm --out-dir ../../web/src/lib/basin-wasm",
         "dev": "pnpm run build:wasm && vitepress dev",
