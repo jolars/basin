@@ -30,13 +30,14 @@ numerical work against analytic cases and reference implementations.
   from the declared bounds and keeps folded constraints as the default. Test
   objective and nonlinear constraint callbacks that reject out-of-box inputs
   when the run starts at a box corner with a radius wider than the box.
-- [ ] **Allow a validated pre-evaluated restart seed.**
+- [x] **Allow a validated pre-evaluated restart seed.**
+  [`EvaluatedCost`](crates/basin/src/core/solver/initial_evaluation.rs) lets
+  Nelder–Mead and Solis–Wets reuse a matching cost on one fresh initialization.
+  Projected Nelder–Mead matches the point after projection. Reuse saves one
+  callback in the new run.
   [lme-rs](https://github.com/x4g4p3x/lme-rs/blob/8b8502d2c9fc84b10562f2c679278dfe66419be5/src/optimizer/basin_backend.rs#L197-L261)
-  uses a one-shot cached objective for an already evaluated Nelder–Mead
-  restart vertex. Prototype an opt-in seed that carries the point and its
-  evaluation. Define how seed provenance affects validation, raw counts, and
-  fresh-run behavior. Verify that restarting can reuse the evaluation while
-  retaining the application's sample-standard-deviation rule.
+  can supply its recovery probe without changing its strict
+  sample-standard-deviation rule.
 - [ ] **Support structured solves in reflective least squares.** Use Vic3
   Analyzer's block-arrowhead pricing problem to check that a structured
   solve can retain reflection. Verify the near-box case and joint toy

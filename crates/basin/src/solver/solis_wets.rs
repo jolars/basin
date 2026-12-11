@@ -1,10 +1,14 @@
 use crate::core::inner::{InitialState, WarmStart};
 use crate::core::math::{
-    SampleStandardNormal, Scalar, ScaleInPlace, ScaledAdd, VectorLen,
+    SampleStandardNormal, Scalar, ScaleInPlace, ScaledAdd, VectorIndex,
+    VectorLen,
 };
 use crate::core::problem::{CostFunction, Problem};
 use crate::core::rng::{ChaCha8Rng, SeedableRng};
-use crate::core::solver::Solver;
+use crate::core::solver::{
+    EvaluatedCost, InitializeWithEvaluation, Solver, SolverInit,
+    WithInitialEvaluation,
+};
 use crate::core::state::{PointState, State};
 use crate::core::termination::Termination;
 use crate::solver::cma_inject::MemeticInner;
@@ -57,7 +61,9 @@ use crate::solver::cma_inject::MemeticInner;
 /// RNG advances by exactly `n` standard-normal component draws per
 /// iteration regardless of which branch is taken. Fresh initialization
 /// restores the configured seed, initial step size, zero bias, and streak
-/// counters, and reevaluates the supplied point. Progress uses [`PointState`].
+/// counters, and evaluates the supplied point. Use
+/// [`with_initial_evaluation`](Self::with_initial_evaluation) to reuse a
+/// prior evaluation at that point. Progress uses [`PointState`].
 /// Exact solver-aware checkpoints preserve the RNG and adaptive model and
 /// skip initialization. State-only snapshots start a fresh run.
 ///
@@ -358,6 +364,33 @@ impl<V, F: Scalar> SolisWets<V, F> {
         self.contract_factor = contract_factor;
         self
     }
+
+    /// Attempt to reuse the supplied cost at the starting point.
+    ///
+    /// Reuse requires coordinate access on the parameter type.
+    /// See [`EvaluatedCost`] for the matching and provenance requirements.
+    pub fn with_initial_evaluation(
+        self,
+        evaluation: EvaluatedCost<V, F>,
+    ) -> WithInitialEvaluation<Self, EvaluatedCost<V, F>> {
+        WithInitialEvaluation::new(self, evaluation)
+    }
+
+    fn initialize<P: CostFunction<Param = V, Output = F>>(
+        &mut self,
+        problem: &mut Problem<P>,
+        state: &mut PointState<V, F>,
+        evaluate: impl FnOnce(&mut Problem<P>, &V) -> Result<F, P::Error>,
+    ) -> Result<SolverInit<F>, P::Error>
+    where
+        V: Clone + VectorLen + ScaleInPlace<F>,
+    {
+        state.reset();
+        self.reset_model(state.param(), self.rho_init, self.seed);
+        let cost = evaluate(problem, state.param())?;
+        state.replace(state.param().clone(), cost);
+        Ok(SolverInit::Ready)
+    }
 }
 
 impl<P, V, F> Solver<P, PointState<V, F>> for SolisWets<V, F>
@@ -377,11 +410,7 @@ where
         problem: &mut Problem<P>,
         state: &mut PointState<V, F>,
     ) -> Result<crate::SolverInit<F>, Self::Error> {
-        state.reset();
-        self.reset_model(state.param(), self.rho_init, self.seed);
-        let cost = problem.cost(state.param())?;
-        state.replace(state.param().clone(), cost);
-        Ok(crate::SolverInit::Ready)
+        self.initialize(problem, state, Problem::cost)
     }
 
     fn next_iter(
@@ -498,6 +527,32 @@ impl<V: Clone, F: Scalar> InitialState<V> for SolisWets<V, F> {
 
     fn seed(&self, x: &V) -> Self::State {
         PointState::new(x.clone())
+    }
+}
+
+impl<P, V, F> InitializeWithEvaluation<P, PointState<V, F>, EvaluatedCost<V, F>>
+    for SolisWets<V, F>
+where
+    F: Scalar,
+    P: CostFunction<Param = V, Output = F>,
+    V: Clone
+        + VectorLen
+        + VectorIndex<F>
+        + SampleStandardNormal
+        + ScaledAdd<F>
+        + ScaleInPlace<F>,
+{
+    fn init_with_evaluation(
+        &mut self,
+        problem: &mut Problem<P>,
+        state: &mut PointState<V, F>,
+        evaluation: EvaluatedCost<V, F>,
+    ) -> Result<SolverInit<F>, Self::Error> {
+        self.initialize(problem, state, |problem, point| {
+            evaluation
+                .cost_at(point)
+                .map_or_else(|| problem.cost(point), Ok)
+        })
     }
 }
 

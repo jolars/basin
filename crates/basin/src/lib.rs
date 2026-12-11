@@ -401,7 +401,10 @@ pub use crate::core::problem::{
 pub use crate::core::run_control::{
     HookMode, LocalHooks, RunControl, ScopedHooks, SendHooks,
 };
-pub use crate::core::solver::{Solver, SolverInit, SolverStep};
+pub use crate::core::solver::{
+    EvaluatedCost, InitializeWithEvaluation, Solver, SolverInit, SolverStep,
+    WithInitialEvaluation,
+};
 pub use crate::core::state::{
     AcceptanceState, ConstraintViolationState, CountsMirror, CurrentRef,
     EvaluatedGradientState, EvaluatedState, FirstOrderState,

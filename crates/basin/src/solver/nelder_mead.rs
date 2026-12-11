@@ -10,7 +10,10 @@ use crate::core::math::{
     ClampInPlace, Scalar, ScaleInPlace, ScaledAdd, VectorIndex, VectorLen,
 };
 use crate::core::problem::{CostFunction, Problem};
-use crate::core::solver::Solver;
+use crate::core::solver::{
+    EvaluatedCost, InitializeWithEvaluation, Solver, SolverInit,
+    WithInitialEvaluation,
+};
 use crate::core::state::SimplexProgress;
 
 /// Nelder-Mead simplex method (derivative-free).
@@ -89,7 +92,10 @@ use crate::core::state::SimplexProgress;
 ///
 /// Fresh initialization clears counters and incumbent metadata, rebuilds
 /// scratch for the current dimension, resolves adaptive coefficients, and
-/// reevaluates every supplied vertex. Use `Executor::from_start` to build the
+/// evaluates the supplied vertices. A caller can supply a prior evaluation
+/// of the first vertex with
+/// [`with_initial_evaluation`](Self::with_initial_evaluation).
+/// Use `Executor::from_start` to build the
 /// default simplex around a point, or pass explicit `SimplexProgress` vertices
 /// to `Executor::new`. Exact continuation uses a solver-aware checkpoint and
 /// skips initialization. With `serde`, the solver and progress can be stored
@@ -298,6 +304,19 @@ impl<V, F: Scalar> NelderMead<V, F, Unbounded> {
 }
 
 impl<V, Mode, F: Scalar> NelderMead<V, F, Mode> {
+    /// Attempt to reuse the supplied cost at the first initial vertex.
+    ///
+    /// Configure the solver and choose its projection mode before calling
+    /// this method. The first vertex is matched after any projection, before
+    /// sorting. Other vertices always use fresh evaluations. See
+    /// [`EvaluatedCost`] for the matching and provenance requirements.
+    pub fn with_initial_evaluation(
+        self,
+        evaluation: EvaluatedCost<V, F>,
+    ) -> WithInitialEvaluation<Self, EvaluatedCost<V, F>> {
+        WithInitialEvaluation::new(self, evaluation)
+    }
+
     /// Set the absolute floor on maximum infinity-norm distance from the best vertex.
     ///
     /// Defaults to `1e-8`. Combines with the relative size tolerance using OR;
@@ -478,10 +497,22 @@ where
     }
 }
 
-/// Evaluate every vertex's cost and sort the simplex ascending. Shared
-/// between the `Unbounded` and `Projected` `Solver::init` paths after
-/// any projection of the initial vertices.
-fn init_costs_and_sort<P, V, F>(
+fn evaluate_initial_vertices<P, V, F>(
+    problem: &mut Problem<P>,
+    vertices: &[V],
+    costs: &mut Vec<F>,
+) -> Result<(), P::Error>
+where
+    F: Scalar,
+    P: CostFunction<Param = V, Output = F>,
+{
+    for v in vertices {
+        costs.push(problem.cost(v)?);
+    }
+    Ok(())
+}
+
+fn evaluate_initial_simplex<P, V, F>(
     problem: &mut Problem<P>,
     state: &mut SimplexProgress<V, F>,
 ) -> Result<(), P::Error>
@@ -489,11 +520,89 @@ where
     F: Scalar,
     P: CostFunction<Param = V, Output = F>,
 {
-    for v in &state.vertices {
-        state.costs.push(problem.cost(v)?);
+    evaluate_initial_vertices(problem, &state.vertices, &mut state.costs)
+}
+
+fn evaluate_seeded_vertices<P, V, F>(
+    problem: &mut Problem<P>,
+    state: &mut SimplexProgress<V, F>,
+    evaluation: EvaluatedCost<V, F>,
+) -> Result<(), P::Error>
+where
+    F: Scalar,
+    P: CostFunction<Param = V, Output = F>,
+    V: VectorLen + VectorIndex<F>,
+{
+    let vertices = if let Some(cost) = evaluation.cost_at(&state.vertices[0]) {
+        state.costs.push(cost);
+        &state.vertices[1..]
+    } else {
+        &state.vertices
+    };
+    evaluate_initial_vertices(problem, vertices, &mut state.costs)
+}
+
+impl<V: Clone, F: Scalar, Mode> NelderMead<V, F, Mode> {
+    fn initialize<P: CostFunction<Param = V, Output = F>>(
+        &mut self,
+        problem: &mut Problem<P>,
+        state: &mut SimplexProgress<V, F>,
+        project: impl FnOnce(&P, &mut [V]),
+        evaluate: impl FnOnce(
+            &mut Problem<P>,
+            &mut SimplexProgress<V, F>,
+        ) -> Result<(), P::Error>,
+    ) -> Result<SolverInit<F>, P::Error> {
+        state.reset();
+        self.convergence.reset();
+        self.trace.trials.clear();
+        self.trace.sequence = 0;
+        let n = state.vertices.len() - 1;
+        self.params = Some(Self::resolve(self.config, n));
+        project(problem.inner(), &mut state.vertices);
+        self.scratch = vec![state.vertices[0].clone(); 3];
+        evaluate(problem, state)?;
+        state.sort();
+        self.convergence.capture_initial_cost_spread(state.costs());
+        Ok(SolverInit::Ready)
     }
-    state.sort();
-    Ok(())
+}
+
+impl<V, F> NelderMead<V, F, Projected>
+where
+    F: Scalar,
+    V: Clone + VectorLen + VectorIndex<F> + ClampInPlace,
+{
+    fn initialize_projected<P>(
+        &mut self,
+        problem: &mut Problem<P>,
+        state: &mut SimplexProgress<V, F>,
+        evaluate: impl FnOnce(
+            &mut Problem<P>,
+            &mut SimplexProgress<V, F>,
+        ) -> Result<(), P::Error>,
+    ) -> Result<SolverInit<F>, crate::ConstraintSolveError<P::Error>>
+    where
+        P: CostFunction<Param = V, Output = F> + BoxProblem<Param = V>,
+    {
+        crate::core::constraint::evaluation::validate_coordinate_box_problem(
+            problem.inner(),
+            state.vertices[0].vec_len(),
+            false,
+        )
+        .map_err(crate::core::constraint::evaluation::invalid)?;
+        self.initialize(
+            problem,
+            state,
+            |problem, vertices| {
+                for v in vertices {
+                    v.clamp_in_place(problem.lower(), problem.upper());
+                }
+            },
+            evaluate,
+        )
+        .map_err(Into::into)
+    }
 }
 
 /// One Nelder-Mead iteration, parameterised by a projection closure.
@@ -651,16 +760,7 @@ where
         problem: &mut Problem<P>,
         state: &mut SimplexProgress<V, F>,
     ) -> Result<crate::SolverInit<F>, Self::Error> {
-        state.reset();
-        self.convergence.reset();
-        self.trace.trials.clear();
-        self.trace.sequence = 0;
-        let n = state.vertices.len() - 1;
-        self.params = Some(Self::resolve(self.config, n));
-        self.scratch = vec![state.vertices[0].clone(); 3];
-        init_costs_and_sort(problem, state)?;
-        self.convergence.capture_initial_cost_spread(state.costs());
-        Ok(crate::SolverInit::Ready)
+        self.initialize(problem, state, |_, _| {}, evaluate_initial_simplex)
     }
 
     fn reset_convergence(&mut self) {
@@ -712,29 +812,7 @@ where
         problem: &mut Problem<P>,
         state: &mut SimplexProgress<V, F>,
     ) -> Result<crate::SolverInit<F>, Self::Error> {
-        crate::core::constraint::evaluation::validate_coordinate_box_problem(
-            problem.inner(),
-            state.vertices[0].vec_len(),
-            false,
-        )
-        .map_err(crate::core::constraint::evaluation::invalid)?;
-        state.reset();
-        self.convergence.reset();
-        self.trace.trials.clear();
-        self.trace.sequence = 0;
-        let n = state.vertices.len() - 1;
-        self.params = Some(Self::resolve(self.config, n));
-        // Project every initial vertex once so iter-0 termination
-        // checks see a feasible simplex (mirrors
-        // ProjectedGradientDescent::init's project-an-infeasible-start
-        // pattern).
-        for v in state.vertices.iter_mut() {
-            v.clamp_in_place(problem.inner().lower(), problem.inner().upper());
-        }
-        self.scratch = vec![state.vertices[0].clone(); 3];
-        init_costs_and_sort(problem, state)?;
-        self.convergence.capture_initial_cost_spread(state.costs());
-        Ok(crate::SolverInit::Ready)
+        self.initialize_projected(problem, state, evaluate_initial_simplex)
     }
 
     fn reset_convergence(&mut self) {
@@ -770,5 +848,55 @@ where
             },
         )
         .map_err(Into::into)
+    }
+}
+
+impl<P, V, F>
+    InitializeWithEvaluation<P, SimplexProgress<V, F>, EvaluatedCost<V, F>>
+    for NelderMead<V, F, Unbounded>
+where
+    F: Scalar,
+    P: CostFunction<Param = V, Output = F>,
+    V: Clone + VectorLen + VectorIndex<F> + ScaleInPlace<F> + ScaledAdd<F>,
+{
+    fn init_with_evaluation(
+        &mut self,
+        problem: &mut Problem<P>,
+        state: &mut SimplexProgress<V, F>,
+        evaluation: EvaluatedCost<V, F>,
+    ) -> Result<SolverInit<F>, Self::Error> {
+        self.initialize(
+            problem,
+            state,
+            |_, _| {},
+            |problem, state| {
+                evaluate_seeded_vertices(problem, state, evaluation)
+            },
+        )
+    }
+}
+
+impl<P, V, F>
+    InitializeWithEvaluation<P, SimplexProgress<V, F>, EvaluatedCost<V, F>>
+    for NelderMead<V, F, Projected>
+where
+    F: Scalar,
+    P: CostFunction<Param = V, Output = F> + BoxProblem<Param = V>,
+    V: Clone
+        + VectorLen
+        + VectorIndex<F>
+        + ScaleInPlace<F>
+        + ScaledAdd<F>
+        + ClampInPlace,
+{
+    fn init_with_evaluation(
+        &mut self,
+        problem: &mut Problem<P>,
+        state: &mut SimplexProgress<V, F>,
+        evaluation: EvaluatedCost<V, F>,
+    ) -> Result<SolverInit<F>, Self::Error> {
+        self.initialize_projected(problem, state, |problem, state| {
+            evaluate_seeded_vertices(problem, state, evaluation)
+        })
     }
 }

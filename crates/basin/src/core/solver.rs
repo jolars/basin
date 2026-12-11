@@ -8,6 +8,11 @@ use crate::core::problem::Problem;
 use crate::core::state::State;
 use crate::core::termination::Termination;
 
+mod initial_evaluation;
+pub use initial_evaluation::{
+    EvaluatedCost, InitializeWithEvaluation, WithInitialEvaluation,
+};
+
 /// Outcome of an in-place solver initialization.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -157,9 +162,10 @@ pub trait Solver<P, S: State> {
     /// - **Implementor must:** treat each initialization as a fresh run. Reset
     ///   evolving model, component, RNG, and convergence history while retaining
     ///   configured settings. Reset shared progress, including when handed a
-    ///   state from an earlier run. Reevaluate the seed for a step-ready
-    ///   outcome. Exact checkpoints skip initialization and preserve solver,
-    ///   state, and counts together.
+    ///   state from an earlier run. Evaluate the seed for a step-ready
+    ///   outcome. A solver with explicit [initial evaluation reuse](InitializeWithEvaluation)
+    ///   can use a matching supplied evaluation. Exact checkpoints skip
+    ///   initialization and preserve solver, state, and counts together.
     /// - **Implementor may:** return `Err` to hard-abort initialization.
     ///   [`Executor::run`](crate::core::executor::Executor::run) propagates the
     ///   error and discards the state without publishing progress.

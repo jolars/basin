@@ -26,8 +26,9 @@
 //! # Lifecycle
 //!
 //! Construction supplies an unevaluated seed. In [`Solver::init`](crate::Solver::init),
-//! call the state's `reset` method, reset solver-owned machinery, evaluate
-//! the seed through [`Problem`](crate::Problem), and `replace` the record.
+//! call the state's `reset` method, reset solver-owned machinery, and
+//! `replace` the record with a fresh evaluation through [`Problem`](crate::Problem)
+//! or a matching [explicit initial evaluation](crate::InitializeWithEvaluation).
 //! Each successful iteration must likewise leave a complete record. `reset`
 //! retains the current parameter as a warm-start seed while clearing derived
 //! values and per-run bookkeeping. [`State::reset_selection`] clears only the
