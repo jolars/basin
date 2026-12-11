@@ -225,3 +225,8 @@ scalar types.
   accepting a published point for stationarity or making diagnostic snapshots
   opt-in. Document the replacement for Basin 4's always-available diagnostics
   after a QP supplies multipliers.
+- [ ] **Revisit the Levenberg–Marquardt QR API.** Consider replacing the dedicated
+  `LevenbergMarquardtQr` type with a linear solver strategy on
+  `LevenbergMarquardt`. Keep `with_pivoted_qr()` as the entry point and preserve
+  compile-time backend checks. Document how callers that name the QR type
+  should migrate.
