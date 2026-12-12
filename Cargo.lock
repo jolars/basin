@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "basin"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "blas",
  "criterion",
@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "basin-python"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "basin",
  "numpy",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "basin-wasm"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "basin",
  "console_error_panic_hook",
@@ -563,7 +563,7 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "competitor-bench"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "argmin",
  "argmin-math",
