@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.2.0](https://github.com/jolars/basin/compare/v4.1.0...v4.2.0) (2026-12-12)
+
+### Features
+
+- reuse evaluated costs during solver initialization ([`7dd4438`](https://github.com/jolars/basin/commit/7dd4438074aa12cf19757556580597db8f12f3a7))
+
 ## [4.1.0](https://github.com/jolars/basin/compare/v4.0.0...v4.1.0) (2026-12-09)
 
 ### Features
