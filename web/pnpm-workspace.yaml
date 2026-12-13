@@ -30,3 +30,4 @@ overrides:
     "sharp@<0.35.5": ^0.35.5
     # https://github.com/advisories/GHSA-68fv-2mgg-jv7q
     "source-map-js@<1.2.2": ^1.2.2
+    "css-select@5>css-what": ^8.1.0
