@@ -1,7 +1,9 @@
 //! Opt-in native model and trial observations for least-squares solvers.
 //!
 //! Observations belong to the solver, and getters perform no problem callbacks.
-//! Fresh initialization resets the sequence. Exact continuation retains it.
+//! Fresh initialization resets the sequence. In-memory checkpoints retain
+//! recording settings and observations. Deserializing a checkpoint disables
+//! recording.
 //! Each native decision clears the previous batch, so consume observations
 //! between steps. An execution-control stop can leave the previous batch intact;
 //! sequence numbers distinguish new observations from retained ones.

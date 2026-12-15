@@ -113,12 +113,27 @@ use crate::{VectorIndex, VectorLen};
 ///
 /// [Sparse Gauss–Newton backend benchmark](https://basin.rs/guide/benchmarks/backends/#gaussnewton)
 ///
+/// # Checkpoints
+///
+/// With `serde`, [exact checkpoints](crate::Checkpoint) preserve convergence
+/// settings and the current residual and Jacobian caches. The scalar, residual,
+/// Jacobian, and checkpoint state types must support Serde. Trial diagnostics
+/// and reusable evaluation buffers are omitted.
+///
 /// # Examples
 ///
 /// Identical setup to [`LevenbergMarquardt`](crate::LevenbergMarquardt):
 /// implement `Residual` + `Jacobian`, then drive a `PointState` through
 /// the `Executor`, swapping `LevenbergMarquardt::new()` for
 /// `GaussNewton::new()`.
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound(
+        serialize = "F: serde::Serialize, R: serde::Serialize, M: serde::Serialize",
+        deserialize = "F: serde::Deserialize<'de>, R: serde::Deserialize<'de>, M: serde::Deserialize<'de>"
+    ))
+)]
 pub struct GaussNewton<V, M, F: Scalar = f64, R = V, G = M> {
     tol_grad: Option<F>,
 
@@ -129,12 +144,32 @@ pub struct GaussNewton<V, M, F: Scalar = f64, R = V, G = M> {
     // is dropped.
     r_cache: Option<R>,
     j_cache: Option<M>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     jacobian_buffer: Option<M>,
     model_r_cache: Option<R>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     gram: std::marker::PhantomData<G>,
     failed: bool,
+    #[cfg_attr(feature = "serde", serde(skip))]
     trace: Option<Trace<F>>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     trace_vector: Option<fn(&V) -> Vec<F>>,
+}
+
+impl<V, M: Clone, F: Scalar, R: Clone, G> Clone for GaussNewton<V, M, F, R, G> {
+    fn clone(&self) -> Self {
+        Self {
+            tol_grad: self.tol_grad,
+            r_cache: self.r_cache.clone(),
+            j_cache: self.j_cache.clone(),
+            jacobian_buffer: self.jacobian_buffer.clone(),
+            model_r_cache: self.model_r_cache.clone(),
+            gram: self.gram,
+            failed: self.failed,
+            trace: self.trace.clone(),
+            trace_vector: self.trace_vector,
+        }
+    }
 }
 
 impl<V, M, F: Scalar, R, G> LeastSquaresDiagnostics<F>
@@ -182,7 +217,9 @@ impl<V, M, F: Scalar, R, G> GaussNewton<V, M, F, R, G> {
     /// Enable native model, Cholesky, and full-step observations.
     ///
     /// Recording is disabled by default and performs no problem callbacks.
-    /// Fresh initialization resets the sequence; exact continuation preserves it.
+    /// Fresh initialization resets the sequence. In-memory checkpoints retain
+    /// recording settings and observations. Deserializing a checkpoint disables
+    /// recording.
     /// A full step has no decrease-based acceptance test. Its publication and
     /// independent quality must be checked separately from its dispatch.
     pub fn with_trial_diagnostics(mut self, enabled: bool) -> Self

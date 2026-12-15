@@ -135,18 +135,17 @@ where
 {
     fn dot(&self, other: &Self) -> F {
         assert_eq!(self.shape(), other.shape(), "dot: shape mismatch");
-        if let (Some(lhs), Some(rhs)) = (self.as_slice(), other.as_slice()) {
-            if self.ndim() == 1 {
-                ndarray::linalg::Dot::dot(
-                    &ArrayView1::from(lhs),
-                    &ArrayView1::from(rhs),
-                )
-            } else {
-                lhs.iter().zip(rhs).map(|(a, b)| *a * *b).sum()
-            }
-        } else {
-            self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
+        if self.ndim() == 1 {
+            // Serde restores arrays in standard layout. Use the same
+            // reduction for strided and contiguous vectors.
+            let lhs = self.as_standard_layout();
+            let rhs = other.as_standard_layout();
+            return ndarray::linalg::Dot::dot(
+                &ArrayView1::from(lhs.as_slice().unwrap()),
+                &ArrayView1::from(rhs.as_slice().unwrap()),
+            );
         }
+        self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
     }
 }
 
@@ -225,7 +224,11 @@ impl<F: Scalar> MatTransposeVec<Array1<F>> for Array2<F> {
             self.nrows()
         );
         if self.len() >= NATIVE_MATVEC_MIN_ENTRIES {
-            return ndarray::linalg::Dot::dot(&self.t(), x);
+            // Checkpoints restore arrays in standard layout. Keep the
+            // reduction identical for strided inputs.
+            let matrix = self.as_standard_layout();
+            let x = x.as_standard_layout();
+            return ndarray::linalg::Dot::dot(&matrix.t(), &x);
         }
         Array1::from_shape_fn(self.ncols(), |j| {
             self.column(j)
@@ -245,10 +248,12 @@ impl<F: Scalar> MatTransposeVec<Array1<F>> for Array2<F> {
         if out.len() != self.ncols() {
             *out = self.mat_transpose_vec(x);
         } else if self.len() >= NATIVE_MATVEC_MIN_ENTRIES {
+            let matrix = self.as_standard_layout();
+            let x = x.as_standard_layout();
             ndarray::linalg::general_mat_vec_mul(
                 F::one(),
-                &self.t(),
-                x,
+                &matrix.t(),
+                &x,
                 F::zero(),
                 out,
             );
@@ -408,16 +413,16 @@ impl<F: Scalar> GramMatrix for Array2<F> {
             // The crossover was measured on packed row-major Jacobians.
             if n >= 30 && self.len().saturating_mul(n) >= 50_000 {
                 let input = (self as &dyn Any)
-                    .downcast_ref::<Array2<f64>>()
-                    .and_then(|input| input.as_slice());
+                    .downcast_ref::<Array2<f64>>();
                 if let (Some(input), Some(output)) = (
                     input,
                     (&mut g as &mut dyn Any).downcast_mut::<Array2<f64>>(),
                 ) {
+                    let input = input.as_standard_layout();
                     if super::blas_gram::gram(
                         self.nrows(),
                         n,
-                        input,
+                        input.as_slice().unwrap(),
                         output.as_slice_mut().expect("new Gram matrix is row-major"),
                         true,
                     ) {
@@ -429,10 +434,12 @@ impl<F: Scalar> GramMatrix for Array2<F> {
         // For narrow or small matrices, the row loop avoids the overhead of
         // dispatching and packing a matrix product.
         if n >= 5 && self.len().saturating_mul(n) >= 256 {
+            // Match the layout used after a checkpoint round trip.
+            let matrix = self.as_standard_layout();
             ndarray::linalg::general_mat_mul(
                 F::one(),
-                &self.t(),
-                self,
+                &matrix.t(),
+                &matrix,
                 F::zero(),
                 &mut g,
             );
@@ -1049,26 +1056,13 @@ where
         let (rows, cols) = self.dim();
         assert_eq!(input.len(), rows);
         assert_eq!(output.vec_len(), cols);
-        if super::primitive_float::<F>() {
-            if rows >= 16 && self.len() >= 1024 {
-                if let Some(matrix) = self.as_slice() {
-                    mat_transpose_vec_from_rows(matrix, cols, input, output);
-                    return;
-                }
-            }
-            if rows >= 32 {
-                if let Some(columns) = self.t().as_slice() {
-                    let input = ArrayView1::from(input);
-                    for (j, column) in columns.chunks_exact(rows).enumerate() {
-                        output[j] = ndarray::linalg::Dot::dot(
-                            &ArrayView1::from(column),
-                            &input,
-                        );
-                    }
-                    return;
-                }
+        if super::primitive_float::<F>() && rows >= 16 && self.len() >= 1024 {
+            if let Some(matrix) = self.as_slice() {
+                mat_transpose_vec_from_rows(matrix, cols, input, output);
+                return;
             }
         }
+        // Match the packed path's logical row order for strided matrices.
         for j in 0..cols {
             output[j] = (0..rows).map(|i| self[(i, j)] * input[i]).sum();
         }

@@ -42,6 +42,7 @@ use stopping::{
 /// [`LevenbergMarquardt::with_damping`] or
 /// [`LevenbergMarquardtQr::with_damping`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum LmDamping {
     /// Nielsen's smooth gain-ratio update, starting at
@@ -286,6 +287,13 @@ pub enum LmDamping {
 ///
 /// [Levenberg–Marquardt benchmarks](https://basin.rs/guide/solvers/nonlinear-least-squares/levenberg-marquardt/#benchmarks)
 ///
+/// # Checkpoints
+///
+/// With `serde`, [exact checkpoints](crate::Checkpoint) preserve damping,
+/// scaling, convergence settings, and the current residual and linear model.
+/// The scalar, parameter, residual, and Gram matrix types must support Serde.
+/// Trial diagnostics and reusable evaluation buffers are omitted.
+///
 /// # Examples
 ///
 /// Least-squares fit of an affine residual `r(x) = (x₀ − 1, x₁ − 2)` whose
@@ -327,6 +335,15 @@ pub enum LmDamping {
 /// assert!((result.param()[1] - 2.0).abs() < 1e-6);
 /// # }
 /// ```
+#[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound(
+        serialize = "F: serde::Serialize, V: serde::Serialize, R: serde::Serialize, G: serde::Serialize",
+        deserialize = "F: serde::Deserialize<'de>, V: serde::Deserialize<'de>, R: serde::Deserialize<'de>, G: serde::Deserialize<'de>"
+    ))
+)]
 pub struct LevenbergMarquardt<V, M, F: Scalar = f64, R = V, G = M> {
     tol_grad: Option<F>,
     tol_grad_rel: Option<F>,
@@ -353,12 +370,15 @@ pub struct LevenbergMarquardt<V, M, F: Scalar = f64, R = V, G = M> {
     // Rejected steps leave these quantities valid. Accepted steps retain
     // the trial residual but invalidate the linear model and gradient.
     r_cache: Option<R>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     trial_residual: Option<R>,
     model_cache: Option<Result<G, QrSolveError>>,
     jtr_cache: Option<V>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     jacobian_buffer: Option<M>,
     failed: bool,
     native_convergence: Vec<NativeConvergenceTest>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     trace: Option<Trace<F>>,
 }
 
@@ -431,7 +451,8 @@ impl<V, M, F: Scalar, R, G> LevenbergMarquardt<V, M, F, R, G> {
     /// Enable native model and trial observations (disabled by default).
     ///
     /// Recording adds allocations and arithmetic but no problem evaluations.
-    /// Fresh runs reset observations; exact continuation preserves the sequence.
+    /// Fresh runs reset observations. In-memory checkpoints retain recording
+    /// settings and observations. Deserializing a checkpoint disables recording.
     /// Read each batch with [`LeastSquaresDiagnostics::least_squares_observations`].
     pub fn with_trial_diagnostics(mut self, enabled: bool) -> Self {
         self.trace = enabled.then(Trace::default);
@@ -1722,6 +1743,13 @@ where
 /// parameter selection instead of [`lmpar`](https://netlib.org/minpack/lmpar.f).
 /// The rank policy differs from MINPACK's truncated solve.
 ///
+/// # Checkpoints
+///
+/// With `serde`, [exact checkpoints](crate::Checkpoint) retain the current
+/// factorization and the same damping, scaling, and convergence information
+/// as [normal-equation LM](LevenbergMarquardt#checkpoints). The scalar,
+/// parameter, residual, and factorization types must support Serde.
+///
 /// # Example
 ///
 /// ```
@@ -1731,13 +1759,36 @@ where
 ///         .with_absolute_gradient_infinity_tolerance(1e-10)
 ///         .with_pivoted_qr();
 /// ```
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound(
+        serialize = "F: serde::Serialize, V: serde::Serialize, R: serde::Serialize, M::Factorization: serde::Serialize",
+        deserialize = "F: serde::Deserialize<'de>, V: serde::Deserialize<'de>, R: serde::Deserialize<'de>, M::Factorization: serde::Deserialize<'de>"
+    ))
+)]
 pub struct LevenbergMarquardtQr<V, M, F: Scalar = f64, R = V>
 where
     M: FactorizePivotedQr<V, F, R>,
 {
     inner: LevenbergMarquardt<V, M::Factorization, F, R>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     jacobian_buffer: Option<M>,
     rank_tolerance: Option<F>,
+}
+
+impl<V: Clone, M: Clone + FactorizePivotedQr<V, F, R>, F: Scalar, R: Clone>
+    Clone for LevenbergMarquardtQr<V, M, F, R>
+where
+    M::Factorization: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            jacobian_buffer: self.jacobian_buffer.clone(),
+            rank_tolerance: self.rank_tolerance,
+        }
+    }
 }
 
 impl<V, M: FactorizePivotedQr<V, F, R>, F: Scalar, R>

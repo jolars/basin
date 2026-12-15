@@ -234,6 +234,7 @@ pub trait RegularizedQrSolve<V, F: super::Scalar = f64> {
 
 /// Failure of a pivoted-QR factorization or regularized solve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum QrSolveError {
     /// The equilibrated augmented system lost numerical column rank.

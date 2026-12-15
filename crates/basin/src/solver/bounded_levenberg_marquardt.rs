@@ -191,12 +191,27 @@ use super::least_squares_diagnostics::{
 /// Analytic Jacobians can use
 /// [changing residual rows](crate::Residual#changing-residual-rows).
 ///
+/// # Checkpoints
+///
+/// With `serde`, [exact checkpoints](crate::Checkpoint) preserve damping,
+/// convergence settings, and the current residual and Jacobian caches.
+/// The scalar, residual, Jacobian, and checkpoint state types must support
+/// Serde. Trial diagnostics and reusable evaluation buffers are omitted.
+///
 /// # Examples
 ///
 /// See [`LevenbergMarquardt`](crate::LevenbergMarquardt) for the
 /// `Residual` + `Jacobian` least-squares pattern. `BoundedLevenbergMarquardt`
 /// additionally requires a box-only constraint declaration and is constructed
 /// with `BoundedLevenbergMarquardt::new()`.
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound(
+        serialize = "F: serde::Serialize, R: serde::Serialize, M: serde::Serialize",
+        deserialize = "F: serde::Deserialize<'de>, R: serde::Deserialize<'de>, M: serde::Deserialize<'de>"
+    ))
+)]
 pub struct BoundedLevenbergMarquardt<V, M, F: Scalar = f64, R = V, G = M> {
     tol_grad: Option<F>,
     tau: F,
@@ -208,6 +223,7 @@ pub struct BoundedLevenbergMarquardt<V, M, F: Scalar = f64, R = V, G = M> {
     // through `&mut self`.
     mu: Option<F>,
     nu: F,
+    #[cfg_attr(feature = "serde", serde(skip))]
     gram: std::marker::PhantomData<G>,
     rejected_step: bool,
 
@@ -217,13 +233,43 @@ pub struct BoundedLevenbergMarquardt<V, M, F: Scalar = f64, R = V, G = M> {
     // Jacobian there is unknown (so it's cleared); on reject both are
     // unchanged at the current iterate (both stashed).
     r_cache: Option<R>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     trial_residual: Option<R>,
     j_cache: Option<M>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     jacobian_buffer: Option<M>,
     model_r_cache: Option<R>,
     failed: bool,
+    #[cfg_attr(feature = "serde", serde(skip))]
     trace: Option<Trace<F>>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     trace_vector: Option<fn(&V) -> Vec<F>>,
+}
+
+impl<V, M: Clone, F: Scalar, R: Clone, G> Clone
+    for BoundedLevenbergMarquardt<V, M, F, R, G>
+{
+    fn clone(&self) -> Self {
+        Self {
+            tol_grad: self.tol_grad,
+            tau: self.tau,
+            rstep: self.rstep,
+            theta: self.theta,
+            max_inner_attempts: self.max_inner_attempts,
+            mu: self.mu,
+            nu: self.nu,
+            gram: self.gram,
+            rejected_step: self.rejected_step,
+            r_cache: self.r_cache.clone(),
+            trial_residual: self.trial_residual.clone(),
+            j_cache: self.j_cache.clone(),
+            jacobian_buffer: self.jacobian_buffer.clone(),
+            model_r_cache: self.model_r_cache.clone(),
+            failed: self.failed,
+            trace: self.trace.clone(),
+            trace_vector: self.trace_vector,
+        }
+    }
 }
 
 impl<V, M, F: Scalar, R, G> LeastSquaresDiagnostics<F>
@@ -280,7 +326,9 @@ impl<V, M, F: Scalar, R, G> BoundedLevenbergMarquardt<V, M, F, R, G> {
     /// Enable native model and trial observations (disabled by default).
     ///
     /// Recording requires indexed vectors but adds no problem evaluations.
-    /// Fresh initialization resets observations; exact continuation preserves them.
+    /// Fresh initialization resets observations. In-memory checkpoints retain
+    /// recording settings and observations. Deserializing a checkpoint disables
+    /// recording.
     pub fn with_trial_diagnostics(mut self, enabled: bool) -> Self
     where
         V: VectorLen + VectorIndex<F>,

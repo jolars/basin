@@ -43,6 +43,10 @@ use crate::core::problem::EvalCounts;
 ///
 /// Supply the same problem, including any inputs that affect its evaluations,
 /// and reapply the execution policy on resume.
+/// Solvers can recreate disposable evaluation buffers after deserialization.
+/// For example, a least-squares solver can call
+/// [`Jacobian::jacobian`](crate::Jacobian::jacobian) while rebuilding a buffer
+/// it would otherwise pass to [`Jacobian::jacobian_into`](crate::Jacobian::jacobian_into).
 #[cfg_attr(
     feature = "serde",
     doc = r#"

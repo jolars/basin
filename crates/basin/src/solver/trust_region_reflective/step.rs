@@ -82,6 +82,7 @@ pub(super) fn interior<F: Scalar>(
 }
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct FreeCoordinate<F> {
     pub index: usize,
     pub lower: F,
@@ -129,6 +130,7 @@ fn sphere_stride<F: Scalar>(base: &[F], direction: &[F], radius: F) -> F {
 }
 
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct Model<F> {
     pub j: Vec<F>,
     // Consecutive blocks for the scaled gradient, curvature, coordinate

@@ -7,6 +7,7 @@
 /// solver's own coordinates and objective, including problem adapters.
 /// Passing a test does not establish global optimality or parameter accuracy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum NativeConvergenceTest {
     /// LM's infinity norm of the objective gradient, `‖Jᵀr‖∞ ≤ tolerance`.

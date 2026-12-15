@@ -13,6 +13,7 @@ use super::{QrSolveError, RegularizedQrSolve, Scalar};
 /// MINPACK's [`qrsolv`](https://netlib.org/minpack/qrsolv.f), with an explicit
 /// numerical-rank check instead of its truncated-solution policy.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct QrFactorization<F: Scalar = f64> {
     rows: usize,
     r: Vec<F>,
@@ -43,6 +44,24 @@ pub(super) fn column_norms<F: Scalar>(
 }
 
 impl<F: Scalar> QrFactorization<F> {
+    #[cfg(feature = "serde")]
+    pub(super) fn deserialize_fixed<'de, D, const N: usize>(
+        deserializer: D,
+    ) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+        F: serde::Deserialize<'de>,
+    {
+        let factor: Self = serde::Deserialize::deserialize(deserializer)?;
+        if factor.norms.len() != N {
+            return Err(serde::de::Error::custom(format_args!(
+                "expected QR factorization with {N} columns, got {}",
+                factor.norms.len()
+            )));
+        }
+        Ok(factor)
+    }
+
     pub(super) fn from_parts(
         rows: usize,
         r: Vec<F>,

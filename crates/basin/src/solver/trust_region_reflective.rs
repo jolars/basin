@@ -195,6 +195,13 @@ use step::{FreeCoordinate, Model, interior, number, update_radius};
 ///   (BSD-3-Clause). Fixed-coordinate elimination and minimum-norm interior
 ///   steps for deficient rank are Basin extensions; trajectories need not agree.
 ///
+/// # Checkpoints
+///
+/// With `serde`, [exact checkpoints](crate::Checkpoint) preserve the scaled
+/// model, trust radius, and convergence settings. The solver stores its model
+/// in scalar vectors, so only the scalar and checkpoint state types must support
+/// Serde. Trial diagnostics and reusable evaluation buffers are omitted.
+///
 /// # Examples
 ///
 /// ```
@@ -235,6 +242,14 @@ use step::{FreeCoordinate, Model, interior, number, update_radius};
 /// assert!((result.param()[0] - 1.0).abs() < 1e-7);
 /// ```
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound(
+        serialize = "F: serde::Serialize",
+        deserialize = "F: serde::Deserialize<'de>"
+    ))
+)]
 pub struct TrustRegionReflective<
     F: Scalar = f64,
     R = Vec<F>,
@@ -248,7 +263,9 @@ pub struct TrustRegionReflective<
     parallel: bool,
     work: Option<Work<F>>,
     native_convergence: Vec<NativeConvergenceTest>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     trace: Option<Trace<F>>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     workspace: EvaluationBuffers<R, M>,
 }
 
@@ -307,8 +324,10 @@ impl<F: Scalar, R, M> TrustRegionReflective<F, R, M> {
     /// Enable native model and trial observations (disabled by default).
     ///
     /// Recording adds allocations but no problem evaluations. Fresh runs reset
-    /// observations; exact continuation preserves their sequence. Model checks
-    /// occur at boundaries, and trial batches can include multiple rejections.
+    /// observations. In-memory checkpoints retain recording settings and
+    /// observations. Deserializing a checkpoint disables recording. Model
+    /// checks occur at boundaries, and trial batches can include multiple
+    /// rejections.
     pub fn with_trial_diagnostics(mut self, enabled: bool) -> Self {
         self.trace = enabled.then(Trace::default);
         self
@@ -380,6 +399,7 @@ impl<V: Clone, F: Scalar, R, M> InitialState<V>
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 struct Work<F> {
     free: Vec<FreeCoordinate<F>>,
     residual: Vec<F>,

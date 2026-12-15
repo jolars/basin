@@ -334,8 +334,18 @@ impl<F: Scalar, D: Dim, S: Storage<F, D, Const<C>>, const C: usize>
 }
 
 /// Pivoted QR with a compile-time solution dimension.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FixedQrFactorization<F: Scalar, const N: usize> {
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            deserialize_with = "super::QrFactorization::<F>::deserialize_fixed::<_, N>",
+            bound(deserialize = "F: serde::Deserialize<'de>")
+        )
+    )]
     factor: super::QrFactorization<F>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     scratch: Vec<F>,
 }
 

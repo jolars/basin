@@ -164,8 +164,17 @@ impl<F: Scalar, const N: usize> LinearSolveSpd<[F; N]> for [[F; N]; N] {
 
 /// Retained pivoted QR factorization with a fixed solution dimension.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ArrayQrFactorization<const N: usize, F: Scalar = f64> {
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            deserialize_with = "QrFactorization::<F>::deserialize_fixed::<_, N>",
+            bound(deserialize = "F: serde::Deserialize<'de>")
+        )
+    )]
     factor: QrFactorization<F>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     scratch: Vec<F>,
 }
 
