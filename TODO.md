@@ -126,6 +126,42 @@ numerical work against analytic cases and reference implementations.
   constraints if benchmarks justify it alongside COBYLA, BOBYQA, and LINCOA.
   Those existing methods cover different model or constraint classes.
 
+### Eunoia placement experiments
+
+- [ ] **Refine set-label angles with Brent.** Refine several promising arcs
+  from a coarse sweep. Preserve container fit, obstacle clearance, and the
+  outward tie-break when choosing the winner. Compare with the default
+  180-angle sweep at the same geometry evaluation budget. Measure browser
+  runtime and check final clearance and container fit after collision cleanup.
+  See [Eunoia's angle search](https://github.com/jolars/eunoia/blob/10ef03c0c9ad56f0f091df099023d84d123b2937/crates/eunoia/src/plotting/set_labels.rs#L444).
+- [ ] **Refine straight callouts with MADS.** Start from the best sampled
+  anchor and refine its two coordinates within a bounded neighborhood. Compare
+  leader length and traversal through foreign regions at the same evaluation
+  budget. Validate candidates with the existing collision and crossing checks.
+  See [Eunoia's leader refinement](https://github.com/jolars/eunoia/blob/10ef03c0c9ad56f0f091df099023d84d123b2937/crates/eunoia/src/plotting/placement/routing.rs#L24).
+- [ ] **Refine small glyph packings with COBYLA.** Start from a complete disc
+  packing and test whether moving the centers permits a larger shared radius.
+  Enforce boundary and label clearance and minimum center-to-center spacing.
+  At fixed radius, test whether refinement improves Eunoia's score for the
+  least-covered tenth of the sampled area. Compare packing quality and runtime
+  with [Eunoia's existing packer](https://github.com/jolars/eunoia/blob/10ef03c0c9ad56f0f091df099023d84d123b2937/crates/eunoia/src/plotting/glyphs/discs.rs#L238).
+
+### Basin capabilities for placement
+
+- [ ] **Evaluate low-dimensional branch-and-bound with caller-supplied cell
+  bounds.** Use Eunoia's interior label search as the first benchmark. Signed
+  clearance at a cell center plus the cell's half-diagonal bounds the maximum
+  clearance in the cell. Let Basin manage subdivision and report the incumbent
+  and remaining optimality gap at an evaluation limit. Use
+  [Eunoia's pole search](https://github.com/jolars/eunoia/blob/10ef03c0c9ad56f0f091df099023d84d123b2937/crates/eunoia/src/plotting/regions.rs#L637)
+  to compare evaluation counts on regions with holes and narrow components.
+- [ ] **Support bisection over a monotone feasibility predicate.** Return the
+  last verified feasible endpoint and optionally retain the placement that
+  established feasibility. Use
+  [fixed-center rectangle sizing](https://github.com/jolars/eunoia/blob/10ef03c0c9ad56f0f091df099023d84d123b2937/crates/eunoia/src/plotting/inscribed.rs#L84)
+  as the first use case. Glyph radius and box scale searches can retain verified
+  packings, but a failed heuristic packing probe does not establish infeasibility.
+
 ### Longer-term candidates
 
 - [ ] **Evaluate a trust-constr-style solver.** After SLSQP establishes
