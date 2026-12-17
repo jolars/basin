@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.2.0](https://github.com/jolars/basin/compare/v4.1.0...v4.2.0) (2026-12-17)
+
+### Features
+
+- add cubic polynomial solver with real coefs ([`0bd38c5`](https://github.com/jolars/basin/commit/0bd38c534321409e1364a829f5dd0bd9ae0ffede))
+- add unbracketed Newton and secant root solvers ([`a4fd2a1`](https://github.com/jolars/basin/commit/a4fd2a14f8d4c7737a3e5a7dee974e21a94585e8))
+- support exact least-squares checkpoints ([`833f241`](https://github.com/jolars/basin/commit/833f241b5a552f6e03e7b02bc77ba2b2eddf34c8)), fixes [#164](https://github.com/jolars/basin/issues/164)
+- reuse evaluated costs during solver initialization ([`7dd4438`](https://github.com/jolars/basin/commit/7dd4438074aa12cf19757556580597db8f12f3a7))
+
+### Bug Fixes
+
+- **deps:** patch `time` and `serde_with` ([`051c5b8`](https://github.com/jolars/basin/commit/051c5b8c858308c17b3059b00b8009c7b102b317))
+- **deps:** patch vulnerable CSS selector dependency ([`7c98d24`](https://github.com/jolars/basin/commit/7c98d244c8bc560601d59efbf677c8f944631a7b))
+
 ## [4.1.0](https://github.com/jolars/basin/compare/v4.0.0...v4.1.0) (2026-12-09)
 
 ### Features
