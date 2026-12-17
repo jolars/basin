@@ -5,8 +5,8 @@
 # Newton root finding
 
 Newton's root finder proposes the zero of the tangent line to the
-function. Basin keeps an enclosing interval so it can recover when a
-tangent step goes too far.
+function. Use the bracketed method to keep an enclosing interval, or
+[start from a single guess](#solving-from-a-guess).
 
 [API
 reference](https://docs.rs/basin/latest/basin/root/newton/struct.NewtonRoot.html)
@@ -65,11 +65,35 @@ solution to the same equation at a nearby parameter value, pass
 it with `with_initial_guess`. It must lie strictly inside the
 bracket.
 
-## Implementation
+## Bracketed evaluations
 
 With separate callbacks, Basin requests a derivative only when it needs
 one for the next trial. With `solve_combined`, it gets the function value
 and derivative together, including at the endpoints. Use the combined
 form when they can share substantial work.
 
-<References :entries='["boost-2025-roots-deriv"]' />
+## Solving from a guess
+
+[`UnbracketedNewtonRoot`](https://docs.rs/basin/latest/basin/root/unbracketed/struct.UnbracketedNewtonRoot.html)
+takes one finite initial guess. It can find an even-multiplicity root such as
+the zero of $(x-1)^2$. Choose an absolute residual tolerance in units of the
+function value. The default is `1e-12`. Zero requires an exact zero.
+
+```rust
+use basin::UnbracketedNewtonRoot;
+use std::convert::Infallible;
+
+let result = UnbracketedNewtonRoot::new(3.0_f64)
+    .solve_combined(|x| Ok::<_, Infallible>(((x - 1.0).powi(2), 2.0 * (x - 1.0))))
+    .unwrap();
+assert!(result.converged());
+```
+
+Check `converged()` before using the estimate. A zero derivative, a
+stagnating step, a non-finite proposal, or a step limit can end the run
+while the residual still exceeds the tolerance. The result gives the last
+evaluated point and its signed function value. A non-finite function value
+or a non-finite derivative needed for a step returns an error.
+[SciPy's Newton update](#ref-scipy-2025-newton)
+
+<References :entries='["boost-2025-roots-deriv", "scipy-2025-newton"]' />

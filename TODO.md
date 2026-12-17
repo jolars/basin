@@ -103,7 +103,7 @@ numerical work against analytic cases and reference implementations.
   implementation](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.ridder.html)
   as references, and cover extreme function scales and non-finite
   arithmetic.
-- [ ] **Add unbracketed Newton and secant root solving.** Accept initial guesses
+- [x] **Add unbracketed Newton and secant root solving.** Accept initial guesses
   without requiring a sign-changing interval, including for
   even-multiplicity roots such as `(x - 1)^2 = 0`. Require explicit residual
   validation rather than accepting small steps alone. Keep these convergence

@@ -269,12 +269,23 @@ impl<F: Scalar> Bracket<F> {
 pub(super) fn secant<F: Scalar>(a: Point<F>, b: Point<F>) -> F {
     // Ratios keep the calculation usable when the signed values span most
     // of the exponent range. Subtract from the endpoint nearer the zero.
-    if a.value.abs() <= b.value.abs() {
-        let ratio = a.value / b.value;
-        a.x - (b.x - a.x) * (ratio / (F::one() - ratio))
+    let (near, far) = if a.value.abs() <= b.value.abs() {
+        (a, b)
     } else {
-        let ratio = b.value / a.value;
-        b.x - (a.x - b.x) * (ratio / (F::one() - ratio))
+        (b, a)
+    };
+    let ratio = near.value / far.value;
+    let weight = ratio / (F::one() - ratio);
+    let candidate = near.x - (far.x - near.x) * weight;
+    if candidate.is_finite() {
+        candidate
+    } else {
+        // Widely separated guesses can overflow the displacement even when
+        // the proposed point is representable.
+        let half = num::<F>(0.5);
+        let near = near.x * half;
+        let far = far.x * half;
+        (near - (far - near) * weight) / half
     }
 }
 

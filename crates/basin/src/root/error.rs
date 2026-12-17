@@ -4,8 +4,9 @@ use crate::core::math::Scalar;
 
 /// Failure to initialize or evaluate a scalar root-finding run.
 ///
-/// Iteration limits return a [`super::RootResult`] instead. Zero or non-finite
-/// derivatives disable interpolation and are not hard errors.
+/// Iteration limits return a [`super::RootResult`] or
+/// [`super::UnbracketedRootResult`]. Bracketed methods can fall back to another
+/// step when a derivative is zero or non-finite.
 #[derive(Debug, PartialEq)]
 #[non_exhaustive]
 pub enum RootError<E, F: Scalar = f64> {
@@ -18,9 +19,15 @@ pub enum RootError<E, F: Scalar = f64> {
         /// Supplied upper endpoint.
         upper: F,
     },
-    /// An initial guess must be finite and strictly inside the interval.
+    /// An initial guess must be finite and, when bracketed, strictly inside
+    /// the interval.
     InvalidInitialGuess {
         /// Supplied initial guess.
+        x: F,
+    },
+    /// The two unbracketed secant guesses must be distinct.
+    IdenticalInitialGuesses {
+        /// Shared value of the guesses.
         x: F,
     },
     /// Endpoint values have the same nonzero sign.
@@ -41,6 +48,13 @@ pub enum RootError<E, F: Scalar = f64> {
         /// Returned value.
         value: F,
     },
+    /// The unbracketed Newton method needed a derivative and it was non-finite.
+    NonFiniteDerivative {
+        /// Evaluated point.
+        x: F,
+        /// Returned derivative.
+        value: F,
+    },
 }
 
 impl<E: fmt::Display, F: Scalar> fmt::Display for RootError<E, F> {
@@ -53,10 +67,19 @@ impl<E: fmt::Display, F: Scalar> fmt::Display for RootError<E, F> {
                 f,
                 "root interval must be finite and ordered with finite width, got [{lower:?}, {upper:?}]"
             ),
+            Self::InvalidInitialGuess { x } if !x.is_finite() => {
+                write!(f, "root initial guess must be finite, got {x:?}")
+            }
             Self::InvalidInitialGuess { x } => write!(
                 f,
-                "root initial guess must be finite and strictly inside the interval, got {x:?}"
+                "root initial guess must be strictly inside the interval, got {x:?}"
             ),
+            Self::IdenticalInitialGuesses { x } => {
+                write!(
+                    f,
+                    "secant initial guesses must be distinct, got {x:?} twice"
+                )
+            }
             Self::NotBracketed {
                 lower,
                 upper,
@@ -69,6 +92,10 @@ impl<E: fmt::Display, F: Scalar> fmt::Display for RootError<E, F> {
             Self::NonFiniteValue { x, value } => write!(
                 f,
                 "root function returned non-finite value {value:?} at {x:?}"
+            ),
+            Self::NonFiniteDerivative { x, value } => write!(
+                f,
+                "root derivative returned non-finite value {value:?} at {x:?}"
             ),
         }
     }

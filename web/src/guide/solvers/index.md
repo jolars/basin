@@ -36,3 +36,18 @@ objective evaluations at each point.
 [FiniteDiff API](https://docs.rs/basin/latest/basin/core/numdiff/struct.FiniteDiff.html)
 
 Find comparisons on shared problems in the [benchmark index](../benchmarks/).
+
+## Scalar equations
+
+For a scalar equation with an initial guess, see
+[unbracketed Newton](root-finding/newton/#solving-from-a-guess). If you only
+have function values, see
+[unbracketed secant](root-finding/secant/#solving-from-two-guesses). Both
+support `f32` and `f64` and validate the absolute residual.
+
+- [`UnbracketedNewtonRoot`](https://docs.rs/basin/latest/basin/root/unbracketed/struct.UnbracketedNewtonRoot.html).
+  [SciPy 1.16.3, `scipy.optimize.newton`](https://github.com/scipy/scipy/blob/v1.16.3/scipy/optimize/_zeros_py.py#L109)
+  describes the Newton update.
+- [`UnbracketedSecantRoot`](https://docs.rs/basin/latest/basin/root/unbracketed/struct.UnbracketedSecantRoot.html).
+  [SciPy 1.16.3, `scipy.optimize.newton`](https://github.com/scipy/scipy/blob/v1.16.3/scipy/optimize/_zeros_py.py#L109)
+  describes the secant update.
