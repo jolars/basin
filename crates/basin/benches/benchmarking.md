@@ -60,6 +60,10 @@ generations; changing the refresh period changes trajectories and must be
 reported explicitly. The `cmaes` Criterion benchmark
 isolates eigendecomposition on identical covariances, including a reference
 with Basin's tolerance and iteration cap.
+Use `verify_cmaes --ndarray --untraced` for Basin-only ndarray solves and filter
+the Criterion benchmark to `cmaes_eigen/ndarray/` for the kernel comparison.
+To measure the LAPACK eigensolver, build both harnesses with
+`--features basin/ndarray-blas`, link an LP64 provider, and fix its thread count.
 
 Run the Basin-only refresh comparison in release mode:
 

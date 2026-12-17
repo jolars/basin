@@ -1563,7 +1563,7 @@ macro_rules! ndarray_checks {
         mod $module {
             use $dependency as backend;
             use backend::{Array1, Array2, ShapeBuilder, s};
-            use basin::{LinearSolveError, LinearSolveSpd, Scalar};
+            use basin::{LinearSolveError, LinearSolveSpd, Scalar, SymmetricEigen};
 
             #[test]
             fn trf_lapack_is_version_specific() {
@@ -1582,6 +1582,62 @@ macro_rules! ndarray_checks {
 
                 check::<f32>();
                 check::<f64>();
+            }
+
+            fn check_symmetric_eigen<F: Scalar>() {
+                let n = 40;
+                let one = F::one();
+                let weight = F::from_f64(0.0625).unwrap();
+                let tolerance = F::from_usize(n * 8).unwrap() * F::epsilon();
+                // A = I + uuᵀ with uᵢ = ±1/4. It has one simple eigenvalue
+                // 1 + n/16 and n-1 unit eigenvalues.
+                let entry = |i, j| {
+                    let update = if (i + j) % 2 == 0 { weight } else { -weight };
+                    if i == j { one + update } else { update }
+                };
+                let lower = |(i, j)| if i >= j { entry(i, j) } else { F::nan() };
+                let row_major = Array2::from_shape_fn((n, n), lower);
+                let column_major = Array2::from_shape_fn((n, n).f(), lower);
+                let strided = Array2::from_shape_fn((n * 2, n * 2), |(i, j)| {
+                    lower((n - 1 - i / 2, j / 2))
+                })
+                .slice_move(s![..;-2, ..;2]);
+
+                for matrix in [row_major, column_major, strided] {
+                    let (basis, eigs) = matrix.try_eigh().unwrap();
+                    let largest = one + F::from_usize(n).unwrap() * weight;
+                    assert_eq!(
+                        eigs.iter()
+                            .filter(|&&value| (value - largest).abs() <= tolerance)
+                            .count(),
+                        1
+                    );
+                    assert_eq!(
+                        eigs.iter()
+                            .filter(|&&value| (value - one).abs() <= tolerance)
+                            .count(),
+                        n - 1
+                    );
+                    for i in 0..n {
+                        for j in 0..n {
+                            let reconstructed = (0..n)
+                                .map(|k| basis[(i, k)] * eigs[k] * basis[(j, k)])
+                                .sum::<F>();
+                            assert!((reconstructed - entry(i, j)).abs() <= tolerance);
+                            let dot = (0..n)
+                                .map(|k| basis[(k, i)] * basis[(k, j)])
+                                .sum::<F>();
+                            let identity = if i == j { one } else { F::zero() };
+                            assert!((dot - identity).abs() <= tolerance);
+                        }
+                    }
+                }
+            }
+
+            #[test]
+            fn symmetric_eigen_uses_lower_triangle_across_layouts() {
+                check_symmetric_eigen::<f32>();
+                check_symmetric_eigen::<f64>();
             }
 
             fn check_cholesky_layouts<F: Scalar>() {

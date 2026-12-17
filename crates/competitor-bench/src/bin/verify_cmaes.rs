@@ -1,9 +1,11 @@
 //! Verify CMA-ES with the published seed and refresh period.
 //! `--untraced` disables intermediate samples.
+//! `--ndarray` runs only Basin, using its ndarray backend.
 //! Investigation options: `--dimension N`, `--eigen-update-period N`,
 //! `--generations N` (fixed work), and `--repetitions N` (positive and odd).
 
 use competitor_bench::{
+    backend::Backend,
     cmaes::{self, Case, Configuration, Library},
     convergence,
 };
@@ -27,12 +29,14 @@ fn main() {
         return;
     }
     let mut tracing = true;
+    let mut ndarray = false;
     let mut config = Configuration::default();
     let mut repetitions = 11;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--untraced" => tracing = false,
+            "--ndarray" => ndarray = true,
             "--dimension" => {
                 config.dimension = args.next().unwrap().parse().unwrap()
             }
@@ -50,19 +54,39 @@ fn main() {
         }
     }
     eprintln!("{config:?}, repetitions={repetitions}, tracing={tracing}");
-    eprintln!(
-        "reference eigen update period={}",
-        cmaes::reference_eigen_update_period(config.dimension)
-    );
+    let libraries = if ndarray {
+        &[Library::Basin][..]
+    } else {
+        eprintln!(
+            "reference eigen update period={}",
+            cmaes::reference_eigen_update_period(config.dimension)
+        );
+        &[Library::Basin, Library::Reference][..]
+    };
     let seed = cmaes::SEED;
     for case in [Case::RotatedEllipsoid, Case::Ackley] {
-        for library in [Library::Basin, Library::Reference] {
+        for &library in libraries {
+            let name = if ndarray {
+                "basin-ndarray"
+            } else {
+                library.name()
+            };
             let mut times = Vec::new();
             let run = convergence::median_run(
                 || {
-                    let run = cmaes::run_configured(
-                        library, case, seed, config, tracing,
-                    );
+                    let run = if ndarray {
+                        cmaes::run_basin_configured(
+                            Backend::Ndarray,
+                            case,
+                            seed,
+                            config,
+                            tracing,
+                        )
+                    } else {
+                        cmaes::run_configured(
+                            library, case, seed, config, tracing,
+                        )
+                    };
                     times.push(run.points.last().unwrap().0);
                     run
                 },
@@ -71,14 +95,12 @@ fn main() {
             times.remove(0);
             times.sort_unstable();
             eprintln!(
-                "{}/{} seed={seed} samples_ns={times:?}",
-                case.name(),
-                library.name()
+                "{}/{name} seed={seed} samples_ns={times:?}",
+                case.name()
             );
             println!(
-                "{}/{} seed={seed}: {:.3} ms (range {:.3}–{:.3}), f={:.6e}, generations={}, calls={}, status={}, verified={}",
+                "{}/{name} seed={seed}: {:.3} ms (range {:.3}–{:.3}), f={:.6e}, generations={}, calls={}, status={}, verified={}",
                 case.name(),
-                library.name(),
                 times[times.len() / 2] as f64 / 1e6,
                 times[0] as f64 / 1e6,
                 *times.last().unwrap() as f64 / 1e6,

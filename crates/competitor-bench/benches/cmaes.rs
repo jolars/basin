@@ -9,6 +9,7 @@ use std::{hint::black_box, time::Duration};
 
 use basin::{DenseMatrix, SymmetricEigen};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use ndarray::Array2;
 
 #[cfg(not(feature = "basin-latest"))]
 use nalgebra::{DMatrix, DVector};
@@ -33,8 +34,26 @@ fn covariance(n: usize) -> DMatrix<f64> {
 
 fn eigen_kernels(c: &mut Criterion) {
     let mut group = c.benchmark_group("cmaes_eigen");
-    for n in [8, 40, 80] {
+    for n in [8, 16, 24, 40, 80, 160] {
         let matrix = covariance(n);
+        let array = Array2::from_shape_fn((n, n), |(i, j)| matrix[(i, j)]);
+        let (basis, values) = array.try_eigh().unwrap();
+        let basis = DMatrix::from_fn(n, n, |i, j| basis[(i, j)]);
+        let values = DVector::from_iterator(n, values);
+        let reconstructed =
+            &basis * DMatrix::from_diagonal(&values) * basis.transpose();
+        assert!((&reconstructed - &matrix).norm() / matrix.norm() < 1e-12);
+        group.bench_with_input(
+            BenchmarkId::new("ndarray", n),
+            &array,
+            |b, a| {
+                b.iter(|| black_box(black_box(a).try_eigh().unwrap()));
+            },
+        );
+
+        if !matches!(n, 8 | 40 | 80) {
+            continue;
+        }
         let reference = nalgebra_reference::DMatrix::from_column_slice(
             n,
             n,

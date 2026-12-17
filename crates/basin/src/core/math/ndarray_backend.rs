@@ -385,9 +385,19 @@ impl<F: Scalar> SymmetricEigen<Array1<F>> for Array2<F> {
             self.ncols()
         );
         let n = self.nrows();
-        // `jacobi_eigen` takes a row-major `&[F]`. `as_standard_layout`
-        // returns a `CowArray` that is contiguous in row-major (C) order,
-        // borrowing when `self` is already standard, otherwise cloning.
+        if_ndarray_blas! {{
+            // Smaller matrices may not recover the LAPACK setup cost.
+            if let Some(kernel) = super::lapack_eig::kernel::<F>().filter(|_| n >= 16) {
+                let mut basis = self.as_standard_layout().into_owned();
+                let packed = basis.as_slice_mut()
+                    .expect("standard layout is contiguous");
+                if let Some(eigenvalues) = kernel(n, packed) {
+                    return Ok((basis.reversed_axes(), Array1::from_vec(eigenvalues)));
+                }
+            }
+        }}
+        // Jacobi takes row-major storage. This borrows standard arrays and
+        // copies arrays with other layouts.
         let standard = self.as_standard_layout();
         let slice = standard
             .as_slice()

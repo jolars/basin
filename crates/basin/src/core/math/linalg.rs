@@ -590,6 +590,9 @@ pub trait ScaleRowsInPlace<F: super::Scalar = f64> {
 /// "broaden backend coverage when an op can be done honestly": the *solve*
 /// factorizations ([`LinearSolveSpd`]/[`GramMatrix`]) are simply not yet
 /// implemented for `Vec<f64>`, not categorically off-limits.
+/// The ndarray implementation for `Array2<F>` and `Array1<F>` uses cyclic
+/// Jacobi by default. With `ndarray-blas` or the matching versioned feature,
+/// larger `f32` and `f64` matrices use LAPACK's `ssyev` and `dsyev`.
 /// For fixed nalgebra matrices of size 8 × 8 or 16 × 16 in `f32` or `f64`, the
 /// backend first tries nalgebra's fixed-size QR eigensolver and falls back to
 /// Jacobi. Other fixed sizes use Jacobi. Eigenvector order and signs can

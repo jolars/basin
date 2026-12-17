@@ -305,14 +305,18 @@ pub fn run_logged(
 }
 
 pub fn run_basin(backend: Backend, case: Case, seed: u64) -> Run {
-    run_with(
-        Library::Basin,
-        Some(backend),
-        case,
-        seed,
-        Configuration::default(),
-        true,
-    )
+    run_basin_configured(backend, case, seed, Configuration::default(), true)
+}
+
+/// Run Basin with an explicit backend and investigation settings.
+pub fn run_basin_configured(
+    backend: Backend,
+    case: Case,
+    seed: u64,
+    config: Configuration,
+    tracing: bool,
+) -> Run {
+    run_with(Library::Basin, Some(backend), case, seed, config, tracing)
 }
 
 /// Run a target solve or a fixed number of generations without publishing data.

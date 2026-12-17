@@ -424,6 +424,12 @@ pub(crate) mod dense_svd;
 ))]
 mod lapack_chol;
 #[cfg(any(
+    feature = "ndarray_v0_15-blas",
+    feature = "ndarray_v0_16-blas",
+    feature = "ndarray_v0_17-blas",
+))]
+mod lapack_eig;
+#[cfg(any(
     feature = "nalgebra_v0_32-lapack",
     feature = "nalgebra_v0_33-lapack",
     feature = "nalgebra_v0_34-lapack",
