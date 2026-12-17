@@ -428,10 +428,10 @@ pub use crate::line_search::{
     MoreThuente, ProjectedArmijo, Wolfe,
 };
 pub use crate::root::{
-    BisectionRoot, BrentRoot, HalleyRoot, NewtonRoot, RootError, RootResult,
-    RootTerminationReason, SecantRoot, Toms748Root, UnbracketedNewtonRoot,
-    UnbracketedRootResult, UnbracketedRootTerminationReason,
-    UnbracketedSecantRoot,
+    BisectionRoot, BrentRoot, HalleyRoot, NewtonRoot, PolynomialRootError,
+    RootError, RootResult, RootTerminationReason, SecantRoot, Toms748Root,
+    UnbracketedNewtonRoot, UnbracketedRootResult,
+    UnbracketedRootTerminationReason, UnbracketedSecantRoot, cubic_roots,
 };
 pub use crate::solver::Bfgs;
 pub use crate::solver::lbfgs::{Lbfgs, Lbfgsb};

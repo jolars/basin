@@ -21,6 +21,9 @@
 //! termination reasons, and evaluation counts. [`RootResult`] also reports
 //! the final bracket. Invalid inputs and application errors return
 //! [`RootError`]. Each solve counts its own work.
+//!
+//! [`cubic_roots`] computes all roots of a polynomial of degree at most three
+//! from its real coefficients, including complex conjugate roots.
 
 /// Bisection for a bracketed scalar root.
 pub mod bisection;
@@ -34,6 +37,8 @@ pub mod error;
 pub mod halley;
 /// Safeguarded Newton iteration.
 pub mod newton;
+/// Polynomial roots from real coefficients.
+pub mod polynomial;
 /// Safeguarded secant iteration.
 pub mod secant;
 /// TOMS Algorithm 748 (`k = 2`).
@@ -46,6 +51,7 @@ pub use brent::{BrentRoot, RootResult, RootTerminationReason};
 pub use error::RootError;
 pub use halley::HalleyRoot;
 pub use newton::NewtonRoot;
+pub use polynomial::{PolynomialRootError, cubic_roots};
 pub use secant::SecantRoot;
 pub use toms748::Toms748Root;
 pub use unbracketed::{

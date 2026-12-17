@@ -51,3 +51,9 @@ support `f32` and `f64` and validate the absolute residual.
 - [`UnbracketedSecantRoot`](https://docs.rs/basin/latest/basin/root/unbracketed/struct.UnbracketedSecantRoot.html).
   [SciPy 1.16.3, `scipy.optimize.newton`](https://github.com/scipy/scipy/blob/v1.16.3/scipy/optimize/_zeros_py.py#L109)
   describes the secant update.
+
+- [`cubic_roots`](https://docs.rs/basin/latest/basin/root/polynomial/fn.cubic_roots.html)
+  takes real coefficients and returns every root, including complex pairs.
+  Exactly zero leading coefficients reduce the degree. It supports `f32` and
+  `f64` and uses the iteration and deflation described in
+  [Kahan's *To Solve a Real Cubic Equation*](https://people.eecs.berkeley.edu/~wkahan/Math128/Cubic.pdf).

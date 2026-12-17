@@ -127,6 +127,8 @@ serde = [
 problems = []
 
 [dependencies]
+libm = "0.2"
+num-complex = { version = "0.4", default-features = false }
 num-traits = { version = "0.2", default-features = false, features = ["std"] }
 nalgebra_0_32 = { package = "nalgebra", version = "0.32", optional = true }
 nalgebra_0_33 = { package = "nalgebra", version = "0.33", optional = true }
