@@ -21,6 +21,8 @@ exclude = [
   '^https://www\.gnu\.org/software/gsl/doc/html/roots\.html(?:#.*)?$',
   # Stanford's Convex Optimization book page reset connections during release CI.
   '^https://web\.stanford\.edu/~boyd/cvxbook/$',
+  # These MINPACK source files intermittently time out during release CI.
+  '^https://netlib\.org/minpack/(?:qrfac|qrsolv)\.f$',
 ]
 
 # Publishers often block automated HTML requests. DOI content negotiation
