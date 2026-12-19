@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.2.1](https://github.com/jolars/basin/compare/v4.2.0...v4.2.1) (2026-12-19)
+
+### Bug Fixes
+
+- **deps:** update rust crate pounce-rs to v0.22.0 (#172) ([`12841f2`](https://github.com/jolars/basin/commit/12841f204b908b694d680af8ff87aa39d3a67739))
+
+### Performance Improvements
+
+- accelerate ndarray symmetric eigendecomposition with LAPACK ([`30f8f4c`](https://github.com/jolars/basin/commit/30f8f4cb75ccd3cd7cbbe6c7865db87e89722047))
+
 ## [4.2.0](https://github.com/jolars/basin/compare/v4.1.0...v4.2.0) (2026-12-17)
 
 ### Features
