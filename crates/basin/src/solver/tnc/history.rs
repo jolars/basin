@@ -2,7 +2,7 @@
 // Adapted from sisyfuzz 0.1.0, Copyright 2026 Frans Henskens (Apache-2.0).
 // Contributed to Basin under MIT OR Apache-2.0; see COPYRIGHT for provenance.
 use super::{Scalar, VectorIndex, VectorLen, dot};
-use crate::core::math::primitive_float;
+use crate::core::math::{dot_with_accumulators, primitive_float};
 
 #[derive(Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -83,28 +83,12 @@ impl<F: Scalar> History<F> {
 }
 
 fn apply_dot<F: Scalar>(a: &[F], b: &[F]) -> F {
-    const LANES: usize = 8;
     let n = a.len().min(b.len());
     if n < 32 || !primitive_float::<F>() {
         return dot(a, b);
     }
 
-    // Independent accumulators let the compiler vectorize the two-loop dot
-    // products. The curvature checks in update use the original reduction.
-    let mut lhs = a[..n].chunks_exact(LANES);
-    let mut rhs = b[..n].chunks_exact(LANES);
-    let mut sums = [-F::zero(); LANES];
-    for (x, y) in lhs.by_ref().zip(rhs.by_ref()) {
-        let x: &[F; LANES] = x.try_into().unwrap();
-        let y: &[F; LANES] = y.try_into().unwrap();
-        for i in 0..LANES {
-            sums[i] = sums[i] + x[i] * y[i];
-        }
-    }
-    lhs.remainder()
-        .iter()
-        .zip(rhs.remainder())
-        .fold(sums.into_iter().sum::<F>(), |sum, (&x, &y)| sum + x * y)
+    dot_with_accumulators::<F, 8>(&a[..n], &b[..n])
 }
 
 #[cfg(test)]

@@ -77,6 +77,16 @@ impl<F: Scalar> NormInfinity<F> for Vec<F> {
 impl<F: Scalar> Dot<F> for Vec<F> {
     fn dot(&self, other: &Self) -> F {
         assert_eq!(self.len(), other.len(), "dot: length mismatch");
+        if cfg!(any(not(target_arch = "wasm32"), target_feature = "simd128"))
+            && self.len() >= 32
+            && super::primitive_float::<F>()
+        {
+            let sum = super::dot_with_accumulators::<F, 16>(self, other);
+            if sum.is_finite() {
+                return sum;
+            }
+            // Recompute in input order if a partial sum may have overflowed.
+        }
         self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
     }
 }
@@ -359,6 +369,50 @@ mod tests {
     use super::*;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn dot_handles_short_vectors_and_partial_blocks() {
+        fn check<F: Scalar>() {
+            let two = F::one() + F::one();
+            for n in [0, 7, 31, 32, 33, 47, 48, 65, 273] {
+                let left: Vec<_> =
+                    (1..=n).map(|i| F::from_usize(i).unwrap()).collect();
+                let right = vec![two; n];
+                assert_eq!(
+                    left.dot(&right),
+                    F::from_usize(n * (n + 1)).unwrap()
+                );
+            }
+        }
+
+        check::<f32>();
+        check::<f64>();
+    }
+
+    #[test]
+    fn dot_handles_non_finite_partial_sums() {
+        fn check<F: Scalar>() {
+            let right = vec![F::one(); 65];
+            let mut left = vec![-F::zero(); right.len()];
+            assert!(left.dot(&right).is_sign_negative());
+
+            // Input order cancels each pair before either lane can overflow.
+            left[0] = F::max_value();
+            left[1] = -F::max_value();
+            left[16] = F::max_value();
+            left[17] = -F::max_value();
+            left[64] = F::one();
+            assert_eq!(left.dot(&right), F::one());
+
+            left[2] = F::infinity();
+            assert_eq!(left.dot(&right), F::infinity());
+            left[2] = F::nan();
+            assert!(left.dot(&right).is_nan());
+        }
+
+        check::<f32>();
+        check::<f64>();
+    }
 
     #[test]
     fn assign_scaled_add_reuses_destination_and_resizes() {

@@ -325,6 +325,8 @@ mod tests {
     }
 
     fn check_history_products<F: Scalar>(scales: &[F]) {
+        let ordered_dot =
+            |a: &[F], b: &[F]| a.iter().zip(b).map(|(&a, &b)| a * b).sum::<F>();
         for &scale in scales {
             for n in [1, 3, 25, 180, 1000] {
                 for m in [1, 2, 3, 5, 10] {
@@ -355,19 +357,22 @@ mod tests {
                                 / state.ws[col - 1].dot(&state.wy[col - 1])
                         );
                         for i in 0..col {
-                            for j in 0..col {
+                            let s = &state.ws[i];
+                            // The diagonals use the backend dot product.
+                            assert_eq!(state.ss[i * m + i], s.dot(s));
+                            assert_eq!(
+                                state.sy[i * m + i],
+                                s.dot(&state.wy[i])
+                            );
+                            for j in 0..i {
+                                let ss = ordered_dot(s, &state.ws[j]);
+                                assert_eq!(state.ss[i * m + j], ss);
+                                assert_eq!(state.ss[j * m + i], ss);
                                 assert_eq!(
-                                    state.ss[i * m + j],
-                                    state.ws[i].dot(&state.ws[j])
+                                    state.sy[i * m + j],
+                                    ordered_dot(s, &state.wy[j])
                                 );
-                                if j <= i {
-                                    assert_eq!(
-                                        state.sy[i * m + j],
-                                        state.ws[i].dot(&state.wy[j])
-                                    );
-                                } else {
-                                    assert_eq!(state.sy[i * m + j], F::zero());
-                                }
+                                assert_eq!(state.sy[j * m + i], F::zero());
                             }
                         }
                     }

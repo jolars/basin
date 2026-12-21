@@ -238,6 +238,29 @@ pub trait Dot<F = f64> {
     fn dot(&self, other: &Self) -> F;
 }
 
+#[inline(always)]
+pub(crate) fn dot_with_accumulators<F: Scalar, const LANES: usize>(
+    lhs: &[F],
+    rhs: &[F],
+) -> F {
+    debug_assert_eq!(lhs.len(), rhs.len());
+    let mut lhs = lhs.chunks_exact(LANES);
+    let mut rhs = rhs.chunks_exact(LANES);
+    // Independent sums let the compiler vectorize across the lanes.
+    let mut sums = [-F::zero(); LANES];
+    for (x, y) in lhs.by_ref().zip(rhs.by_ref()) {
+        let x: &[F; LANES] = x.try_into().unwrap();
+        let y: &[F; LANES] = y.try_into().unwrap();
+        for lane in 0..LANES {
+            sums[lane] = sums[lane] + x[lane] * y[lane];
+        }
+    }
+    lhs.remainder()
+        .iter()
+        .zip(rhs.remainder())
+        .fold(sums.into_iter().sum::<F>(), |sum, (&x, &y)| sum + x * y)
+}
+
 pub(crate) fn primitive_float<F: Scalar>() -> bool {
     use std::any::TypeId;
     // Keep the scalar implementations' own Sum behavior for other types.
