@@ -201,6 +201,8 @@ pub(crate) fn norm_l2<F: Scalar>(values: impl Iterator<Item = F>) -> F {
 }
 
 const GROUPED_DOT_LANES: usize = 16;
+// Bound the additions per lane before combining block sums pairwise.
+const NORM_BLOCK_LEN: usize = 512;
 
 fn use_grouped_reduction<F: Scalar>(len: usize) -> bool {
     cfg!(any(not(target_arch = "wasm32"), target_feature = "simd128"))
@@ -210,12 +212,95 @@ fn use_grouped_reduction<F: Scalar>(len: usize) -> bool {
 
 fn norm_l2_slice<F: Scalar>(values: &[F]) -> F {
     if use_grouped_reduction::<F>(values.len()) {
-        let sum = dot_with_accumulators::<F, GROUPED_DOT_LANES>(values, values);
+        let sum = if values.len() <= NORM_BLOCK_LEN {
+            square_sum(values)
+        } else {
+            let mut blocks = values.chunks_exact(NORM_BLOCK_LEN);
+            let mut sums = NormBlockSums::new();
+            for block in blocks.by_ref() {
+                let block: &[F; NORM_BLOCK_LEN] = block.try_into().unwrap();
+                sums.push(square_sum(block));
+            }
+            sums.total() + square_sum(blocks.remainder())
+        };
         if let Some(norm) = norm_from_grouped_squares(sum, values.len()) {
             return norm;
         }
     }
     norm_l2(values.iter().copied())
+}
+
+#[cfg(any(feature = "nalgebra_all", feature = "ndarray_all"))]
+fn norm_l2_strided<F: Scalar, I: Iterator<Item = F>>(
+    len: usize,
+    values: impl Fn() -> I,
+) -> F {
+    if use_grouped_reduction::<F>(len) {
+        let sum = strided_square_sum(values());
+        if let Some(norm) = norm_from_grouped_squares(sum, len) {
+            return norm;
+        }
+    }
+    norm_l2(values())
+}
+
+#[cfg(any(feature = "nalgebra_all", feature = "ndarray_all"))]
+#[inline(never)]
+fn strided_square_sum<F: Scalar>(values: impl Iterator<Item = F>) -> F {
+    // Gather one logical block at a time so both layouts run the same reduction.
+    let mut block = [F::zero(); NORM_BLOCK_LEN];
+    let mut used = 0;
+    let mut sums = NormBlockSums::new();
+    values.for_each(|value| {
+        block[used] = value;
+        used += 1;
+        if used == NORM_BLOCK_LEN {
+            sums.push(square_sum(&block));
+            used = 0;
+        }
+    });
+    sums.total() + square_sum(&block[..used])
+}
+
+#[inline]
+fn square_sum<F: Scalar>(values: &[F]) -> F {
+    dot_with_accumulators::<F, GROUPED_DOT_LANES>(values, values)
+}
+
+struct NormBlockSums<F> {
+    // Bit k of blocks marks a partial sum of 2^k consecutive blocks.
+    partials: [F; usize::BITS as usize],
+    blocks: usize,
+}
+
+impl<F: Scalar> NormBlockSums<F> {
+    fn new() -> Self {
+        Self {
+            partials: [F::zero(); usize::BITS as usize],
+            blocks: 0,
+        }
+    }
+
+    fn push(&mut self, mut sum: F) {
+        let level = self.blocks.trailing_ones() as usize;
+        for &earlier in &self.partials[..level] {
+            sum = earlier + sum;
+        }
+        self.partials[level] = sum;
+        self.blocks += 1;
+    }
+
+    fn total(&self) -> F {
+        // Combine the most recent groups first to keep the sum balanced.
+        let mut occupied = self.blocks;
+        let mut sum = F::zero();
+        while occupied != 0 {
+            let level = occupied.trailing_zeros() as usize;
+            sum = self.partials[level] + sum;
+            occupied &= occupied - 1;
+        }
+        sum
+    }
 }
 
 fn norm_from_grouped_squares<F: Scalar>(sum: F, len: usize) -> Option<F> {

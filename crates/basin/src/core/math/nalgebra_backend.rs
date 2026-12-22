@@ -114,7 +114,7 @@ where
         if let Some(values) = contiguous_slice(self) {
             super::norm_l2_slice(values)
         } else {
-            super::norm_l2(self.iter().copied())
+            super::norm_l2_strided(self.len(), || self.iter().copied())
         }
     }
 }
@@ -1813,9 +1813,9 @@ mod tests {
     }
 
     #[test]
-    fn l2_norm_reads_only_the_values_in_a_strided_view() {
+    fn l2_norm_preserves_grouping_across_strided_views() {
         fn check<F: Scalar>() {
-            let matrix = DMatrix::from_fn(2, 65, |i, j| {
+            let matrix = DMatrix::from_fn(2, 1031, |i, j| {
                 if i == 0 {
                     F::from_f64((0.71 * j as f64).sin()).unwrap()
                 } else {
@@ -1824,10 +1824,7 @@ mod tests {
             });
             let row = matrix.row(0);
             assert!(contiguous_slice(&row).is_none());
-            assert_eq!(
-                row.norm_l2(),
-                super::super::norm_l2(row.iter().copied())
-            );
+            assert_eq!(row.norm_l2(), row.clone_owned().norm_l2());
         }
         check::<f32>();
         check::<f64>();

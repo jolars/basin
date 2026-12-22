@@ -240,6 +240,34 @@ fn vec_f32() {
 }
 
 #[test]
+fn long_f32_gradient_does_not_pass_an_l2_tolerance_below_its_norm() {
+    let len = 65_536;
+    let component = 0.3_f32;
+    let gradient = vec![component; len];
+    let expected = 256.0 * component;
+    let actual = gradient.norm_l2();
+    let tolerance = 76.7995_f32;
+    let result = Executor::from_start(
+        Linear {
+            gradient,
+            offset: 0.0,
+        },
+        GradientDescent::new(0.1)
+            .with_absolute_gradient_l2_tolerance(tolerance),
+        vec![0.0; len],
+    )
+    .max_iter(1)
+    .run()
+    .unwrap();
+    assert_eq!(result.report.code(), TerminationCode::MaxIter);
+    assert_eq!(result.iter(), 1);
+    assert!(
+        actual.to_bits().abs_diff(expected.to_bits()) <= 1,
+        "expected {expected}, got {actual}"
+    );
+}
+
+#[test]
 fn vec_f64() {
     check_extremes(|values| values.to_vec(), 1e-200_f64, 1e200_f64);
 }

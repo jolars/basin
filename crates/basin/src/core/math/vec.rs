@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn l2_norm_matches_scaled_reduction_for_ordinary_values() {
         fn check<F: Scalar>() {
-            for len in [32, 63, 4096] {
+            for len in [32, 63, 511, 512, 513, 1537, 4096] {
                 let values: Vec<F> = (0..len)
                     .map(|i| F::from_f64((0.71 * i as f64).sin()).unwrap())
                     .collect();
@@ -458,24 +458,25 @@ mod tests {
             let three = F::from_f64(3.0).unwrap();
             let four = F::from_f64(4.0).unwrap();
             let five = F::from_f64(5.0).unwrap();
-            let mut values = vec![-F::zero(); 65];
+            let last = 1030;
+            let mut values = vec![-F::zero(); last + 1];
             assert_eq!(values.norm_l2(), F::zero());
             assert!(values.norm_l2().is_sign_positive());
 
             let tiny = F::min_positive_value() * F::epsilon();
             values[0] = -three * tiny;
-            values[64] = four * tiny;
+            values[last] = four * tiny;
             assert_eq!(values.norm_l2(), five * tiny);
 
             let large = F::max_value() / (two * four);
             values[0] = -three * large;
-            values[64] = four * large;
+            values[last] = four * large;
             assert_eq!(values.norm_l2(), five * large);
 
             // These squares are individually finite, but their sum overflows.
             let component = F::max_value().sqrt() / two;
             values[..8].fill(component);
-            values[64] = F::zero();
+            values[last] = F::zero();
             let expected = component * (two * four).sqrt();
             assert_eq!(values.norm_l2(), expected);
             values[..8].fill(F::max_value());
@@ -484,11 +485,11 @@ mod tests {
             values.fill(F::zero());
             values[0] = F::neg_infinity();
             assert_eq!(values.norm_l2(), F::infinity());
-            values[64] = F::nan();
+            values[last] = F::nan();
             assert!(values.norm_l2().is_nan());
-            values.swap(0, 64);
+            values.swap(0, last);
             assert!(values.norm_l2().is_nan());
-            values[64] = F::zero();
+            values[last] = F::zero();
             assert!(values.norm_l2().is_nan());
         }
         check::<f32>();
