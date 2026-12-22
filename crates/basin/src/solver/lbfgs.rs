@@ -57,7 +57,9 @@ use crate::core::convergence::{
     default_gradient_infinity_tolerance, gradient_infinity_termination,
     projected_gradient_norm,
 };
-use crate::core::math::{Dot, Scalar, ScaledAdd, VectorLen, norm_infinity};
+use crate::core::math::{
+    Dot, Scalar, ScaledAdd, VectorLen, norm_infinity, primitive_float,
+};
 use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
 use crate::core::state::{FirstOrderState, State};
@@ -1629,12 +1631,29 @@ fn finite_evaluation<V: AsFloatSlice<F>, F: Scalar>(
     cost: F,
     gradient: &V,
 ) -> bool {
-    cost.is_finite()
-        && x.as_float_slice().len() == gradient.as_float_slice().len()
-        && x.as_float_slice()
-            .iter()
-            .chain(gradient.as_float_slice())
-            .all(|v| v.is_finite())
+    if !cost.is_finite() {
+        return false;
+    }
+    let x = x.as_float_slice();
+    let gradient = gradient.as_float_slice();
+    x.len() == gradient.len() && all_finite(x) && all_finite(gradient)
+}
+
+fn all_finite<F: Scalar>(values: &[F]) -> bool {
+    if cfg!(any(not(target_arch = "wasm32"), target_feature = "simd128"))
+        && values.len() >= 64
+        && primitive_float::<F>()
+    {
+        // A non-short-circuiting reduction lets LLVM vectorize each block.
+        // Stop at the first block with a nonfinite value.
+        values.chunks(256).all(|block| {
+            block
+                .iter()
+                .fold(true, |finite, value| finite & value.is_finite())
+        })
+    } else {
+        values.iter().all(|value| value.is_finite())
+    }
 }
 
 fn projected_gradient_converged<F: Scalar>(
@@ -1843,6 +1862,40 @@ fn try_restart<V, F: Scalar>(
 mod tests {
     use super::*;
     use crate::core::executor::Executor;
+
+    #[test]
+    fn finite_evaluation_checks_cost_shape_and_both_vectors() {
+        fn check<F: Scalar>() {
+            let cost = F::zero();
+            for n in [0, 63, 64, 256, 257, 513] {
+                let mut values = vec![F::max_value(); n];
+                let finite = vec![-F::zero(); n];
+                assert!(finite_evaluation(&values, cost, &finite));
+                assert!(!finite_evaluation(&values, F::nan(), &finite));
+                assert!(!finite_evaluation(
+                    &values,
+                    cost,
+                    &vec![F::zero(); n + 1]
+                ));
+
+                for i in [0, 63, 255, 256, n.saturating_sub(1)] {
+                    if i < n {
+                        for nonfinite in
+                            [F::nan(), F::infinity(), F::neg_infinity()]
+                        {
+                            values[i] = nonfinite;
+                            assert!(!finite_evaluation(&values, cost, &finite));
+                            assert!(!finite_evaluation(&finite, cost, &values));
+                        }
+                        values[i] = F::max_value();
+                    }
+                }
+            }
+        }
+
+        check::<f32>();
+        check::<f64>();
+    }
 
     /// Smoke test on a small box-constrained quadratic. The problem
     /// `f(x) = (x − c)ᵀ(x − c)` with bounds `[l, u]` has minimizer
