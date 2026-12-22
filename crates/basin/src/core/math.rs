@@ -534,3 +534,4 @@ pub use sample::{SampleStandardNormal, SampleUniformBox};
 // solver's internals, so they stay off the frozen public surface.
 pub(crate) use cl_scaling::BoxAffineScaling;
 pub(crate) use linalg::{MatDiagonal, RankOneUpdate};
+pub(crate) use vec::try_update_and_dot;

@@ -11,6 +11,8 @@
 //! The trait carries an `F = f64` default so existing call sites
 //! resolve unchanged.
 
+use crate::core::math::{Scalar, try_update_and_dot};
+
 /// Read-only view of a parameter vector as a contiguous `&[F]`.
 pub trait AsFloatSlice<F = f64> {
     /// Borrow the underlying storage as a contiguous slice.
@@ -21,6 +23,23 @@ pub trait AsFloatSlice<F = f64> {
 pub trait AsFloatSliceMut<F = f64>: AsFloatSlice<F> {
     /// Borrow the underlying storage as a contiguous mutable slice.
     fn as_float_slice_mut(&mut self) -> &mut [F];
+
+    /// Attempt a scaled update followed by the backend's `next.dot(self)`.
+    /// Subtract the scaled update when `SUBTRACT` is true. Returning `None`
+    /// leaves `self` intact so the caller can perform both operations.
+    #[doc(hidden)]
+    fn try_update_and_dot<const SUBTRACT: bool>(
+        &mut self,
+        _scalar: F,
+        _update: &[F],
+        _next: &Self,
+    ) -> Option<F>
+    where
+        Self: Sized,
+        F: Scalar,
+    {
+        None
+    }
 }
 
 impl<F> AsFloatSlice<F> for &[F] {
@@ -37,6 +56,18 @@ impl<F> AsFloatSlice<F> for Vec<F> {
 impl<F> AsFloatSliceMut<F> for Vec<F> {
     fn as_float_slice_mut(&mut self) -> &mut [F] {
         self.as_mut_slice()
+    }
+
+    fn try_update_and_dot<const SUBTRACT: bool>(
+        &mut self,
+        scalar: F,
+        update: &[F],
+        next: &Self,
+    ) -> Option<F>
+    where
+        F: Scalar,
+    {
+        try_update_and_dot::<F, SUBTRACT>(self, scalar, update, next)
     }
 }
 

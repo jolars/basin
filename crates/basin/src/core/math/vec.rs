@@ -74,21 +74,89 @@ impl<F: Scalar> NormInfinity<F> for Vec<F> {
     }
 }
 
+const DOT_LANES: usize = 16;
+
+fn use_grouped_dot<F: Scalar>(len: usize) -> bool {
+    cfg!(any(not(target_arch = "wasm32"), target_feature = "simd128"))
+        && len >= 32
+        && super::primitive_float::<F>()
+}
+
+fn dot_in_order<F: Scalar>(left: &[F], right: &[F]) -> F {
+    left.iter().zip(right).map(|(&x, &y)| x * y).sum()
+}
+
 impl<F: Scalar> Dot<F> for Vec<F> {
     fn dot(&self, other: &Self) -> F {
         assert_eq!(self.len(), other.len(), "dot: length mismatch");
-        if cfg!(any(not(target_arch = "wasm32"), target_feature = "simd128"))
-            && self.len() >= 32
-            && super::primitive_float::<F>()
-        {
-            let sum = super::dot_with_accumulators::<F, 16>(self, other);
+        if use_grouped_dot::<F>(self.len()) {
+            let sum = super::dot_with_accumulators::<F, DOT_LANES>(self, other);
             if sum.is_finite() {
                 return sum;
             }
             // Recompute in input order if a partial sum may have overflowed.
         }
-        self.iter().zip(other.iter()).map(|(a, b)| *a * *b).sum()
+        dot_in_order(self, other)
     }
+}
+
+pub(crate) fn try_update_and_dot<F: Scalar, const SUBTRACT: bool>(
+    direction: &mut [F],
+    scalar: F,
+    update: &[F],
+    next: &[F],
+) -> Option<F> {
+    if !use_grouped_dot::<F>(direction.len())
+        || direction.len() != update.len()
+        || direction.len() != next.len()
+    {
+        return None;
+    }
+
+    // Keep the lane sums and tail in the same order as Vec::dot.
+    let mut sums = [-F::zero(); DOT_LANES];
+    let mut directions = direction.chunks_exact_mut(DOT_LANES);
+    let mut updates = update.chunks_exact(DOT_LANES);
+    let mut factors = next.chunks_exact(DOT_LANES);
+    for ((direction, update), factor) in directions
+        .by_ref()
+        .zip(updates.by_ref())
+        .zip(factors.by_ref())
+    {
+        let direction: &mut [F; DOT_LANES] = direction.try_into().unwrap();
+        let update: &[F; DOT_LANES] = update.try_into().unwrap();
+        let factor: &[F; DOT_LANES] = factor.try_into().unwrap();
+        for i in 0..DOT_LANES {
+            let step = scalar * update[i];
+            direction[i] = if SUBTRACT {
+                direction[i] - step
+            } else {
+                direction[i] + step
+            };
+            sums[i] = sums[i] + factor[i] * direction[i];
+        }
+    }
+
+    let mut sum = sums.into_iter().sum::<F>();
+    for ((entry, &update), &factor) in directions
+        .into_remainder()
+        .iter_mut()
+        .zip(updates.remainder())
+        .zip(factors.remainder())
+    {
+        let step = scalar * update;
+        *entry = if SUBTRACT {
+            *entry - step
+        } else {
+            *entry + step
+        };
+        sum = sum + factor * *entry;
+    }
+    Some(if sum.is_finite() {
+        sum
+    } else {
+        dot_in_order(next, direction)
+    })
 }
 
 impl<F: Scalar> NegInPlace for Vec<F> {
@@ -369,6 +437,109 @@ mod tests {
     use super::*;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    #[cfg(any(not(target_arch = "wasm32"), target_feature = "simd128"))]
+    fn fused_update_matches_separate_update_and_dot() {
+        fn check<F: Scalar, const SUBTRACT: bool>(
+            mut direction: Vec<F>,
+            scalar: F,
+            update: Vec<F>,
+            next: Vec<F>,
+        ) {
+            let mut expected = direction.clone();
+            for (entry, &value) in expected.iter_mut().zip(&update) {
+                let step = scalar * value;
+                *entry = if SUBTRACT {
+                    *entry - step
+                } else {
+                    *entry + step
+                };
+            }
+            let expected_dot = next.dot(&expected);
+            let dot = try_update_and_dot::<F, SUBTRACT>(
+                &mut direction,
+                scalar,
+                &update,
+                &next,
+            )
+            .unwrap();
+            for (actual, expected) in direction.into_iter().zip(expected) {
+                assert_eq!(actual.integer_decode(), expected.integer_decode());
+            }
+            if expected_dot.is_nan() {
+                assert!(dot.is_nan());
+            } else {
+                assert_eq!(dot.integer_decode(), expected_dot.integer_decode());
+            }
+        }
+
+        fn check_precision<F: Scalar, const SUBTRACT: bool>() {
+            for n in [32, 33, 47, 128, 273] {
+                let values = |stride| {
+                    (0..n)
+                        .map(|i| {
+                            F::from_f64(((i * stride) % 17) as f64 / 19.0 - 0.4)
+                                .unwrap()
+                        })
+                        .collect()
+                };
+                check::<F, SUBTRACT>(
+                    values(5),
+                    F::from_f64(0.3).unwrap(),
+                    values(9),
+                    values(13),
+                );
+            }
+            check::<F, SUBTRACT>(
+                vec![-F::zero(); 65],
+                -F::zero(),
+                vec![F::one(); 65],
+                vec![F::one(); 65],
+            );
+
+            // The grouped sum overflows in both lanes before they can cancel.
+            let mut direction = vec![F::zero(); 65];
+            for i in [0, DOT_LANES] {
+                direction[i] = F::max_value();
+                direction[i + 1] = -F::max_value();
+            }
+            direction[64] = F::one();
+            for value in [F::zero(), F::infinity(), F::nan()] {
+                direction[2] = value;
+                check::<F, SUBTRACT>(
+                    direction.clone(),
+                    F::one(),
+                    vec![F::zero(); 65],
+                    vec![F::one(); 65],
+                );
+            }
+        }
+
+        check_precision::<f32, true>();
+        check_precision::<f32, false>();
+        check_precision::<f64, true>();
+        check_precision::<f64, false>();
+    }
+
+    #[test]
+    fn declined_fused_update_leaves_direction_intact() {
+        for (len, update_len, next_len) in
+            [(31, 31, 31), (64, 63, 64), (64, 64, 63)]
+        {
+            let mut direction = vec![1.0; len];
+            assert_eq!(
+                try_update_and_dot::<f64, false>(
+                    &mut direction,
+                    0.5,
+                    &vec![2.0; update_len],
+                    &vec![3.0; next_len],
+                ),
+                None
+            );
+            assert_eq!(direction, vec![1.0; len]);
+        }
+    }
 
     #[test]
     fn dot_handles_short_vectors_and_partial_blocks() {

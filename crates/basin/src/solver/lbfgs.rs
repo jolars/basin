@@ -1460,13 +1460,21 @@ where
             let alpha = &mut history.alpha;
 
             // Backward pass: q ← q − αᵢ yᵢ for i = col-1 .. 0.
+            // Each update can also compute the inner product for the next pair.
+            let mut next_dot = None;
             for i in (0..col).rev() {
                 let rho_i = F::one() / history.sy[i * m + i];
-                let a = rho_i * history.ws[i].dot(&d_v);
+                let a =
+                    rho_i * next_dot.unwrap_or_else(|| history.ws[i].dot(&d_v));
                 alpha[i] = a;
                 let y = &history.wy[i].as_float_slice()[..n];
-                for (q, &y) in d_v.as_float_slice_mut().iter_mut().zip(y) {
-                    *q = *q - a * y;
+                next_dot = i.checked_sub(1).and_then(|next| {
+                    d_v.try_update_and_dot::<true>(a, y, &history.ws[next])
+                });
+                if next_dot.is_none() {
+                    for (q, &y) in d_v.as_float_slice_mut().iter_mut().zip(y) {
+                        *q = *q - a * y;
+                    }
                 }
             }
 
@@ -1477,13 +1485,20 @@ where
             }
 
             // Forward pass: r ← r + (αᵢ − β) sᵢ for i = 0 .. col-1.
+            let mut next_dot = None;
             for i in 0..col {
                 let rho_i = F::one() / history.sy[i * m + i];
-                let beta = rho_i * history.wy[i].dot(&d_v);
+                let beta =
+                    rho_i * next_dot.unwrap_or_else(|| history.wy[i].dot(&d_v));
                 let coef = alpha[i] - beta;
                 let s = &history.ws[i].as_float_slice()[..n];
-                for (r, &s) in d_v.as_float_slice_mut().iter_mut().zip(s) {
-                    *r = *r + coef * s;
+                next_dot = history.wy.get(i + 1).and_then(|next| {
+                    d_v.try_update_and_dot::<false>(coef, s, next)
+                });
+                if next_dot.is_none() {
+                    for (r, &s) in d_v.as_float_slice_mut().iter_mut().zip(s) {
+                        *r = *r + coef * s;
+                    }
                 }
             }
         }
