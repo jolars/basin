@@ -2,6 +2,8 @@
 
 use std::any::TypeId;
 
+use crate::core::math::primitive_float;
+
 use super::{DenseSvd, Scalar, pack_columns, sum_of_squares_norm};
 
 pub(super) fn should_compress<F: Scalar>(rows: usize, cols: usize) -> bool {
@@ -15,19 +17,57 @@ pub(super) fn should_compress<F: Scalar>(rows: usize, cols: usize) -> bool {
 }
 
 fn apply_reflector<F: Scalar>(column: &mut [F], tail: &[F], tau: F) {
-    let (first, rest) = column.split_first_mut().unwrap();
+    let (first, rest) = column.split_first().unwrap();
     let dot = tail
         .iter()
-        .zip(rest.iter())
-        .fold(*first, |sum, (&v, &x)| sum + v * x)
-        * tau;
+        .zip(rest)
+        .fold(*first, |sum, (&v, &x)| sum + v * x);
+    update_reflector(column, tail, dot * tau);
+}
+
+#[inline]
+fn update_reflector<F: Scalar>(column: &mut [F], tail: &[F], dot: F) {
     if dot == F::zero() {
         return;
     }
+    let (first, rest) = column.split_first_mut().unwrap();
     *first = *first - dot;
     for (x, &v) in rest.iter_mut().zip(tail) {
         *x = *x - v * dot;
     }
+}
+
+fn apply_reflector_block<F: Scalar>(
+    block: &mut [F],
+    rows: usize,
+    k: usize,
+    tail: &[F],
+    tau: F,
+) {
+    let (a, block) = block.split_at_mut(rows);
+    let (b, block) = block.split_at_mut(rows);
+    let (c, d) = block.split_at_mut(rows);
+    let (a, b, c, d) = (&mut a[k..], &mut b[k..], &mut c[k..], &mut d[k..]);
+
+    // Interleave independent dots while keeping the original addition order
+    // within each column.
+    let (mut dot_a, mut dot_b, mut dot_c, mut dot_d) = (a[0], b[0], c[0], d[0]);
+    for ((((&v, &x), &y), &z), &w) in tail
+        .iter()
+        .zip(&a[1..])
+        .zip(&b[1..])
+        .zip(&c[1..])
+        .zip(&d[1..])
+    {
+        dot_a = dot_a + v * x;
+        dot_b = dot_b + v * y;
+        dot_c = dot_c + v * z;
+        dot_d = dot_d + v * w;
+    }
+    update_reflector(a, tail, dot_a * tau);
+    update_reflector(b, tail, dot_b * tau);
+    update_reflector(c, tail, dot_c * tau);
+    update_reflector(d, tail, dot_d * tau);
 }
 
 pub(super) fn factor<F: Scalar>(
@@ -67,6 +107,15 @@ pub(super) fn factor<F: Scalar>(
         for value in tail.iter_mut() {
             *value = *value / leading;
         }
+        let trailing = if primitive_float::<F>() && tail.len() >= 32 {
+            let mut blocks = trailing.chunks_exact_mut(4 * rows);
+            for block in blocks.by_ref() {
+                apply_reflector_block(block, rows, k, tail, tau);
+            }
+            blocks.into_remainder()
+        } else {
+            trailing
+        };
         for column in trailing.chunks_exact_mut(rows) {
             apply_reflector(&mut column[k..], tail, tau);
         }
@@ -107,6 +156,44 @@ mod tests {
                 scale * F::from_f64(entry).unwrap()
             })
             .collect()
+    }
+
+    #[test]
+    fn reflector_block_preserves_each_columns_addition_order() {
+        fn check<F: Scalar>() {
+            let k = 3;
+            let one = F::one();
+            let large = F::from_f64(4.0).unwrap() / F::epsilon();
+            let tau = F::from_f64(1.25).unwrap();
+            for len in [32, 63, 128] {
+                let rows = k + 1 + len;
+                let tail = vec![one; len];
+                let mut block = tall_matrix(rows, 4, one);
+                block[k..rows].fill(F::zero());
+                block[k..k + 5].copy_from_slice(&[
+                    one,
+                    large,
+                    one,
+                    -large,
+                    F::from_f64(0.125).unwrap(),
+                ]);
+                block[rows + k..2 * rows].fill(-F::zero());
+
+                let mut expected = block.clone();
+                for column in expected.chunks_exact_mut(rows) {
+                    apply_reflector(&mut column[k..], &tail, tau);
+                }
+                apply_reflector_block(&mut block, rows, k, &tail, tau);
+                for (actual, expected) in block.into_iter().zip(expected) {
+                    assert_eq!(
+                        actual.to_f64().unwrap().to_bits(),
+                        expected.to_f64().unwrap().to_bits()
+                    );
+                }
+            }
+        }
+        check::<f32>();
+        check::<f64>();
     }
 
     #[test]

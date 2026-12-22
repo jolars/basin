@@ -194,10 +194,12 @@ numerical work against analytic cases and reference implementations.
   A `Vec<f64>` barrier-method solve with 1,024 linear inequalities and 256
   variables took 98.0 ms instead of 235.5 ms on a Ryzen 7 8700G, with the
   same 11 outer iterations, 212 cost calls, and 222 gradient calls.
-- [ ] **Vectorize the Householder dot products in portable TRF.** A grouped
-  `f64` dot prototype reduced solve time by 10–21% on tall least-squares
-  problems. Verify bounded fits, `f32`, and near-rank-deficient problems
-  before applying it to QR compression in the portable SVD.
+- [x] **Accelerate the Householder dot products in portable TRF.** Interleave
+  four independent column dots to preserve each column's addition order.
+  On a Ryzen 7 8700G, 512-by-32 and 1,024-by-64 least-squares solves took
+  21–24% less time in `f32` and 18–20% less time in `f64`. Bounded,
+  unbounded, and near-rank-deficient fits matched the original objective,
+  stationarity, and evaluation counts.
 - [ ] **Accelerate stable Euclidean norms.** Use a grouped sum of squares in
   the ordinary range and the scaled norm when squares may overflow or
   underflow. The `Vec<f64>` prototype reduced solve time by 17% on a
