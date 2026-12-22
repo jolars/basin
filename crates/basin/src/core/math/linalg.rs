@@ -769,6 +769,34 @@ pub trait MatTransposeVecInto<V, F: super::Scalar = f64>: MatrixShape {
     fn mat_transpose_vec_into(&self, input: &[F], output: &mut V);
 }
 
+pub(super) fn row_major_mat_transpose_vec<V, F>(
+    matrix: &[F],
+    cols: usize,
+    input: &[F],
+    output: &mut V,
+) where
+    V: std::ops::IndexMut<usize, Output = F>,
+    F: super::Scalar,
+{
+    const COLUMN_BLOCK: usize = 128;
+    let mut buffer = [F::zero(); COLUMN_BLOCK];
+    // Accumulate each block across contiguous rows in input order. Copy it
+    // out through the indexing interface, which also supports strided output.
+    for start in (0..cols).step_by(COLUMN_BLOCK) {
+        let end = (start + COLUMN_BLOCK).min(cols);
+        let sums = &mut buffer[..end - start];
+        sums.fill(-F::zero());
+        for (row, &weight) in matrix.chunks_exact(cols).zip(input) {
+            for (sum, &entry) in sums.iter_mut().zip(&row[start..end]) {
+                *sum = *sum + entry * weight;
+            }
+        }
+        for (j, &value) in (start..end).zip(sums.iter()) {
+            output[j] = value;
+        }
+    }
+}
+
 #[cfg(any(
     feature = "nalgebra_all",
     feature = "ndarray_all",

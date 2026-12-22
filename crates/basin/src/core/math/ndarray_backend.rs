@@ -1000,33 +1000,6 @@ where
     }
 }
 
-fn mat_transpose_vec_from_rows<V, F>(
-    matrix: &[F],
-    cols: usize,
-    input: &[F],
-    output: &mut V,
-) where
-    V: std::ops::IndexMut<usize, Output = F>,
-    F: Scalar,
-{
-    let mut buffer = [F::zero(); PRODUCT_BLOCK];
-    // Accumulate across contiguous rows and copy each block into the vector
-    // through its generic indexing interface.
-    for start in (0..cols).step_by(PRODUCT_BLOCK) {
-        let end = (start + PRODUCT_BLOCK).min(cols);
-        let sums = &mut buffer[..end - start];
-        sums.fill(-F::zero());
-        for (row, &weight) in matrix.chunks_exact(cols).zip(input) {
-            for (sum, &entry) in sums.iter_mut().zip(&row[start..end]) {
-                *sum = *sum + entry * weight;
-            }
-        }
-        for (j, &value) in (start..end).zip(sums.iter()) {
-            output[j] = value;
-        }
-    }
-}
-
 impl<V, F> super::MatVecInto<V, F> for Array2<F>
 where
     V: super::VectorLen + std::ops::Index<usize, Output = F>,
@@ -1068,7 +1041,9 @@ where
         assert_eq!(output.vec_len(), cols);
         if super::primitive_float::<F>() && rows >= 16 && self.len() >= 1024 {
             if let Some(matrix) = self.as_slice() {
-                mat_transpose_vec_from_rows(matrix, cols, input, output);
+                super::linalg::row_major_mat_transpose_vec(
+                    matrix, cols, input, output,
+                );
                 return;
             }
         }

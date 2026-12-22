@@ -187,6 +187,41 @@ numerical work against analytic cases and reference implementations.
 
 ## General design
 
+### SIMD and backend math
+
+- [x] **Accelerate `DenseMatrix` matrix-vector products.** Interleave forward
+  row sums and reuse ndarray's blocked transpose kernel for indexed output.
+  A `Vec<f64>` barrier-method solve with 1,024 linear inequalities and 256
+  variables took 98.0 ms instead of 235.5 ms on a Ryzen 7 8700G, with the
+  same 11 outer iterations, 212 cost calls, and 222 gradient calls.
+- [ ] **Vectorize the Householder dot products in portable TRF.** A grouped
+  `f64` dot prototype reduced solve time by 10–21% on tall least-squares
+  problems. Verify bounded fits, `f32`, and near-rank-deficient problems
+  before applying it to QR compression in the portable SVD.
+- [ ] **Accelerate stable Euclidean norms.** Use a grouped sum of squares in
+  the ordinary range and the scaled norm when squares may overflow or
+  underflow. The `Vec<f64>` prototype reduced solve time by 17% on a
+  4,096-variable nonlinear CG quadratic. Check both precisions and preserve
+  NaN, infinity, and subnormal behavior across backends.
+- [ ] **Tune matrix finiteness scans for contiguous storage.** The scans
+  accounted for 28% of sampled cycles in the dense log-barrier solve. A
+  blocked prototype sped up nalgebra and faer scans and slowed large
+  row-major `f64` scans. Compare both layouts and precisions before sharing
+  a kernel across backends.
+- [ ] **Investigate portable Gram and Cholesky kernels.** Together these
+  operations accounted for about 90% of sampled cycles in a 200-parameter
+  `Vec` Gauss–Newton solve. Simple tiling and column packing slowed wide
+  Gram products in the sweep. Compare a symmetric rank-k kernel that keeps
+  several output accumulators in registers, then measure the complete solve.
+- [ ] **Evaluate sparse SIMD on consecutive index runs.** Compare grouped
+  products for contiguous runs with the existing CSC loops on structured and
+  irregular matrices. Check both nalgebra and faer, including faer's
+  uncompressed storage and mixed vector backends.
+- [ ] **Benchmark batched CMA-ES transforms and covariance updates.** Reuse
+  the sampling basis across population members and measure batched rank
+  updates, including negative covariance weights. Compare seeded runs at
+  the same accuracy and record evaluation counts and eigen refreshes.
+
 ### Finite-difference performance
 
 Source review of `core/numdiff.rs` and its child modules on 2026-10-27. These

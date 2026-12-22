@@ -227,11 +227,69 @@ impl<F: Scalar> MatVec<Vec<F>> for DenseMatrix<F> {
             self.cols
         );
         let mut y = vec![F::zero(); self.rows];
-        for (i, yi) in y.iter_mut().enumerate() {
-            let row = &self.data[i * self.cols..(i + 1) * self.cols];
-            *yi = row.iter().zip(x.iter()).map(|(a, xj)| *a * *xj).sum();
+        if self.use_interleaved_row_sums() {
+            self.matvec_from_slice(x, &mut y);
+        } else {
+            for (i, yi) in y.iter_mut().enumerate() {
+                *yi = self
+                    .row(i)
+                    .iter()
+                    .zip(x)
+                    .map(|(&entry, &weight)| entry * weight)
+                    .sum();
+            }
         }
         y
+    }
+}
+
+impl<F: Scalar> DenseMatrix<F> {
+    fn use_interleaved_row_sums(&self) -> bool {
+        self.rows >= 16 && self.cols >= 16 && super::primitive_float::<F>()
+    }
+
+    fn matvec_from_slice(&self, x: &[F], out: &mut [F]) {
+        let cols = self.cols;
+        let mut rows = self.data.chunks_exact(4 * cols);
+        let mut outputs = out.chunks_exact_mut(4);
+        // Interleave independent sums across rows. Every output keeps its
+        // original column order and shares the input loads with its peers.
+        for (block, values) in rows.by_ref().zip(outputs.by_ref()) {
+            let (a, tail) = block.split_at(cols);
+            let (b, tail) = tail.split_at(cols);
+            let (c, d) = tail.split_at(cols);
+            let [mut sa, mut sb, mut sc, mut sd] = [-F::zero(); 4];
+            for j in 0..cols {
+                let weight = x[j];
+                sa = sa + a[j] * weight;
+                sb = sb + b[j] * weight;
+                sc = sc + c[j] * weight;
+                sd = sd + d[j] * weight;
+            }
+            values.copy_from_slice(&[sa, sb, sc, sd]);
+        }
+        for (row, value) in rows
+            .remainder()
+            .chunks_exact(cols)
+            .zip(outputs.into_remainder())
+        {
+            *value = row
+                .iter()
+                .zip(x)
+                .map(|(&entry, &weight)| entry * weight)
+                .sum();
+        }
+    }
+
+    fn accumulate_transpose_product(&self, x: &[F], out: &mut [F]) {
+        if self.cols == 0 {
+            return;
+        }
+        for (row, &weight) in self.data.chunks_exact(self.cols).zip(x) {
+            for (sum, &entry) in out.iter_mut().zip(row) {
+                *sum = *sum + entry * weight;
+            }
+        }
     }
 }
 
@@ -245,12 +303,7 @@ impl<F: Scalar> MatTransposeVec<Vec<F>> for DenseMatrix<F> {
             self.rows
         );
         let mut y = vec![F::zero(); self.cols];
-        for (i, &xi) in x.iter().enumerate() {
-            let row = &self.data[i * self.cols..(i + 1) * self.cols];
-            for (yj, a) in y.iter_mut().zip(row.iter()) {
-                *yj = *yj + *a * xi;
-            }
-        }
+        self.accumulate_transpose_product(x, &mut y);
         y
     }
 
@@ -262,12 +315,7 @@ impl<F: Scalar> MatTransposeVec<Vec<F>> for DenseMatrix<F> {
         );
         out.resize(self.cols, F::zero());
         out.fill(F::zero());
-        for (i, &xi) in x.iter().enumerate() {
-            let row = &self.data[i * self.cols..(i + 1) * self.cols];
-            for (yj, a) in out.iter_mut().zip(row) {
-                *yj = *yj + *a * xi;
-            }
-        }
+        self.accumulate_transpose_product(x, out);
     }
 }
 
@@ -511,13 +559,25 @@ where
     F: super::Scalar,
 {
     fn matvec_into(&self, input: &V, output: &mut [F]) {
-        assert_eq!(input.vec_len(), super::MatrixShape::matrix_cols(self));
-        assert_eq!(output.len(), super::MatrixShape::matrix_rows(self));
+        assert_eq!(input.vec_len(), self.cols);
+        assert_eq!(output.len(), self.rows);
+        // Pack the indexed input once to reuse it across the row products.
+        const MAX_PACKED_COLS: usize = 512;
+        if self.cols <= MAX_PACKED_COLS && self.use_interleaved_row_sums() {
+            let mut buffer = [F::zero(); MAX_PACKED_COLS];
+            let packed = &mut buffer[..self.cols];
+            for (j, entry) in packed.iter_mut().enumerate() {
+                *entry = input[j];
+            }
+            self.matvec_from_slice(packed, output);
+            return;
+        }
         for (i, value) in output.iter_mut().enumerate() {
-            *value = (0..super::MatrixShape::matrix_cols(self))
-                .map(|j| {
-                    super::MatrixIndex::matrix_entry(self, i, j) * input[j]
-                })
+            *value = self
+                .row(i)
+                .iter()
+                .enumerate()
+                .map(|(j, &entry)| entry * input[j])
                 .sum();
         }
     }
@@ -528,14 +588,19 @@ where
     F: super::Scalar,
 {
     fn mat_transpose_vec_into(&self, input: &[F], output: &mut V) {
-        assert_eq!(input.len(), super::MatrixShape::matrix_rows(self));
-        assert_eq!(output.vec_len(), super::MatrixShape::matrix_cols(self));
-        for j in 0..super::MatrixShape::matrix_cols(self) {
-            output[j] = (0..super::MatrixShape::matrix_rows(self))
-                .map(|i| {
-                    super::MatrixIndex::matrix_entry(self, i, j) * input[i]
-                })
-                .sum();
+        assert_eq!(input.len(), self.rows);
+        assert_eq!(output.vec_len(), self.cols);
+        if self.rows >= 16
+            && self.data.len() >= 1024
+            && super::primitive_float::<F>()
+        {
+            super::linalg::row_major_mat_transpose_vec(
+                &self.data, self.cols, input, output,
+            );
+            return;
+        }
+        for j in 0..self.cols {
+            output[j] = (0..self.rows).map(|i| self.get(i, j) * input[i]).sum();
         }
     }
 }
@@ -710,6 +775,85 @@ mod tests {
         let lhs: f64 = ax.iter().zip(&v).map(|(p, q)| p * q).sum();
         let rhs: f64 = x.iter().zip(&atv).map(|(p, q)| p * q).sum();
         assert!((lhs - rhs).abs() < 1e-12, "lhs={lhs}, rhs={rhs}");
+    }
+
+    #[test]
+    fn dense_products_match_ordered_references() {
+        use crate::{MatTransposeVecInto, MatVecInto};
+
+        fn same<F: Scalar>(actual: F, expected: F) {
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.integer_decode(), expected.integer_decode());
+            }
+        }
+
+        fn check<F: Scalar>(matrix: &DenseMatrix<F>, x: &Vec<F>, v: &Vec<F>) {
+            let (rows, cols) = (matrix.nrows(), matrix.ncols());
+            let ax = matrix.matvec(x);
+            let mut ax_into = vec![F::nan(); rows];
+            matrix.matvec_into(x, &mut ax_into);
+            for i in 0..rows {
+                let expected = (0..cols).map(|j| matrix.get(i, j) * x[j]).sum();
+                same(ax[i], expected);
+                same(ax_into[i], expected);
+            }
+
+            let atv = matrix.mat_transpose_vec(v);
+            let mut atv_to = vec![F::nan(); cols];
+            let mut atv_into = vec![F::nan(); cols];
+            matrix.mat_transpose_vec_to(v, &mut atv_to);
+            matrix.mat_transpose_vec_into(v, &mut atv_into);
+            for j in 0..cols {
+                let products = (0..rows).map(|i| matrix.get(i, j) * v[i]);
+                let from_zero =
+                    products.clone().fold(F::zero(), |sum, value| sum + value);
+                same(atv[j], from_zero);
+                same(atv_to[j], from_zero);
+                same(atv_into[j], products.sum());
+            }
+        }
+
+        fn check_precision<F: Scalar>() {
+            for (rows, cols) in [
+                (7, 0),
+                (0, 7),
+                (15, 32),
+                (16, 31),
+                (16, 32),
+                (21, 129),
+                (16, 513),
+            ] {
+                let value = |i, j| {
+                    F::from_f64(((i * 13 + j * 7) % 17) as f64 / 8.0 - 1.0)
+                        .unwrap()
+                };
+                let matrix = DenseMatrix::from_fn(rows, cols, value);
+                let x = (0..cols).map(|j| value(1, j)).collect();
+                let v = (0..rows).map(|i| value(i, 2)).collect();
+                check(&matrix, &x, &v);
+            }
+
+            // Alternating large entries cancel in column order. Regrouping
+            // them could overflow. Other entries exercise nonfinite products.
+            let mut matrix = DenseMatrix::from_fn(32, 65, |_, _| -F::zero());
+            for j in [0, 16] {
+                matrix.set(0, j, F::max_value());
+                matrix.set(0, j + 1, -F::max_value());
+            }
+            matrix.set(0, 64, F::one());
+            matrix.set(1, 2, F::infinity());
+            matrix.set(2, 1, F::nan());
+            let mut x = vec![F::one(); 65];
+            x[2] = F::zero();
+            let mut v = vec![F::one(); 32];
+            v[1] = F::zero();
+            check(&matrix, &x, &v);
+        }
+
+        check_precision::<f32>();
+        check_precision::<f64>();
     }
 
     #[test]
