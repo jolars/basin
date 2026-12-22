@@ -109,6 +109,29 @@ where
     }
 
     fn norm_l2(&self) -> F {
+        if let Some(values) = self.as_slice() {
+            return super::norm_l2_slice(values);
+        }
+        if super::use_grouped_reduction::<F>(self.len()) {
+            // Checkpoints restore standard layout. Keep the same grouping
+            // across layouts by walking the strided input in logical order.
+            const LANES: usize = super::GROUPED_DOT_LANES;
+            let mut values = self.iter().copied();
+            let mut sums = [-F::zero(); LANES];
+            for _ in 0..self.len() / LANES {
+                for sum in &mut sums {
+                    let value = values.next().unwrap();
+                    *sum = *sum + value * value;
+                }
+            }
+            let sum =
+                values.fold(sums.into_iter().sum::<F>(), |sum, x| sum + x * x);
+            if let Some(norm) =
+                super::norm_from_grouped_squares(sum, self.len())
+            {
+                return norm;
+            }
+        }
         super::norm_l2(self.iter().copied())
     }
 }
@@ -1060,7 +1083,7 @@ mod tests {
     use super::{
         Array1, Array2, Dot, GeneralRankOneUpdate, GramMatrix,
         LinearSolveError, LinearSolveSpd, MatTransposeVec, MatVec,
-        NormInfinity, Scalar, ScaledAdd,
+        NormInfinity, NormSquared, Scalar, ScaledAdd,
     };
 
     fn check_matrix_vector_products<F: Scalar>() {
@@ -1206,5 +1229,25 @@ mod tests {
         assert_eq!(out, array![[1e16 + 2.0, -1e16 + 2.0], [3.0, -2.0]]);
         out.scaled_add(2.0, &weights);
         assert_eq!(out, array![[1e16 + 4.0, -1e16 + 4.0], [5.0, 0.0]]);
+    }
+
+    #[test]
+    fn l2_norm_preserves_grouping_across_strided_layouts() {
+        fn check<F: Scalar>() {
+            let padded = Array1::from_shape_fn(130, |i| {
+                if i % 2 == 0 {
+                    F::from_f64((0.71 * i as f64).sin()).unwrap()
+                } else {
+                    F::nan()
+                }
+            });
+            for view in [padded.slice(s![..; 2]), padded.slice(s![..129; -2])] {
+                let expected = view.iter().copied().collect::<Array1<_>>();
+                assert!(view.as_slice().is_none());
+                assert_eq!(view.norm_l2(), expected.norm_l2());
+            }
+        }
+        check::<f32>();
+        check::<f64>();
     }
 }

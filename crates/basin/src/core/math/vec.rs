@@ -11,9 +11,9 @@ use super::sample::{
 };
 use super::{
     ClampInPlace, ComponentDivAssign, ComponentMaxAssign, ComponentMulAssign,
-    ComponentZip, Dot, FloorZerosInPlace, NegInPlace, NormInfinity,
-    NormSquared, ScaleInPlace, ScaledAdd, ScaledAddOutcome, VectorIndex,
-    VectorLen,
+    ComponentZip, Dot, FloorZerosInPlace, GROUPED_DOT_LANES, NegInPlace,
+    NormInfinity, NormSquared, ScaleInPlace, ScaledAdd, ScaledAddOutcome,
+    VectorIndex, VectorLen, use_grouped_reduction,
 };
 
 impl<F: Scalar> ScaledAdd<F> for Vec<F> {
@@ -64,17 +64,7 @@ impl<F: Scalar> NormSquared<F> for Vec<F> {
     }
 
     fn norm_l2(&self) -> F {
-        if use_grouped_reduction::<F>(self.len()) {
-            let sum = super::dot_with_accumulators::<F, DOT_LANES>(self, self);
-            // A rounded subnormal square can lose up to half a subnormal
-            // unit. This floor keeps their total error at rounding scale.
-            let floor =
-                F::from_usize(self.len()).unwrap() * F::min_positive_value();
-            if sum.is_finite() && sum >= floor {
-                return sum.sqrt();
-            }
-        }
-        super::norm_l2(self.iter().copied())
+        super::norm_l2_slice(self)
     }
 }
 
@@ -82,14 +72,6 @@ impl<F: Scalar> NormInfinity<F> for Vec<F> {
     fn norm_infinity(&self) -> F {
         super::norm_infinity(self.iter().copied())
     }
-}
-
-const DOT_LANES: usize = 16;
-
-fn use_grouped_reduction<F: Scalar>(len: usize) -> bool {
-    cfg!(any(not(target_arch = "wasm32"), target_feature = "simd128"))
-        && len >= 32
-        && super::primitive_float::<F>()
 }
 
 fn dot_in_order<F: Scalar>(left: &[F], right: &[F]) -> F {
@@ -100,7 +82,9 @@ impl<F: Scalar> Dot<F> for Vec<F> {
     fn dot(&self, other: &Self) -> F {
         assert_eq!(self.len(), other.len(), "dot: length mismatch");
         if use_grouped_reduction::<F>(self.len()) {
-            let sum = super::dot_with_accumulators::<F, DOT_LANES>(self, other);
+            let sum = super::dot_with_accumulators::<F, GROUPED_DOT_LANES>(
+                self, other,
+            );
             if sum.is_finite() {
                 return sum;
             }
@@ -124,19 +108,20 @@ pub(crate) fn try_update_and_dot<F: Scalar, const SUBTRACT: bool>(
     }
 
     // Keep the lane sums and tail in the same order as Vec::dot.
-    let mut sums = [-F::zero(); DOT_LANES];
-    let mut directions = direction.chunks_exact_mut(DOT_LANES);
-    let mut updates = update.chunks_exact(DOT_LANES);
-    let mut factors = next.chunks_exact(DOT_LANES);
+    let mut sums = [-F::zero(); GROUPED_DOT_LANES];
+    let mut directions = direction.chunks_exact_mut(GROUPED_DOT_LANES);
+    let mut updates = update.chunks_exact(GROUPED_DOT_LANES);
+    let mut factors = next.chunks_exact(GROUPED_DOT_LANES);
     for ((direction, update), factor) in directions
         .by_ref()
         .zip(updates.by_ref())
         .zip(factors.by_ref())
     {
-        let direction: &mut [F; DOT_LANES] = direction.try_into().unwrap();
-        let update: &[F; DOT_LANES] = update.try_into().unwrap();
-        let factor: &[F; DOT_LANES] = factor.try_into().unwrap();
-        for i in 0..DOT_LANES {
+        let direction: &mut [F; GROUPED_DOT_LANES] =
+            direction.try_into().unwrap();
+        let update: &[F; GROUPED_DOT_LANES] = update.try_into().unwrap();
+        let factor: &[F; GROUPED_DOT_LANES] = factor.try_into().unwrap();
+        for i in 0..GROUPED_DOT_LANES {
             let step = scalar * update[i];
             direction[i] = if SUBTRACT {
                 direction[i] - step
@@ -572,7 +557,7 @@ mod tests {
 
             // The grouped sum overflows in both lanes before they can cancel.
             let mut direction = vec![F::zero(); 65];
-            for i in [0, DOT_LANES] {
+            for i in [0, GROUPED_DOT_LANES] {
                 direction[i] = F::max_value();
                 direction[i + 1] = -F::max_value();
             }

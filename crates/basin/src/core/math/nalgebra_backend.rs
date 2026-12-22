@@ -111,7 +111,11 @@ where
     }
 
     fn norm_l2(&self) -> F {
-        super::norm_l2(self.iter().copied())
+        if let Some(values) = contiguous_slice(self) {
+            super::norm_l2_slice(values)
+        } else {
+            super::norm_l2(self.iter().copied())
+        }
     }
 }
 
@@ -1802,6 +1806,27 @@ mod tests {
         assert_eq!(view.norm_infinity(), 1e16);
         assert_eq!(Dot::dot(&view.clone_owned(), &weights.clone_owned()), -3.0);
         assert!(matrix.norm_infinity().is_nan());
+    }
+
+    #[test]
+    fn l2_norm_reads_only_the_values_in_a_strided_view() {
+        fn check<F: Scalar>() {
+            let matrix = DMatrix::from_fn(2, 65, |i, j| {
+                if i == 0 {
+                    F::from_f64((0.71 * j as f64).sin()).unwrap()
+                } else {
+                    F::nan()
+                }
+            });
+            let row = matrix.row(0);
+            assert!(contiguous_slice(&row).is_none());
+            assert_eq!(
+                row.norm_l2(),
+                super::super::norm_l2(row.iter().copied())
+            );
+        }
+        check::<f32>();
+        check::<f64>();
     }
 
     #[test]

@@ -74,7 +74,11 @@ impl<F: Scalar> NormSquared<F> for Col<F> {
     }
 
     fn norm_l2(&self) -> F {
-        super::norm_l2(self.iter().copied())
+        let values = self
+            .try_as_col_major()
+            .expect("owned columns are contiguous")
+            .as_slice();
+        super::norm_l2_slice(values)
     }
 }
 
@@ -953,6 +957,24 @@ mod tests {
     fn dot_handles_long_columns_in_both_precisions() {
         check_long_dot::<f32>();
         check_long_dot::<f64>();
+    }
+
+    #[test]
+    fn l2_norm_reads_an_owned_copy_of_a_strided_column() {
+        fn check<F: Scalar>() {
+            let matrix = Mat::from_fn(2, 65, |i, j| match (i, j) {
+                (0, 0) => F::from_f64(3.0).unwrap(),
+                (0, 64) => F::from_f64(4.0).unwrap(),
+                (0, _) => F::zero(),
+                _ => F::nan(),
+            });
+            let column = matrix.row(0).transpose();
+            assert!(column.try_as_col_major().is_none());
+            let owned = Col::from_fn(column.nrows(), |i| column[i]);
+            assert_eq!(owned.norm_l2(), F::from_f64(5.0).unwrap());
+        }
+        check::<f32>();
+        check::<f64>();
     }
 
     fn check_thin_svd<F: Scalar>(factor: ThinSvdKernel<F>) {

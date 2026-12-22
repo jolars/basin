@@ -200,6 +200,31 @@ pub(crate) fn norm_l2<F: Scalar>(values: impl Iterator<Item = F>) -> F {
     }
 }
 
+const GROUPED_DOT_LANES: usize = 16;
+
+fn use_grouped_reduction<F: Scalar>(len: usize) -> bool {
+    cfg!(any(not(target_arch = "wasm32"), target_feature = "simd128"))
+        && len >= 32
+        && primitive_float::<F>()
+}
+
+fn norm_l2_slice<F: Scalar>(values: &[F]) -> F {
+    if use_grouped_reduction::<F>(values.len()) {
+        let sum = dot_with_accumulators::<F, GROUPED_DOT_LANES>(values, values);
+        if let Some(norm) = norm_from_grouped_squares(sum, values.len()) {
+            return norm;
+        }
+    }
+    norm_l2(values.iter().copied())
+}
+
+fn norm_from_grouped_squares<F: Scalar>(sum: F, len: usize) -> Option<F> {
+    // Keep the combined rounding error from subnormal squares small
+    // relative to the sum.
+    let floor = F::from_usize(len).unwrap() * F::min_positive_value();
+    (sum.is_finite() && sum >= floor).then(|| sum.sqrt())
+}
+
 /// `‖x‖_∞ = maxᵢ |xᵢ|`. Used by first-order optimality stopping rules
 /// (e.g. `‖∇f‖_∞ ≤ tol`).
 ///

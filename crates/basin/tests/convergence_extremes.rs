@@ -77,16 +77,21 @@ where
     let two = F::from_f64(2.).unwrap();
     let half = F::from_f64(0.5).unwrap();
     for magnitude in [small, large] {
-        let vector = make(&[magnitude, magnitude]);
         let expected = magnitude * two.sqrt();
-        assert!(
-            (vector.norm_l2() / expected - F::one()).abs()
-                <= F::from_f64(4.).unwrap() * F::epsilon()
-        );
-        assert!(
-            vector.norm_squared() == F::zero()
-                || vector.norm_squared().is_infinite()
-        );
+        for len in [2, 65] {
+            let mut values = vec![F::zero(); len];
+            values[0] = magnitude;
+            values[len - 1] = -magnitude;
+            let vector = make(&values);
+            assert!(
+                (vector.norm_l2() / expected - F::one()).abs()
+                    <= F::from_f64(4.).unwrap() * F::epsilon()
+            );
+            assert!(
+                vector.norm_squared() == F::zero()
+                    || vector.norm_squared().is_infinite()
+            );
+        }
 
         let just_below = magnitude - magnitude * F::epsilon();
         for (tolerance, expected) in [
@@ -214,15 +219,19 @@ where
         assert_eq!(value, small);
     }
 
-    for values in [
-        &[F::infinity(), F::nan()][..],
-        &[F::nan(), F::infinity()][..],
-    ] {
-        assert!(make(values).norm_l2().is_nan());
+    for len in [2, 65] {
+        let mut values = vec![F::zero(); len];
+        let tiny = F::min_positive_value() * F::epsilon();
+        values[len - 1] = -tiny;
+        assert_eq!(make(&values).norm_l2(), tiny);
+        values[len - 1] = F::neg_infinity();
+        assert_eq!(make(&values).norm_l2(), F::infinity());
+        values[0] = F::nan();
+        assert!(make(&values).norm_l2().is_nan());
+        values.swap(0, len - 1);
+        assert!(make(&values).norm_l2().is_nan());
     }
-    assert!(make(&[F::infinity()]).norm_l2().is_infinite());
     assert_eq!(make(&[]).norm_l2(), F::zero());
-    assert!(make(&[F::min_positive_value() / two]).norm_l2() > F::zero());
 }
 
 #[test]
