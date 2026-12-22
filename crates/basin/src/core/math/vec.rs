@@ -64,6 +64,16 @@ impl<F: Scalar> NormSquared<F> for Vec<F> {
     }
 
     fn norm_l2(&self) -> F {
+        if use_grouped_reduction::<F>(self.len()) {
+            let sum = super::dot_with_accumulators::<F, DOT_LANES>(self, self);
+            // A rounded subnormal square can lose up to half a subnormal
+            // unit. This floor keeps their total error at rounding scale.
+            let floor =
+                F::from_usize(self.len()).unwrap() * F::min_positive_value();
+            if sum.is_finite() && sum >= floor {
+                return sum.sqrt();
+            }
+        }
         super::norm_l2(self.iter().copied())
     }
 }
@@ -76,7 +86,7 @@ impl<F: Scalar> NormInfinity<F> for Vec<F> {
 
 const DOT_LANES: usize = 16;
 
-fn use_grouped_dot<F: Scalar>(len: usize) -> bool {
+fn use_grouped_reduction<F: Scalar>(len: usize) -> bool {
     cfg!(any(not(target_arch = "wasm32"), target_feature = "simd128"))
         && len >= 32
         && super::primitive_float::<F>()
@@ -89,7 +99,7 @@ fn dot_in_order<F: Scalar>(left: &[F], right: &[F]) -> F {
 impl<F: Scalar> Dot<F> for Vec<F> {
     fn dot(&self, other: &Self) -> F {
         assert_eq!(self.len(), other.len(), "dot: length mismatch");
-        if use_grouped_dot::<F>(self.len()) {
+        if use_grouped_reduction::<F>(self.len()) {
             let sum = super::dot_with_accumulators::<F, DOT_LANES>(self, other);
             if sum.is_finite() {
                 return sum;
@@ -106,7 +116,7 @@ pub(crate) fn try_update_and_dot<F: Scalar, const SUBTRACT: bool>(
     update: &[F],
     next: &[F],
 ) -> Option<F> {
-    if !use_grouped_dot::<F>(direction.len())
+    if !use_grouped_reduction::<F>(direction.len())
         || direction.len() != update.len()
         || direction.len() != next.len()
     {
@@ -437,6 +447,68 @@ mod tests {
     use super::*;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn l2_norm_matches_scaled_reduction_for_ordinary_values() {
+        fn check<F: Scalar>() {
+            for len in [32, 63, 4096] {
+                let values: Vec<F> = (0..len)
+                    .map(|i| F::from_f64((0.71 * i as f64).sin()).unwrap())
+                    .collect();
+                let expected = super::super::norm_l2(values.iter().copied());
+                let tolerance = F::from_f64(32.0).unwrap() * F::epsilon();
+                assert!(
+                    (values.norm_l2() / expected - F::one()).abs() <= tolerance
+                );
+            }
+        }
+        check::<f32>();
+        check::<f64>();
+    }
+
+    #[test]
+    fn l2_norm_handles_extremes_in_long_vectors() {
+        fn check<F: Scalar>() {
+            let two = F::from_f64(2.0).unwrap();
+            let three = F::from_f64(3.0).unwrap();
+            let four = F::from_f64(4.0).unwrap();
+            let five = F::from_f64(5.0).unwrap();
+            let mut values = vec![-F::zero(); 65];
+            assert_eq!(values.norm_l2(), F::zero());
+            assert!(values.norm_l2().is_sign_positive());
+
+            let tiny = F::min_positive_value() * F::epsilon();
+            values[0] = -three * tiny;
+            values[64] = four * tiny;
+            assert_eq!(values.norm_l2(), five * tiny);
+
+            let large = F::max_value() / (two * four);
+            values[0] = -three * large;
+            values[64] = four * large;
+            assert_eq!(values.norm_l2(), five * large);
+
+            // These squares are individually finite, but their sum overflows.
+            let component = F::max_value().sqrt() / two;
+            values[..8].fill(component);
+            values[64] = F::zero();
+            let expected = component * (two * four).sqrt();
+            assert_eq!(values.norm_l2(), expected);
+            values[..8].fill(F::max_value());
+            assert_eq!(values.norm_l2(), F::infinity());
+
+            values.fill(F::zero());
+            values[0] = F::neg_infinity();
+            assert_eq!(values.norm_l2(), F::infinity());
+            values[64] = F::nan();
+            assert!(values.norm_l2().is_nan());
+            values.swap(0, 64);
+            assert!(values.norm_l2().is_nan());
+            values[64] = F::zero();
+            assert!(values.norm_l2().is_nan());
+        }
+        check::<f32>();
+        check::<f64>();
+    }
 
     #[test]
     #[cfg(any(not(target_arch = "wasm32"), target_feature = "simd128"))]

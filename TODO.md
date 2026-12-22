@@ -200,11 +200,14 @@ numerical work against analytic cases and reference implementations.
   21–24% less time in `f32` and 18–20% less time in `f64`. Bounded,
   unbounded, and near-rank-deficient fits matched the original objective,
   stationarity, and evaluation counts.
-- [ ] **Accelerate stable Euclidean norms.** Use a grouped sum of squares in
-  the ordinary range and the scaled norm when squares may overflow or
-  underflow. The `Vec<f64>` prototype reduced solve time by 17% on a
-  4,096-variable nonlinear CG quadratic. Check both precisions and preserve
-  NaN, infinity, and subnormal behavior across backends.
+- [x] **Accelerate the stable Euclidean norm for `Vec`.** Use a grouped sum
+  of squares in the ordinary range and fall back to scaling for extreme
+  values. On a Ryzen 7 8700G, a 4,096-variable nonlinear CG quadratic took
+  19% less time in `f32` and 22% less time in `f64`, with the same final
+  accuracy and evaluation counts.
+- [ ] **Benchmark stable Euclidean norms on the other dense backends.**
+  Test both precisions on contiguous and strided inputs and preserve NaN,
+  infinity, and subnormal behavior.
 - [ ] **Tune matrix finiteness scans for contiguous storage.** The scans
   accounted for 28% of sampled cycles in the dense log-barrier solve. A
   blocked prototype sped up nalgebra and faer scans and slowed large

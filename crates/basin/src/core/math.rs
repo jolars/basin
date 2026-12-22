@@ -161,10 +161,10 @@ pub trait NormSquared<F = f64> {
 
     /// Compute `sqrt(Σ xᵢ²)` as `F`.
     ///
-    /// Built-in backends scale the components before squaring, preserving
-    /// small nonzero norms and avoiding intermediate overflow. Custom backends
-    /// should override this compatibility default with a similarly scaled
-    /// calculation when squared components can overflow or underflow.
+    /// Built-in backends preserve small nonzero norms and avoid intermediate
+    /// overflow by scaling components when needed. Custom backends should
+    /// override this compatibility default with a scaled calculation when
+    /// squared components can overflow or underflow.
     fn norm_l2(&self) -> F
     where
         F: Scalar,
