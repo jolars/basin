@@ -75,7 +75,7 @@ lbfgsb = { version = "=0.1.1", optional = true }
 # Fixed-step projected gradient reference on rectangle constraints.
 optimization_engine = { version = "=0.12.0", optional = true, default-features = false }
 # Pure-Rust primal-dual interior-point reference for the log-barrier benchmark.
-pounce-rs = { version = "=0.23.0", optional = true, default-features = false }
+pounce-rs = { version = "=0.24.0", optional = true, default-features = false }
 # The scaling bench reports the active pool size. The optional DE reference
 # uses a one-worker pool for trial generation.
 rayon = { version = "1", optional = true }
