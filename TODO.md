@@ -212,11 +212,12 @@ numerical work against analytic cases and reference implementations.
   stopping and evaluation counts. Strided ndarray inputs retain the same
   addition order when restored from a checkpoint and took 6.5–10.3% less
   time on those solves.
-- [ ] **Tune matrix finiteness scans for contiguous storage.** The scans
-  accounted for 28% of sampled cycles in the dense log-barrier solve. A
-  blocked prototype sped up nalgebra and faer scans and slowed large
-  row-major `f64` scans. Compare both layouts and precisions before sharing
-  a kernel across backends.
+- [x] **Accelerate matrix finiteness scans for contiguous storage.** Scan
+  64 coefficients per block and stop at the first nonfinite block.
+  On a Ryzen 7 8700G, 1,024-by-256 ndarray scans took about 84% less time
+  in `f32` and 70% less in `f64` in both layouts. Full log-barrier solves
+  took 48–66% less time in `f32` and 21–49% less in `f64` across the four
+  dense backends in a generic x86-64 build, with the same evaluation counts.
 - [ ] **Investigate portable Gram and Cholesky kernels.** Together these
   operations accounted for about 90% of sampled cycles in a 200-parameter
   `Vec` Gauss–Newton solve. Simple tiling and column packing slowed wide

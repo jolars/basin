@@ -293,6 +293,39 @@ pub(crate) fn primitive_float<F: Scalar>() -> bool {
     scalar == TypeId::of::<f32>() || scalar == TypeId::of::<f64>()
 }
 
+#[inline]
+pub(crate) fn finite_block<F: Scalar>(values: &[F]) -> bool {
+    // Visit every entry in a block so LLVM can vectorize the reduction.
+    values
+        .iter()
+        .fold(true, |finite, value| finite & value.is_finite())
+}
+
+const FINITE_SCAN_BLOCK: usize = 64;
+
+fn use_blocked_finite_scan<F: Scalar>(len: usize) -> bool {
+    cfg!(any(not(target_arch = "wasm32"), target_feature = "simd128"))
+        && len >= FINITE_SCAN_BLOCK
+        && primitive_float::<F>()
+}
+
+fn slice_is_finite<F: Scalar>(values: &[F]) -> bool {
+    if use_blocked_finite_scan::<F>(values.len()) {
+        return finite_slice_blocks(values);
+    }
+    values.iter().all(|value| value.is_finite())
+}
+
+// Keep the vectorized loop out of the scan for short slices.
+#[inline(never)]
+fn finite_slice_blocks<F: Scalar>(values: &[F]) -> bool {
+    let mut blocks = values.chunks_exact(FINITE_SCAN_BLOCK);
+    blocks.by_ref().all(|block| {
+        let block: &[F; FINITE_SCAN_BLOCK] = block.try_into().unwrap();
+        finite_block(block)
+    }) && blocks.remainder().iter().all(|value| value.is_finite())
+}
+
 #[cfg(any(feature = "nalgebra_all", feature = "faer_all"))]
 type SliceDot<F> = fn(&[F], &[F]) -> F;
 

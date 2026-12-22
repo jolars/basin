@@ -902,7 +902,7 @@ impl<F: Scalar> super::MatrixShape for Array2<F> {
 impl<F: Scalar> super::MatrixFinite for Array2<F> {
     fn matrix_is_finite(&self) -> bool {
         match self.as_slice_memory_order() {
-            Some(values) => values.iter().all(|x| x.is_finite()),
+            Some(values) => super::slice_is_finite(values),
             None => self.iter().all(|x| x.is_finite()),
         }
     }

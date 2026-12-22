@@ -791,11 +791,26 @@ impl<F: Scalar> super::MatrixShape for faer::Mat<F> {
 }
 impl<F: Scalar> super::MatrixFinite for faer::Mat<F> {
     fn matrix_is_finite(&self) -> bool {
-        self.nrows() == 0
-            || (0..self.ncols())
-                .all(|j| self.col_as_slice(j).iter().all(|x| x.is_finite()))
+        if super::use_blocked_finite_scan::<F>(self.nrows()) {
+            return finite_blocked_columns(self);
+        }
+        finite_scalar_columns(self)
     }
 }
+
+#[inline(never)]
+fn finite_blocked_columns<F: Scalar>(matrix: &faer::Mat<F>) -> bool {
+    (0..matrix.ncols())
+        .all(|j| super::finite_slice_blocks(matrix.col_as_slice(j)))
+}
+
+#[inline(never)]
+fn finite_scalar_columns<F: Scalar>(matrix: &faer::Mat<F>) -> bool {
+    matrix.nrows() == 0
+        || (0..matrix.ncols())
+            .all(|j| matrix.col_as_slice(j).iter().all(|x| x.is_finite()))
+}
+
 impl<F: Scalar> super::MatrixIndex<F> for faer::Mat<F> {
     fn matrix_entry(&self, row: usize, col: usize) -> F {
         self[(row, col)]

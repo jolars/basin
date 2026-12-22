@@ -478,7 +478,7 @@ fn independent_products<V, M, F>(
     // The rectangular case spans multiple blocks and a partial final block.
     // Integer inputs make the reference products exact in both precisions.
     for (rows, cols) in [(0, 3), (2, 0), (65, 259)] {
-        let coefficients: Vec<_> = (0..rows * cols)
+        let mut coefficients: Vec<_> = (0..rows * cols)
             .map(|k| num((k % 17) as f64 - 8.0))
             .collect();
         let a = matrix(rows, cols, &coefficients);
@@ -500,6 +500,18 @@ fn independent_products<V, M, F>(
                 .map(|i| coefficients[i * cols + j] * weights[i])
                 .sum();
             assert_eq!(value, expected);
+        }
+        if !coefficients.is_empty() {
+            for (index, invalid) in [
+                (0, F::nan()),
+                ((rows - 1) * cols, F::infinity()),
+                (coefficients.len() - 1, F::neg_infinity()),
+            ] {
+                let previous =
+                    std::mem::replace(&mut coefficients[index], invalid);
+                assert!(!matrix(rows, cols, &coefficients).matrix_is_finite());
+                coefficients[index] = previous;
+            }
         }
     }
 }

@@ -528,11 +528,7 @@ impl<F: Scalar> super::MatrixShape for DenseMatrix<F> {
 }
 impl<F: Scalar> super::MatrixFinite for DenseMatrix<F> {
     fn matrix_is_finite(&self) -> bool {
-        (0..super::MatrixShape::matrix_rows(self)).all(|i| {
-            (0..super::MatrixShape::matrix_cols(self)).all(|j| {
-                super::MatrixIndex::matrix_entry(self, i, j).is_finite()
-            })
-        })
+        super::slice_is_finite(&self.data)
     }
 }
 impl<F: Scalar> super::MatrixIndex<F> for DenseMatrix<F> {

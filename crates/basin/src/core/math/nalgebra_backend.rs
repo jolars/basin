@@ -1568,7 +1568,7 @@ impl<F: Scalar, R: Dim, C: Dim, S: Storage<F, R, C>> super::MatrixFinite
 {
     fn matrix_is_finite(&self) -> bool {
         match contiguous_slice(self) {
-            Some(values) => values.iter().all(|x| x.is_finite()),
+            Some(values) => super::slice_is_finite(values),
             None => self.iter().all(|x| x.is_finite()),
         }
     }
@@ -1794,6 +1794,8 @@ mod tests {
 
     #[test]
     fn dot_and_infinity_norm_respect_strided_views() {
+        use crate::core::math::MatrixFinite;
+
         let matrix = DMatrix::from_column_slice(
             3,
             2,
@@ -1803,6 +1805,8 @@ mod tests {
         let view = matrix.view((0, 0), (2, 2));
         let weights = weights.view((0, 0), (2, 2));
         assert_eq!(Dot::dot(&view, &weights), -3.0);
+        assert!(view.matrix_is_finite());
+        assert!(!matrix.matrix_is_finite());
         assert_eq!(view.norm_infinity(), 1e16);
         assert_eq!(Dot::dot(&view.clone_owned(), &weights.clone_owned()), -3.0);
         assert!(matrix.norm_infinity().is_nan());

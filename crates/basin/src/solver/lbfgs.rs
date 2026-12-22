@@ -58,7 +58,8 @@ use crate::core::convergence::{
     projected_gradient_norm,
 };
 use crate::core::math::{
-    Dot, Scalar, ScaledAdd, VectorLen, norm_infinity, primitive_float,
+    Dot, Scalar, ScaledAdd, VectorLen, finite_block, norm_infinity,
+    primitive_float,
 };
 use crate::core::problem::{CostFunction, Gradient, Problem};
 use crate::core::solver::Solver;
@@ -1659,13 +1660,8 @@ fn all_finite<F: Scalar>(values: &[F]) -> bool {
         && values.len() >= 64
         && primitive_float::<F>()
     {
-        // A non-short-circuiting reduction lets LLVM vectorize each block.
         // Stop at the first block with a nonfinite value.
-        values.chunks(256).all(|block| {
-            block
-                .iter()
-                .fold(true, |finite, value| finite & value.is_finite())
-        })
+        values.chunks(256).all(finite_block)
     } else {
         values.iter().all(|value| value.is_finite())
     }
