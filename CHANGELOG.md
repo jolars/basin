@@ -1,5 +1,27 @@
 # Changelog
 
+## [4.2.1](https://github.com/jolars/basin/compare/v4.2.0...v4.2.1) (2026-12-25)
+
+### Bug Fixes
+
+- **deps:** update rust crate pounce-rs to v0.24.1 (#181) ([`f73b21f`](https://github.com/jolars/basin/commit/f73b21fa3093d0ae22034ee9a5238bffa481fd92))
+- bound rounding error in grouped L2 norms ([`061f1f1`](https://github.com/jolars/basin/commit/061f1f138bf23651895023eef700ed5b53d8502c))
+- **deps:** update rust crate pounce-rs to v0.24.0 (#180) ([`4886448`](https://github.com/jolars/basin/commit/48864481bd8e33346beb778b0571626506605e47))
+- **deps:** update rust crate pounce-rs to v0.23.0 (#178) ([`f8be7dc`](https://github.com/jolars/basin/commit/f8be7dc65d2e0376beff2892724844b0236386d3))
+- **deps:** update rust crate pounce-rs to v0.22.0 (#172) ([`12841f2`](https://github.com/jolars/basin/commit/12841f204b908b694d680af8ff87aa39d3a67739))
+
+### Performance Improvements
+
+- vectorize dense matrix finiteness scans ([`ed59555`](https://github.com/jolars/basin/commit/ed59555f961ed73bc6fd90386991a85d0ccae6e6))
+- accelerate stable norms for dense backends ([`f3771aa`](https://github.com/jolars/basin/commit/f3771aa2c39619fd3a8fd423cbdcd9f7a0ef2db9))
+- accelerate stable Euclidean norms for Vec ([`507fa69`](https://github.com/jolars/basin/commit/507fa692cb840ee5850868073c7396fd0834b4c0))
+- interleave Householder dot products in portable TRF ([`1f8fbac`](https://github.com/jolars/basin/commit/1f8fbac67783428cc5cc17199028ed48045a6a13))
+- accelerate `DenseMatrix` matrix-vector products ([`a66a9fd`](https://github.com/jolars/basin/commit/a66a9fd9515d394086ac8cf993087516cd401bb6))
+- fuse L-BFGS vector updates with dot products ([`d3914ff`](https://github.com/jolars/basin/commit/d3914ff83ec4fa487d44ec0c063c431588c636ee))
+- vectorize L-BFGS finiteness checks ([`9e6b590`](https://github.com/jolars/basin/commit/9e6b590d84f6bfa897ad0aa2cb1fe95b38fc905c))
+- vectorize `Vec` dot products ([`89bd97f`](https://github.com/jolars/basin/commit/89bd97f9f038480879a1f33c4e5bcbd8ec302adb))
+- accelerate ndarray symmetric eigendecomposition with LAPACK ([`30f8f4c`](https://github.com/jolars/basin/commit/30f8f4cb75ccd3cd7cbbe6c7865db87e89722047))
+
 ## [4.2.0](https://github.com/jolars/basin/compare/v4.1.0...v4.2.0) (2026-12-17)
 
 ### Features
