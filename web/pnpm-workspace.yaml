@@ -30,4 +30,6 @@ overrides:
     "sharp@<0.35.5": ^0.35.5
     # https://github.com/advisories/GHSA-68fv-2mgg-jv7q
     "source-map-js@<1.2.2": ^1.2.2
-    "css-select@5>css-what": ^8.1.0
+    # css-select 7 supports patched domutils 4 and css-what 8.
+    # https://github.com/advisories/GHSA-42h4-gpjh-8xhf
+    "node-html-parser@6>css-select": ^7.0.0
