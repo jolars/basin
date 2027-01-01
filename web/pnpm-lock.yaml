@@ -195,7 +195,7 @@ importers:
     devDependencies:
       '@iconify-json/lucide':
         specifier: ^1.2.161
-        version: 1.2.170
+        version: 1.2.171
       '@iconify-json/simple-icons':
         specifier: ^1.2.104
         version: 1.2.108
@@ -759,8 +759,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@iconify-json/lucide@1.2.170':
-    resolution: {integrity: sha512-IgddReMgIS5/i16aP+ZEgSMHIbP4Vdzl3QBLuCygEykxo5fgz4xW/t/0Rf/Ny76vOSkkSM3DG3Un+tSXw+EVgQ==}
+  '@iconify-json/lucide@1.2.171':
+    resolution: {integrity: sha512-hhin9Rc2LWdKHHnaTrmIgfOhiiwvD5k8TLVVEXxL/srH2vdt5Yu7BRULlJTxd8cpNnOnj0SLgw8JezTs3LZAZw==}
 
   '@iconify-json/simple-icons@1.2.108':
     resolution: {integrity: sha512-aZDRhPQgRxPI+8DdTVjWl50D6Ui0utcbqgRpppZT7HH5L8qo3YnGMhAA8T7GIPhRPDQx+zfu+fkFeWvq+VtJtw==}
@@ -2528,7 +2528,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@iconify-json/lucide@1.2.170':
+  '@iconify-json/lucide@1.2.171':
     dependencies:
       '@iconify/types': 2.0.0
 
