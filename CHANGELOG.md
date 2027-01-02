@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.2.2](https://github.com/jolars/basin/compare/v4.2.1...v4.2.2) (2027-01-02)
+
+### Bug Fixes
+
+- **deps:** update rust crate pounce-rs to v0.25.0 (#187) ([`08f53e9`](https://github.com/jolars/basin/commit/08f53e95361123309a2d529d461fe4aff18caab9))
+
 ## [4.2.1](https://github.com/jolars/basin/compare/v4.2.0...v4.2.1) (2026-12-25)
 
 ### Bug Fixes
